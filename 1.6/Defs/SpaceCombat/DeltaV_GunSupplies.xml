@@ -116,7 +116,7 @@
   <RecipeDef>
     <defName>DeltaV_MakeUraniumHead</defName>
     <label>make armor-piercing projectile heads x200</label>
-    <description>Produce 200 projectile head units from 10 units of material.</description>
+    <description>Produce 200 projectile head units from 20 units of material.</description>
     <jobString>Making armor-piercing projectile heads.</jobString>
     <workAmount>1500</workAmount>
     <workSpeedStat>GeneralLaborSpeed</workSpeedStat>

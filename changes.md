@@ -70,6 +70,9 @@ This file records player-visible changes in released versions and the near-term 
 - 优化了第三方炮塔的冷却指示，现在其会在太空模式冷却期间和重炮冷却一样冒烟。
   Optimized the cooldown indicator for third-party turrets; they will now emit smoke during their cooldown period in space mode, just like heavy cannons do.
 
+- 全量校对两版语言文件：修正英文 Keyed 相对中文原文的漏译、杜撰（如「右下角软对接指示器」丢失位置提示、渲染日志凭空多出 "(max 1/s)"、教程对话整段删改与失实的「金色箭头」指引、「星界边境」误作 Astral Frontier、护盾模式说明机制大量丢失等）；命名规则「胜利／荣耀」错位改为「凯旋／胜利」；删除跨文件重复且译名冲突的弹体翻译键；穿甲弹头配方描述的材料份数与实际消耗统一为 20；教程剧本 Def 英文同步为中文新叙事（铁盒子开场）；驾驶教学中英双语文档各补一句「驾驶时最好留在船上」的提示，并修正中文教程两处笔误。
+  Audited both language trees end to end. English Keyed strings realigned with the Chinese originals — restoring dropped qualifiers (e.g. the bottom-right location of the soft-dock toggle), removing invented text (a bogus "(max 1/s)" in the render log label, a nonexistent "gold arrow", Astral Frontier for Starbound) and restoring heavily truncated shield-mode and tutorial dialog content. The namer rules victory/triumph mix-up became 凯旋/胜利 and duplicate projectile keys with conflicting translations were removed. The armor-piercing head recipe description now states the real 20-unit material cost, the scenario def text follows the revised iron-box opening, both languages add a line advising the captain to stay aboard while piloting, and two Chinese typos were fixed.
+
 ### 0.1.3 — 2026-11-27
 
 #### 用户反馈解决 / User feedback resolved

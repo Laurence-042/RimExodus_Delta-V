@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <LanguageData>
   <DeltaV_RangeTerminal_Introduction.label>0．入场使用说明终端</DeltaV_RangeTerminal_Introduction.label>
-  <DeltaV_RangeTerminal_Introduction.description>阅读武器平台的操作与安全说明，确认后解锁武器平台防爆门。</DeltaV_RangeTerminal_Introduction.description>
+  <DeltaV_RangeTerminal_Introduction.description>阅读操作与安全说明，确认后解锁试验场防爆门。之后可随时回来重新阅读说明。</DeltaV_RangeTerminal_Introduction.description>
   <DeltaV_RangeBlastDoor.label>试验场安全防爆门</DeltaV_RangeBlastDoor.label>
   <DeltaV_RangeBlastDoor.description>上面贴着一行字：请测试员先操作入口说明终端，阅读并确认使用说明后解锁，以防误操作设备产生不必要的损失。</DeltaV_RangeBlastDoor.description>
   <DeltaV_RangeBlastDoor.comps.CompHackable.notHackedInspectString>阅读并确认入口终端说明后解锁。</DeltaV_RangeBlastDoor.comps.CompHackable.notHackedInspectString>
@@ -31,5 +31,5 @@
   <DeltaV_Weapon_TutorialRapidMainMedium.label>试验场中型速射炮</DeltaV_Weapon_TutorialRapidMainMedium.label>
   <DeltaV_Weapon_TutorialRapidMainMedium.description>按每发 10 份弹头标定的中型速射炮，用于武器试验场。</DeltaV_Weapon_TutorialRapidMainMedium.description>
   <DeltaV_Weapon_TutorialRailgunLoader.label>试验场轨道炮装弹机</DeltaV_Weapon_TutorialRailgunLoader.label>
-  <DeltaV_Weapon_TutorialRailgunLoader.description>武器试验场的固定轴轨道炮装弹机，每发 45 份穿甲弹头。加速器获得足够电力时提高炮口速度和穿深。</DeltaV_Weapon_TutorialRailgunLoader.description>
+  <DeltaV_Weapon_TutorialRailgunLoader.description>武器试验场的固定轴攻城轨道炮，自带火控。每发消耗 45 枚穿甲弹头和 675 W·d 基础脉冲蓄电。加速段获得足够电力时提高弹速、穿深和破盾能力。斜入射动能线盾可使弹芯翻滚或碎裂。两个插件槽均可安装电容或快速复位模块。满电电容可支付一次基础脉冲。基础射击间隔为 35 秒，每件启用的复位模块使间隔减半。</DeltaV_Weapon_TutorialRailgunLoader.description>
 </LanguageData>

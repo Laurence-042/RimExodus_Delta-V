@@ -8,5 +8,5 @@
   <DeltaV_MakeSteelHead.description>钢铁可燃，这是常识</DeltaV_MakeSteelHead.description>
   <DeltaV_MakeUraniumHead.label>制作穿甲弹头 ×200</DeltaV_MakeUraniumHead.label>
   <DeltaV_MakeUraniumHead.jobString>正在制作穿甲弹头。</DeltaV_MakeUraniumHead.jobString>
-  <DeltaV_MakeUraniumHead.description>将10份材料加工为200份标准弹头。</DeltaV_MakeUraniumHead.description>
+  <DeltaV_MakeUraniumHead.description>将20份材料加工为200份穿甲弹头。</DeltaV_MakeUraniumHead.description>
 </LanguageData>

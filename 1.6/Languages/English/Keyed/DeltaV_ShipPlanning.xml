@@ -22,7 +22,7 @@
   <DeltaV_ShipPlanTaskEscort>Escort</DeltaV_ShipPlanTaskEscort>
   <DeltaV_ShipPlanAuto>automatic</DeltaV_ShipPlanAuto>
   <DeltaV_ShipPlanCells>{0} cells</DeltaV_ShipPlanCells>
-  <DeltaV_ShipPlanShell>Use an empty connected ship foundation, at most 1,600 cells and 100 cells along either axis.</DeltaV_ShipPlanShell>
+  <DeltaV_ShipPlanShell>Use an empty ship foundation of at most 1,600 cells, with no more than 100 cells along either axis.</DeltaV_ShipPlanShell>
   <DeltaV_ShipPlanEmpty>The shell must contain only one layout control and the authoring markers. Remove other things and pawns first.</DeltaV_ShipPlanEmpty>
   <DeltaV_ShipPlanChanged>The shell or its markers changed during the search. Nothing was placed.</DeltaV_ShipPlanChanged>
   <DeltaV_ShipPlanBadResult>The preview does not fit this shell or would replace a retained marker. Nothing was placed.</DeltaV_ShipPlanBadResult>

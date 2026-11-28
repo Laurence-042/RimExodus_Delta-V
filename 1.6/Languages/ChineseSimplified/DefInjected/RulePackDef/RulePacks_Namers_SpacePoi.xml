@@ -80,8 +80,8 @@
     <li>narrative_name->[Direction][thing_badass]</li>
     <li>narrative_name(p=0.5)->[thing_badass]</li>
 
+    <li>thing_badass->凯旋</li>
     <li>thing_badass->胜利</li>
-    <li>thing_badass->荣耀</li>
     <li>thing_badass->复仇</li>
     <li>thing_badass->痛苦</li>
     <li>thing_badass->折磨</li>

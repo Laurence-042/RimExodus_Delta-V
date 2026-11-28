@@ -49,9 +49,9 @@
   <ScenarioDef ParentName="ScenarioBase">
     <defName>DeltaV_OrbitalColonists</defName>
     <label>Orbital colonists</label>
-    <description>Your colony ship reached its destination, but lost its stern and computer core in an attack. You alone are awake. Contact Starbound from the trainer outside the airlock, learn what happened, and prepare for life in space.</description>
+    <description>The colony ship has reached its destination. You wake up alone, only to find that the ship's rear half is gone — and that something which might be a spacecraft is attached outside the airlock. Inside it is a device that looks like a comms console, displaying a past transmission from an organization calling itself "Starbound". The rest of the crew are still in cryptosleep; before waking them, you had best ask Starbound what is going on.</description>
     <scenario>
-      <summary>One captain awakens in the cargo compartment of a looted colony ship. Five fellow colonists remain in cryptosleep.</summary>
+      <summary>The colony ship has reached its destination, but not intact.</summary>
       <playerFaction>
         <factionDef>GravshipCrew</factionDef>
       </playerFaction>

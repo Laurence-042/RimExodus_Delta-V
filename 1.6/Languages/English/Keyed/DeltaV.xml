@@ -29,7 +29,7 @@
   <DeltaV_AutoNavigate>Go to pose</DeltaV_AutoNavigate>
   <DeltaV_AutoSoftDock>Soft docking</DeltaV_AutoSoftDock>
   <DeltaV_AutoSoftDockChoose>Choose a soft docking target</DeltaV_AutoSoftDockChoose>
-  <DeltaV_AutoSoftDockEnable>Enable the soft docking guides first.</DeltaV_AutoSoftDockEnable>
+  <DeltaV_AutoSoftDockEnable>Enable the soft docking guides in the bottom-right corner first.</DeltaV_AutoSoftDockEnable>
   <DeltaV_AutoSoftDockNoOwnPort>This ship has no free docking port.</DeltaV_AutoSoftDockNoOwnPort>
   <DeltaV_AutoSoftDockNoTarget>No available soft docking target or free port.</DeltaV_AutoSoftDockNoTarget>
   <DeltaV_AutoSoftDockConnected>Connected</DeltaV_AutoSoftDockConnected>
@@ -100,7 +100,7 @@
   <DeltaV_SettingsLogPhysics>Log: physics integration</DeltaV_SettingsLogPhysics>
   <DeltaV_SettingsLogHarmony>Log: key suppression decisions</DeltaV_SettingsLogHarmony>
   <DeltaV_SettingsLogLifecycle>Log: POI lifecycle transitions</DeltaV_SettingsLogLifecycle>
-  <DeltaV_SettingsLogRender>Log: shell layering (max 1/s)</DeltaV_SettingsLogRender>
+  <DeltaV_SettingsLogRender>Log: rendering (shell layering / railgun status colors)</DeltaV_SettingsLogRender>
   <DeltaV_SettingsLogCombat>Log: combat events (launch/impact/intercept/ricochet/pass-through)</DeltaV_SettingsLogCombat>
   <DeltaV_SettingsLogAI>Log: AI decisions and maneuvers</DeltaV_SettingsLogAI>
   <DeltaV_SettingsLogAITip>Records automatic combat targets, rules, repositioning progress, blocked routes, and flight control changes. This switch alone is sufficient for maneuver diagnostics. Filter by [DeltaV:AI].</DeltaV_SettingsLogAITip>
@@ -171,7 +171,7 @@
   <DeltaV_DockExtendLabel>Extend docking channel</DeltaV_DockExtendLabel>
   <DeltaV_DockExtendDesc>Extend a sealed docking channel in this port's facing direction, up to the first structure. Fails if nothing stands within range.</DeltaV_DockExtendDesc>
   <DeltaV_DockRetractLabel>Retract docking channel</DeltaV_DockRetractLabel>
-  <DeltaV_DockRetractDesc>Fold the docking channel away and restore open space.</DeltaV_DockRetractDesc>
+  <DeltaV_DockRetractDesc>Retract the channel; its former location will be exposed to space. Pawns and items standing on the channel are not retracted with it.</DeltaV_DockRetractDesc>
   <DeltaV_DockNoFace>No usable docking face within range, or an existing passage blocks the route. Passages cannot be chained.</DeltaV_DockNoFace>
   <DeltaV_DockChannelLaid>Docking channel extended: {0} cells.</DeltaV_DockChannelLaid>
   <DeltaV_DockConnected>Sealed passage connected: {0} cells</DeltaV_DockConnected>
@@ -305,9 +305,9 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_SettingsKeysHint>Key bindings: open Options → Controls → Key bindings and find Delta-V piloting to change flight, fire control and moving-reference keys.</DeltaV_SettingsKeysHint>
 
   <!-- Settings: sector generation table -->
-  <DeltaV_SettingsSectorIntro>The sector table controls name suffixes, area densities, and prefabs only. Spawned behavior comes solely from the real structure or payload. These global settings affect only sectors not yet generated.</DeltaV_SettingsSectorIntro>
+  <DeltaV_SettingsSectorIntro>The sector table controls name suffixes, area densities, and prefabs only. Spawned behavior comes solely from the real structure or payload. These global settings are shared across all saves and affect only sectors not yet generated.</DeltaV_SettingsSectorIntro>
   <DeltaV_SettingsSectorPreset>Generation density preset</DeltaV_SettingsSectorPreset>
-  <DeltaV_SettingsSectorPresetTip>Multiplies every entry's Standard area density uniformly: Disabled 0, Sparse 0.4, Standard 1, Dense 2. Groups, names, and prefab pools are unchanged.</DeltaV_SettingsSectorPresetTip>
+  <DeltaV_SettingsSectorPresetTip>Multiplies every entry's Standard area density uniformly: Disabled 0, Sparse 0.4, Standard 1, Dense 2. Groups, names, and prefab pools are unchanged; only sectors not yet generated are affected.</DeltaV_SettingsSectorPresetTip>
   <DeltaV_SettingsSectorPresetDisabled>Disabled</DeltaV_SettingsSectorPresetDisabled>
   <DeltaV_SettingsSectorPresetSparse>Sparse</DeltaV_SettingsSectorPresetSparse>
   <DeltaV_SettingsSectorPresetStandard>Standard</DeltaV_SettingsSectorPresetStandard>
@@ -418,7 +418,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_BattleStationsOn>{0} gunners manned battle stations.</DeltaV_BattleStationsOn>
   <DeltaV_BattleStationsOff>Battle stations released; {0} gunners return to work.</DeltaV_BattleStationsOff>
   <DeltaV_WeaponGroupGizmo>Weapon group: {0} {1}</DeltaV_WeaponGroupGizmo>
-  <DeltaV_WeaponGroupGizmoTip>Opens a menu to assign this weapon's salvo set and group (Main/Secondary 1-6). Activation is toggled per group on the status panel.</DeltaV_WeaponGroupGizmoTip>
+  <DeltaV_WeaponGroupGizmoTip>Opens a menu to assign this weapon's salvo set and group (Main/Secondary 1-6). Activation is toggled per group on the left panel.</DeltaV_WeaponGroupGizmoTip>
   <DeltaV_WeaponGroupMenuTitle>Assign weapon group</DeltaV_WeaponGroupMenuTitle>
   <DeltaV_WeaponGroupEntry>{0} set · group {1}</DeltaV_WeaponGroupEntry>
   <DeltaV_WeaponPdgizmo>Point defense</DeltaV_WeaponPdgizmo>
@@ -484,7 +484,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_ShuttleLaunchDenied>Launch denied: {0}</DeltaV_ShuttleLaunchDenied>
   <DeltaV_ShuttleLaunched>{0} launched into free flight.</DeltaV_ShuttleLaunched>
   <DeltaV_ShuttleBoardGizmo>Ram target hull</DeltaV_ShuttleBoardGizmo>
-  <DeltaV_ShuttleBoardGizmoTip>Pick an enemy container's hull: the shuttle becomes a missile under full thrust, punches through and seals the breach with its own cabin.</DeltaV_ShuttleBoardGizmoTip>
+  <DeltaV_ShuttleBoardGizmoTip>Pick an enemy container's hull: the shuttle becomes a missile under full thrust, punches through and seals the breach with its own cabin, and the crew can disembark and fight.</DeltaV_ShuttleBoardGizmoTip>
   <DeltaV_ShuttleBoardNoTarget>No container hull at that spot.</DeltaV_ShuttleBoardNoTarget>
   <DeltaV_ShuttleBoardNoRoom>The shuttle hit the hull, but its landing area extends off the map or contains an indestructible building.</DeltaV_ShuttleBoardNoRoom>
   <DeltaV_ShuttleBoardEngaged>Intrusion engaged: ramming {0}.</DeltaV_ShuttleBoardEngaged>
@@ -516,7 +516,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_ShieldModeGuard>Switch to guard mode</DeltaV_ShieldModeGuard>
   <DeltaV_ShieldModeKinetic>Switch to kinetic mode</DeltaV_ShieldModeKinetic>
   <DeltaV_ShieldModeElectromagnetic>Switch to electromagnetic mode</DeltaV_ShieldModeElectromagnetic>
-  <DeltaV_ShieldModeDesc>Guard uses shared regular and local emergency capacity. Both line modes require power. Switching neither refills capacity nor resets recovery delay.</DeltaV_ShieldModeDesc>
+  <DeltaV_ShieldModeDesc>Guard domes spend shield capacity to block attacks: the regular shields enabled on the same ship share the cost first, and once they are drained the emergency shield at the hit location is used; a generator running only its emergency shield cannot borrow other generators' capacity.\n\nKinetic line shields shatter solid rounds and electromagnetic line shields deflect lasers; both require power. While a line shield is in use the dome is not enabled, but regular capacity can still recover. Switching modes neither refills capacity nor resets the pre-recovery wait.</DeltaV_ShieldModeDesc>
   <DeltaV_ShieldStateGuard>Guard dome</DeltaV_ShieldStateGuard>
   <DeltaV_ShieldStateKinetic>Kinetic line</DeltaV_ShieldStateKinetic>
   <DeltaV_ShieldStateElectromagnetic>Electromagnetic line</DeltaV_ShieldStateElectromagnetic>
@@ -576,9 +576,9 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_TractorNeedsMoonPool>A tractor beam must be built on a moonpool.</DeltaV_TractorNeedsMoonPool>
   <DeltaV_TractorBlocked>The moonpool cannot receive these contents. Clear space for recovery.</DeltaV_TractorBlocked>
   <DeltaV_SoftDockTransfer>Organize transfer</DeltaV_SoftDockTransfer>
-  <DeltaV_SoftDockTransferDesc>Choose people and cargo in the standard portal transfer dialog. Vanilla hauling and group duties organize the transfer. Loading can be edited or canceled; disconnecting cancels the transfer.</DeltaV_SoftDockTransferDesc>
+  <DeltaV_SoftDockTransferDesc>Choose the people and cargo to transfer through the docking port, then arrange the loading. Loading can be edited or canceled; the transfer is canceled when the docking disconnects.</DeltaV_SoftDockTransferDesc>
   <DeltaV_SoftDockTransferCancel>Cancel transfer</DeltaV_SoftDockTransferCancel>
-  <DeltaV_SoftDockTransferDisconnected>The soft docking connection has disconnected.</DeltaV_SoftDockTransferDisconnected>
+  <DeltaV_SoftDockTransferDisconnected>The soft docking connection has disconnected; the transfer cannot be started.</DeltaV_SoftDockTransferDisconnected>
   <DeltaV_SoftDockTransferNoWorker>At least one endpoint is hostile. Hack and claim the hostile port from an accessible endpoint first.</DeltaV_SoftDockTransferNoWorker>
   <DeltaV_MissileMagazineLimits>Missile limits</DeltaV_MissileMagazineLimits>
   <DeltaV_MissileMagazineLimitsDesc>Set each missile type's limit within the shared capacity of {0}.</DeltaV_MissileMagazineLimitsDesc>
@@ -661,7 +661,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_CombatTactic_Circle>Tactic: continuous orbit</DeltaV_CombatTactic_Circle>
   <DeltaV_CombatTactic_HoldRange>Tactic: hold firing position</DeltaV_CombatTactic_HoldRange>
   <DeltaV_CombatTacticDistance>Engagement range (cells; 0 = auto)</DeltaV_CombatTacticDistance>
-  <DeltaV_CombatTacticHeading>Relative facing (degrees)</DeltaV_CombatTacticHeading>
+  <DeltaV_CombatTacticHeading>Angle from the target line of sight (degrees)</DeltaV_CombatTacticHeading>
   <DeltaV_CombatTacticHelp>Automatic maneuver periodically reevaluates sustained motion; hold range maintains the selected bearing; circle keeps moving in the selected direction. Facing, speed and turning depend on actual propulsion and weapon coverage.</DeltaV_CombatTacticHelp>
   <DeltaV_CombatTacticMovement>Movement intensity</DeltaV_CombatTacticMovement>
   <DeltaV_CombatTacticReason>Range {0} cells, relative facing {1}°, {2}; covered firepower {3}/s, curve preference {4}</DeltaV_CombatTacticReason>
@@ -678,7 +678,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_CombatConditionMissing>Missing targets/weapons never match; release thresholds widen the holding interval.</DeltaV_CombatConditionMissing>
   <DeltaV_CombatIncludeDisarmed>Include ships without combat weapons (player only)</DeltaV_CombatIncludeDisarmed>
   <DeltaV_CombatAnchorOnly>Attack maneuver target only</DeltaV_CombatAnchorOnly>
-  <DeltaV_CombatFlanking>Coordinate flanking with allied automatic combatants</DeltaV_CombatFlanking>
+  <DeltaV_CombatFlanking>Coordinate flanking with allied automatic combatants engaging the same target</DeltaV_CombatFlanking>
   <DeltaV_CombatRepositionAngle>Maximum candidate bearing lookahead</DeltaV_CombatRepositionAngle>
   <DeltaV_CombatRepositionTime>Decision interval: minimum/maximum game seconds</DeltaV_CombatRepositionTime>
   <DeltaV_CombatPosePreview>Pose preview / drag to configure</DeltaV_CombatPosePreview>

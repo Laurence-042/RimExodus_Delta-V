@@ -22,7 +22,7 @@
   <DeltaV_Mission_LevelChanged>Your current wealth or goodwill is below this commission's tier.</DeltaV_Mission_LevelChanged>
   <DeltaV_Mission_SetupFailed>Commission preparation failed. Please contact the developer with the log.</DeltaV_Mission_SetupFailed>
   <DeltaV_Mission_NoSilver>Not enough available silver for the deposit.</DeltaV_Mission_NoSilver>
-  <DeltaV_Mission_NoRoom>The terminal's delivery bay has insufficient space; the commission has not been settled.</DeltaV_Mission_NoRoom>
+  <DeltaV_Mission_NoRoom>The terminal's pickup bay has insufficient space; the commission has not been settled.</DeltaV_Mission_NoRoom>
   <DeltaV_Mission_NothingToDeliver>No eligible delivery is present, or the objective is not yet complete.</DeltaV_Mission_NothingToDeliver>
   <DeltaV_Mission_Changed>The delivery manifest or refund has changed. Please confirm again.</DeltaV_Mission_Changed>
   <DeltaV_Mission_CombatComplete>The target no longer has an enemy main console. Return to the issuing station to collect your reward.</DeltaV_Mission_CombatComplete>
