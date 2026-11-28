@@ -21,11 +21,8 @@ This file records player-visible changes in released versions and the near-term 
 @Alexquiet：could you please increase the quantity of goods available at stations?
 - 这个功能现在其实有点占位的感觉……目前其核心机制其实是直接调用原版商人库存生成器，所以原版商人卖多少它就在补货时使用多少货物替换供货的锁定货柜的内容（会强制预留1/3的空间用来放玩家卖出的货物，所以总是不会满）。实际数量我还没有做好平衡。贸易系统仍是一个占位符，仅在此处用于演示。除了这个空间站，其他所有贸易站都有自动生成的布局和货柜接线，不保证能正常工作。我们还计划在“空间站自给自足”开发目标完成后，对贸易系统进行大幅重构，替换掉目前这种实际上只是原版商人的机制
 
-@瓦斯气体（bilibili）：问下左边的操作菜单能不能移动，会跟角色日志和装备按钮形成干涉 
+@瓦斯气体（bilibili）：问下左边的操作菜单能不能移动，会跟角色日志和装备按钮形成干涉
 - 暂时不行，可以在0.1.4加
-
-@不看路的路人（bilibili）：子弹打护盾的声音有些太刺耳了。考虑到模组中似乎也在真空中做了声音适配，把子弹打到护盾上的声音改成固体传导或稀薄空气下传导的沉闷声音会不会更有代入感。[鼓掌]
-- 啊，确实，做舱壁受击声音后处理的时候忘记一起做护盾受击和护盾失效了，如果没有意外我应该能在0.1.4把它整好
 
 @jeff_steveng之前报告的归档空间站无法还原的问题已在未发布版本修复。但还有个遗留计划：空间站自维持尚未实现，在那之前玩家离开后 NPC 船员仍可能饿死。
 
@@ -49,6 +46,10 @@ This file records player-visible changes in released versions and the near-term 
 ### 未发布 / Unreleased
 
 #### 用户反馈解决 / User feedback resolved
+
+@不看路的路人（bilibili）：子弹打护盾的声音有些太刺耳了。考虑到模组中似乎也在真空中做了声音适配，把子弹打到护盾上的声音改成固体传导或稀薄空气下传导的沉闷声音会不会更有代入感。
+- 护盾受击／失效音效补上 1600 Hz 真空低通：盾面与船体空气解耦，自身舰被命中也是闷响。全战斗 one-shot（开火／命中／护盾／引擎启停）同时改为按发声位置到聚焦相机的距离连续闷响，约 20 格起明显、100 格到达最沉闷底线。
+  Shield hit and break sounds now carry a 1600 Hz vacuum low-pass — the shield surface is air-decoupled from the hull, so even hits on your own ship sound muffled. All combat one-shots (fire, impact, shield, engine start/stop) also fade continuously with distance from the focused camera: noticeable past ~20 cells and reaching the muffled floor at 100.
 
 @氘镉殆：eva套装要怎么回飞船,选择月池后一直在原地进不去……试了一下,人可以直接进,EVA不行
 - 修复 EVA 登舰时在所选格附近来回移动、无法进入的问题。

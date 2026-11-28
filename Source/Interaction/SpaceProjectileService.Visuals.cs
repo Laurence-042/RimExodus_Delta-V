@@ -63,9 +63,17 @@ namespace DeltaV
             public ThrusterVisualProfile exhaustVisual;
         }
 
+        // defName 后缀 Far/Near 解析出的分带变体；条目缺失即回退基础 def 本身。
+        private struct DistanceVariants
+        {
+            public SoundDef far, near;
+        }
+
         private readonly List<CombatParticle> particles = new List<CombatParticle>();
         private readonly List<SpaceCollision.VisualContact> visualContacts = new List<SpaceCollision.VisualContact>();
         private readonly Dictionary<SoundDef, int> soundTicks = new Dictionary<SoundDef, int>();
+        // 距离分带变体缓存：def 库加载后不变，不序列化；解析约定见 PlayCombatSound。
+        private readonly Dictionary<SoundDef, DistanceVariants> distanceVariants = new Dictionary<SoundDef, DistanceVariants>();
         private int visualSequence;
         private static Material[] coreMaterials, railMaterials, electromagneticMaterials, kineticShieldMaterials, emergencyShieldMaterials;
         private static Material[] beamCoreMaterials, beamGlowMaterials, beamRailMaterials, beamAmberMaterials;
@@ -181,7 +189,7 @@ namespace DeltaV
             {
                 if (contact.hullImpulse)
                     PlayCombatSound(props?.impactSoundMap, props?.impactSoundShell, contact.defender,
-                        contact.localPoint, contact.position, 3, shellPitch: .45f);
+                        contact.localPoint, contact.position, 3, floorPitch: .45f);
                 return;
             }
             // 非破坏性工程束接触船体时只显示光束。
@@ -261,7 +269,7 @@ namespace DeltaV
             }
             PlayCombatSound(mapSound, shellSound, contact.defender, contact.localPoint, contact.position,
                 style == CombatVisualStyle.Kinetic ? 3 : 1,
-                shellPitch: contact.shieldMode.HasValue || contact.missileDestroyed ? 0.65f : 0.45f);
+                floorPitch: contact.shieldMode.HasValue || contact.missileDestroyed ? 0.65f : 0.45f);
         }
 
         // Hash-based variation is local to visuals; it never advances Verse.Rand.
@@ -333,30 +341,36 @@ namespace DeltaV
             }
         }
 
+        private SoundDef DistanceVariant(SoundDef def, bool far)
+        {
+            if (def == null) return null;
+            if (!distanceVariants.TryGetValue(def, out DistanceVariants variants))
+            {
+                variants.far = DefDatabase<SoundDef>.GetNamedSilentFail(def.defName + "Far") ?? def;
+                variants.near = DefDatabase<SoundDef>.GetNamedSilentFail(def.defName + "Near") ?? def;
+                distanceVariants[def] = variants;
+            }
+            return far ? variants.far : variants.near;
+        }
+
         private void PlayCombatSound(SoundDef mapSound, SoundDef shellSound, SpaceObject owner,
-            Vector2 local, Vector3 position, int spacing, float volume = 1f, bool combatSetting = true, float shellPitch = 1f)
+            Vector2 local, Vector3 position, int spacing, float volume = 1f, bool combatSetting = true, float floorPitch = 1f)
         {
             if (combatSetting && DeltaVMod.CurrentSettings?.spaceImpactSound == false || !WorldRendererUtility.DrawingMap)
             {
                 return;
             }
             bool focused = Find.CurrentMap == owner.map;
-            SoundDef sound = focused ? mapSound : shellSound;
-            if (sound == null)
-            {
-                return;
-            }
-            int tick = Find.TickManager.TicksGame;
-            if (soundTicks.TryGetValue(sound, out int previous) && tick - previous < spacing)
-            {
-                return;
-            }
             SoundInfo info;
+            float distance;
             if (focused)
             {
                 IntVec3 cell = new IntVec3(Mathf.FloorToInt(local.x), 0, Mathf.FloorToInt(local.y))
                     .ClampInsideMap(owner.map);
                 info = SoundInfo.InMap(new TargetInfo(cell, owner.map));
+                // 响度仍由 def 的 distRange 衰减；这里的平面距离只驱动音色分带。
+                Vector3 camera = Find.Camera.transform.position;
+                distance = new Vector2(camera.x - (cell.x + 0.5f), camera.z - (cell.z + 0.5f)).magnitude;
             }
             else
             {
@@ -369,15 +383,30 @@ namespace DeltaV
                 Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, position, 0f);
                 // Planar distance: zooming out must not mute a battle that remains on screen.
                 Vector3 camera = Find.Camera.transform.position;
-                float distance = new Vector2(camera.x - pos.x, camera.z - pos.z).magnitude;
+                distance = new Vector2(camera.x - pos.x, camera.z - pos.z).magnitude;
                 if (distance >= ImpactHearFar)
                 {
                     return;
                 }
                 info = SoundInfo.OnCamera();
-                info.pitchFactor = shellPitch;
                 info.volumeFactor = 1f - Mathf.InverseLerp(ImpactHearNear, ImpactHearFar, distance);
             }
+            // 连续闷响：约 20 格起换带滤镜 def 并开始降调，100 格到达音调底限。低通只能按
+            // def 分带，连续感由音调补足；盾面族没有干净近距档，任何距离都保持低通。
+            float muffle = Mathf.InverseLerp(ImpactMuffleNear, ImpactMuffleFar, distance);
+            SoundDef sound = focused
+                ? (muffle > 0f ? DistanceVariant(mapSound, true) : mapSound)
+                : DistanceVariant(shellSound, muffle > 0f);
+            if (sound == null)
+            {
+                return;
+            }
+            int tick = Find.TickManager.TicksGame;
+            if (soundTicks.TryGetValue(sound, out int previous) && tick - previous < spacing)
+            {
+                return;
+            }
+            info.pitchFactor = Mathf.Lerp(1f, floorPitch, muffle);
             soundTicks[sound] = tick;
             info.volumeFactor *= volume;
             Rand.PushState();

@@ -192,6 +192,10 @@ namespace DeltaV
         private const float ImpactHearNear = 30f;
         private const float ImpactHearFar = 120f;
 
+        /// <summary>闷响起效/到底距离（格）：约 20 格出现明显后处理，100 格到达最沉闷底线。</summary>
+        private const float ImpactMuffleNear = 20f;
+        private const float ImpactMuffleFar = 100f;
+
         private readonly List<Projectile> projectiles = new List<Projectile>();
         private static bool IsHardDocker(Projectile p) => p?.hardDockingExecutor != null
             || p?.adoptedShuttle == true;

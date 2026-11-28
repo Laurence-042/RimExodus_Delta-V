@@ -19,6 +19,26 @@
       </li>
     </subSounds>
   </SoundDef>
+  <!-- 聚焦图远距（>20 格）：引擎启动（低通闷响，位置化） -->
+  <SoundDef>
+    <defName>DeltaV_EngineStartMapFar</defName>
+    <context>MapOnly</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>False</onCamera>
+        <filters><li Class="SoundFilterLowPass"><cutoffFrequency>1600</cutoffFrequency><lowpassResonaceQ>1</lowpassResonaceQ></li></filters>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>Gravship/Gravship_Engine_Start</clipPath>
+          </li>
+        </grains>
+        <volumeRange>42</volumeRange>
+        <pitchRange>0.90~1.00</pitchRange>
+        <distRange>12~100</distRange>
+      </li>
+    </subSounds>
+  </SoundDef>
   <SoundDef>
     <defName>DeltaV_EngineStartShell</defName>
     <context>MapOnly</context>
@@ -26,6 +46,25 @@
     <subSounds>
       <li>
         <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>Gravship/Gravship_Engine_Start</clipPath>
+          </li>
+        </grains>
+        <volumeRange>42</volumeRange>
+        <pitchRange>0.90~1.00</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+  <!-- 跨图远距：引擎启动（低通闷响） -->
+  <SoundDef>
+    <defName>DeltaV_EngineStartShellFar</defName>
+    <context>MapOnly</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <filters><li Class="SoundFilterLowPass"><cutoffFrequency>1600</cutoffFrequency><lowpassResonaceQ>1</lowpassResonaceQ></li></filters>
         <grains>
           <li Class="AudioGrain_Clip">
             <clipPath>Gravship/Gravship_Engine_Start</clipPath>
@@ -54,6 +93,26 @@
       </li>
     </subSounds>
   </SoundDef>
+  <!-- 聚焦图远距（>20 格）：引擎停机（低通闷响，位置化） -->
+  <SoundDef>
+    <defName>DeltaV_EngineStopMapFar</defName>
+    <context>MapOnly</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>False</onCamera>
+        <filters><li Class="SoundFilterLowPass"><cutoffFrequency>1600</cutoffFrequency><lowpassResonaceQ>1</lowpassResonaceQ></li></filters>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>Gravship/GravshipEngineStop_B</clipPath>
+          </li>
+        </grains>
+        <volumeRange>30</volumeRange>
+        <pitchRange>0.90~1.00</pitchRange>
+        <distRange>12~100</distRange>
+      </li>
+    </subSounds>
+  </SoundDef>
   <SoundDef>
     <defName>DeltaV_EngineStopShell</defName>
     <context>MapOnly</context>
@@ -61,6 +120,25 @@
     <subSounds>
       <li>
         <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>Gravship/GravshipEngineStop_B</clipPath>
+          </li>
+        </grains>
+        <volumeRange>30</volumeRange>
+        <pitchRange>0.90~1.00</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+  <!-- 跨图远距：引擎停机（低通闷响） -->
+  <SoundDef>
+    <defName>DeltaV_EngineStopShellFar</defName>
+    <context>MapOnly</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <filters><li Class="SoundFilterLowPass"><cutoffFrequency>1600</cutoffFrequency><lowpassResonaceQ>1</lowpassResonaceQ></li></filters>
         <grains>
           <li Class="AudioGrain_Clip">
             <clipPath>Gravship/GravshipEngineStop_B</clipPath>
