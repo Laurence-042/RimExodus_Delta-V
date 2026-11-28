@@ -84,6 +84,7 @@ internal static partial class Program
         primary.combat.weaponsArmed = true;
         primary.combat.fireControlMode = ShipFireControlMode.Manual;
         primary.combat.weaponGroupsMain = 16;
+        primary.operationalMode = ShipOperationalMode.Space;
         RemoveConsoleFixture(primary, sourceMap);
         PlaceConsoleFixture(primary, destinationMap);
         SetCarryingFoundation(sourceMap, false);
@@ -135,8 +136,9 @@ internal static partial class Program
             && savedConsole.combat.weaponsArmed
             && savedConsole.combat.fireControlMode == ShipFireControlMode.Manual
             && savedConsole.combat.weaponGroupsMain == 16
+            && savedConsole.operationalMode == ShipOperationalMode.Space
             && !ReferenceEquals(savedConsole.combat, primary.combat),
-            "real Scribe roundtrip preserves console identity, main claim and independent combat state");
+            "real Scribe roundtrip preserves console identity, operational mode and independent combat state");
 
         var backup = new LifecyclePilotConsole();
         AddTestBuilding(sourceMap, player, 1604, TestBuildingDef("lifecycleDerivedConsole"), backup);
@@ -147,6 +149,7 @@ internal static partial class Program
         RemoveConsoleFixture(primary, sourceMap);
         primary.PostDestroy(DestroyMode.Vanish, sourceMap);
         Check(backup.isMain && ShipRegistry.ShipByIdentity(identity) == original
+            && backup.operationalMode == ShipOperationalMode.Space
             && ReferenceEquals(originalStructure, original.StructuralState) && originalStructure.Anchor == backup.parent
             && controller.Active && controller.target.Vessel.Anchor == backup.parent
             && ReferenceEquals(Controllers(universe)[identity], controller),
@@ -183,6 +186,65 @@ internal static partial class Program
         var savedBackup = RoundTripConsole(restored);
         Check(!savedBackup.isMain && savedBackup.shipId == restored.shipId,
             "Scribe retains explicit backup state including unassigned identity");
+
+        // A ground ship has a structural identity but no SpaceObject/controller. PostSwapMap is the
+        // whole-ship boundary that changes dual-mode equipment after every member has spawned.
+        var groundMap = TestMap(1606);
+        var spaceMap = TestMap(1607);
+        groundMap.info.parent = null;
+        spaceMap.info.parent = null;
+        var spaceFrame = new MapSpaceObject(1607, spaceMap, new SpacePose(Vector3.forward, 0));
+        universe.objects.Add(spaceFrame);
+        var modeDeck = FixtureFoundation("operationalModeFoundation");
+        var consoleCell = new IntVec3(1, 0, 2);
+        var weaponCell = new IntVec3(2, 0, 2);
+        SetFixtureFoundation(groundMap, consoleCell, modeDeck, 0);
+        SetFixtureFoundation(groundMap, weaponCell, modeDeck, 0);
+        var dualProps = new CompProperties_SpaceWeapon
+        {
+            groundModeAvailable = true,
+            defaultEngagementMode = SpaceWeaponEngagementMode.Space
+        };
+        var dualWeapon = new CompSpaceWeapon { props = dualProps };
+        Building dualBuilding = AddTestBuilding(groundMap, player, 1609,
+            TestBuildingDef("groundModeWeapon"), dualWeapon);
+        MoveCombatFixture(dualBuilding, weaponCell);
+        dualWeapon.PostSpawnSetup(false);
+        Check(dualWeapon.engagementMode == SpaceWeaponEngagementMode.Space,
+            "unowned ground equipment keeps its authored mode before a main console claims the structure");
+        var groundPrimary = new CompDeltaVPilotConsole();
+        AddTestBuilding(groundMap, player, 1608, TestBuildingDef("groundModeConsole"), groundPrimary);
+        groundPrimary.PostSpawnSetup(false);
+        Check(groundPrimary.isMain && groundPrimary.shipId > 0
+            && groundPrimary.operationalMode == ShipOperationalMode.Ground
+            && SubstructureOwnership.For(groundMap).OwnerAt(weaponCell) == groundPrimary.shipId
+            && dualWeapon.engagementMode == SpaceWeaponEngagementMode.Ground
+            && universe.FrameOf(groundMap) == null,
+            "ground main console creates a structural ship without a frame and forces new dual-mode equipment to Ground");
+
+        void TransferModeShip(Map from, Map to)
+        {
+            using var changes = universe.ShipStructure.BeginChanges();
+            RemoveFixtureBuilding(dualBuilding, from);
+            RemoveFixtureBuilding((Building)groundPrimary.parent, from,
+                () => groundPrimary.PostDeSpawn(from));
+            SetFixtureFoundation(to, consoleCell, modeDeck, groundPrimary.shipId);
+            SetFixtureFoundation(to, weaponCell, modeDeck, groundPrimary.shipId);
+            PlaceFixtureBuilding((Building)groundPrimary.parent, to);
+            groundPrimary.PostSpawnSetup(false);
+            PlaceFixtureBuilding(dualBuilding, to);
+            dualWeapon.PostSpawnSetup(false);
+            groundPrimary.PostSwapMap();
+        }
+
+        TransferModeShip(groundMap, spaceMap);
+        Check(groundPrimary.operationalMode == ShipOperationalMode.Space
+            && dualWeapon.engagementMode == SpaceWeaponEngagementMode.Space,
+            "Ground-to-Space transfer switches the ship and all dual-mode equipment to Space");
+        TransferModeShip(spaceMap, groundMap);
+        Check(groundPrimary.operationalMode == ShipOperationalMode.Ground
+            && dualWeapon.engagementMode == SpaceWeaponEngagementMode.Ground,
+            "Space-to-Ground transfer switches the ship and all dual-mode equipment back to Ground");
         universe.Controls.Reset();
         universe.objects.Clear();
         Find.Maps.Clear();

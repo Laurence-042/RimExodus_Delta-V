@@ -127,9 +127,68 @@ internal static partial class Program
         finally { XmlInheritance.Clear(); }
     }
 
+    static void CheckGroundAttachmentOwnership()
+    {
+        var groundMap = (Map)Raw(typeof(Map));
+        groundMap.uniqueID = nextId++;
+        groundMap.info = new MapInfo { Size = new IntVec3(8, 1, 8) };
+        groundMap.cellIndices = new CellIndices(groundMap);
+        groundMap.components = new List<MapComponent> { new SubstructureOwnership(groundMap) };
+        groundMap.thingGrid = new ThingGrid(groundMap);
+        groundMap.terrainGrid = new TerrainGrid(groundMap);
+        groundMap.edificeGrid = new EdificeGrid(groundMap);
+        groundMap.listerThings = new ListerThings(ListerThingsUse.Global);
+        Find.Maps.Add(groundMap);
+        var cell = new IntVec3(3, 0, 3);
+        var deck = (TerrainDef)Raw(typeof(TerrainDef));
+        deck.defName = "MissileFixtureDeck";
+        deck.isFoundation = true;
+        deck.tags = new List<string> { "Substructure" };
+        var foundationPatch = new Harmony("DeltaV.Regression.GroundAttachmentFoundation");
+        foundationPatch.Patch(AccessTools.PropertyGetter(typeof(TerrainDef), nameof(TerrainDef.IsSubstructure)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(MissileFixtureFoundation)));
+        groundMap.terrainGrid.foundationGrid[groundMap.cellIndices.CellToIndex(cell)] = deck;
+        SubstructureOwnership.For(groundMap).SetOwner(new[] { cell }, 71001);
+
+        var moduleDef = MakeDef("groundCargoTemperatureModule");
+        moduleDef.size = IntVec2.One;
+        moduleDef.comps.Add(new CompProperties_SpaceWeaponAttachment());
+        var cargoDef = MakeDef("groundCargoHost");
+        var attachments = new DefModExtension_CargoAttachments
+        {
+            slots = new List<SpaceWeaponAttachmentSlot> { new SpaceWeaponAttachmentSlot() },
+            allowed = new List<ThingDef> { moduleDef }
+        };
+        cargoDef.modExtensions = new List<DefModExtension> { attachments };
+        var cargo = new Building { def = cargoDef, thingIDNumber = nextId++, Position = cell };
+        var cargoComp = new CompSpaceCargo { parent = cargo, props = new CompProperties_SpaceCargo() };
+        Set(cargo, "comps", new List<ThingComp> { cargoComp });
+        Set(cargo, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(groundMap));
+        groundMap.thingGrid.Register(cargo);
+        groundMap.listerThings.AllThings.Add(cargo);
+        try
+        {
+            var worker = new PlaceWorker_SpaceWeaponAttachment();
+            bool accepted = worker.AllowsPlacing(moduleDef, cell, Rot4.North, groundMap).Accepted;
+            bool rejected = !worker.AllowsPlacing(moduleDef, cell + IntVec3.East,
+                Rot4.North, groundMap).Accepted;
+            Check(accepted && rejected,
+                $"ground cargo with a FoundationShip owner accepts its temperature module only on the declared slot " +
+                $"(owner={SpaceWeaponGeometry.OwnerIdOf(cargo)}, host={groundMap.thingGrid.ThingsListAtFast(cell).Contains(cargo)}, " +
+                $"slot={cargoComp.AttachmentSlotAt(cell) != null}, accepted={accepted}, rejected={rejected})");
+        }
+        finally
+        {
+            foundationPatch.UnpatchAll(foundationPatch.Id);
+            groundMap.thingGrid.Deregister(cargo);
+            Find.Maps.Remove(groundMap);
+        }
+    }
+
     static void CheckEquipmentIntegration()
     {
         CheckOverlayAttachmentConstruction();
+        CheckGroundAttachmentOwnership();
         CheckCargoLifecycle();
         CheckCargoModes();
         CheckStationTrade();

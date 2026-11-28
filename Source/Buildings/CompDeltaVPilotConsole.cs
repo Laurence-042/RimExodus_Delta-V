@@ -10,6 +10,12 @@ namespace DeltaV
     public enum ShipFireControlMode : byte { Automatic, Manual, Disabled }
 
     /// <summary>
+    /// 飞船所处环境的持久模式。地面模式只保留结构身份，不建立 SpaceObject 或驾驶控制；
+    /// 太空模式由真实零重力环境派生。Unknown 只用于旧存档和首次初始化。
+    /// </summary>
+    public enum ShipOperationalMode : byte { Unknown, Ground, Space }
+
+    /// <summary>
     /// Delta-V 驾驶台（解耦架构 §3）：飞船身份与认领的锚点。
     ///
     /// 认领体系（主/备用，§3.2 已定）：
@@ -50,6 +56,9 @@ namespace DeltaV
         /// <summary>是否为该归属的主驾驶台（认领事实；一归属至多一主台）。</summary>
         public bool isMain;
 
+        /// <summary>最近一次完整落位后的环境模式；用于跨图时识别地面/太空转换。</summary>
+        public ShipOperationalMode operationalMode;
+
         public ShipCombatState combat = new ShipCombatState();
         public ShipFireControlMode fireControlMode { get => combat.fireControlMode; set => combat.fireControlMode = value; }
         public int WeaponGroupMask(SpaceWeaponSalvoSet set) => combat.WeaponGroupMask(set);
@@ -81,6 +90,7 @@ namespace DeltaV
 
         private void TakeVesselFrom(CompDeltaVPilotConsole former)
         {
+            operationalMode = former.operationalMode;
             if (former.vessel == null) return;
             vessel = former.vessel;
             former.vessel = null;
@@ -90,14 +100,33 @@ namespace DeltaV
         public override void PostSpawnSetup(bool respawningAfterLoad)
         {
             base.PostSpawnSetup(respawningAfterLoad);
+            bool newIdentity = shipId < 0;
+            Map map = parent.Map;
+            // 地面图不建立 SpaceObject，但驾驶台落在基架上时仍建立结构索引与归属组件。
+            // 这也是地面 FoundationShip 身份的唯一 bootstrap，普通地面图不会被接管。
+            if (map != null && SubstructureOwnership.HasFoundation(map, parent.Position))
+            {
+                SubstructureOwnership.For(map);
+                Universe?.ShipStructure.For(map);
+            }
             // Building.SpawnSetup 的结构通知晚于本回调，认领前先更新已有建筑索引。
             if (parent is Building building)
-                SubstructureOwnership.TryGet(parent.Map)?.UpdateSpawnedBuilding(building);
+                SubstructureOwnership.TryGet(map)?.UpdateSpawnedBuilding(building);
             ClaimOnSpawn();
             if (isMain) RestampShipDomain();
             else SyncBackupIdentity();
             Universe?.ShipStructure.NotifyConsole(this);
             if (isMain) Universe?.Controls.For(Vessel);
+            // 搬运中的旧身份必须等 PostSwapMap（全船均已 Spawn）再切换设备；新建主台及
+            // 旧档 Unknown 可在这里初始化。首次进入太空保留 Def 的安全默认值。
+            if (isMain && (newIdentity || operationalMode == ShipOperationalMode.Unknown))
+                RefreshOperationalMode();
+        }
+
+        public override void PostSwapMap()
+        {
+            base.PostSwapMap();
+            if (isMain) RefreshOperationalMode();
         }
 
         public override void PostDeSpawn(Map map, DestroyMode mode = DestroyMode.Vanish)
@@ -113,19 +142,20 @@ namespace DeltaV
 
         /// <summary>
         /// 新建驾驶台的认领落位（§3.2 表格前三行）。仅对尚无身份的新台生效——搬运
-        /// 重放/读档重生的台带原身份与认领，不得被重置。仅 Delta-V 参考系图参与
-        /// （地表图没有归属组件，驾驶台保持原版语义、提供灰化的自由飞行入口）。
+        /// 重放/读档重生的台带原身份与认领，不得被重置。地面与太空共用 FoundationShip
+        /// 身份，但地面不建立 SpaceObject；未落在基架上的驾驶台仍保持原版语义。
         /// </summary>
         private void ClaimOnSpawn()
         {
             UniverseManager universe = Universe;
             Map map = parent.Map;
-            if (universe == null || map == null || universe.FrameOf(map) == null || shipId >= 0)
+            if (universe == null || map == null || shipId >= 0
+                || !SubstructureOwnership.HasFoundation(map, parent.Position))
             {
                 return;
             }
-            SubstructureOwnership ownership = SubstructureOwnership.TryGet(map);
-            int domainOwner = ownership?.OwnerAt(parent.Position) ?? SubstructureOwnership.Unassigned;
+            SubstructureOwnership ownership = SubstructureOwnership.For(map);
+            int domainOwner = ownership.OwnerAt(parent.Position);
             if (domainOwner > 0)
             {
                 // 已有归属（残骸/已有船）：无主台则认领成船，有主台默认备用（不抢占）。
@@ -202,7 +232,7 @@ namespace DeltaV
         /// <summary>副台没有独立认领；改划、搬运和读档后只同步当前位置，不反向盖章。</summary>
         internal void SyncBackupIdentity()
         {
-            if (isMain || !parent.Spawned || Universe?.FrameOf(parent.Map) == null) return;
+            if (isMain || !parent.Spawned) return;
             shipId = SubstructureOwnership.TryGet(parent.Map)?.OwnerAt(parent.Position)
                 ?? SubstructureOwnership.Unassigned;
         }
@@ -211,7 +241,7 @@ namespace DeltaV
         {
             if (!PlayerMayManage) return false;
             Map map = parent.Map;
-            if (Universe?.FrameOf(map) == null || !SubstructureOwnership.HasFoundation(map, parent.Position))
+            if (Universe == null || !SubstructureOwnership.HasFoundation(map, parent.Position))
                 return "DeltaV_ConsoleNeedsFoundation".Translate();
             int owner = SubstructureOwnership.TryGet(map)?.OwnerAt(parent.Position) ?? 0;
             CompDeltaVPilotConsole primary = ShipRegistry.MainConsoleForOwner(map, owner);
@@ -260,6 +290,7 @@ namespace DeltaV
                 universe.ShipStructure.NotifyConsole(this);
             }
             universe.Controls.ReconcileOwner(shipId, parent.Map);
+            RefreshOperationalMode();
             Messages.Message("DeltaV_ConsolePrimarySet".Translate(parent.LabelCap),
                 MessageTypeDefOf.NeutralEvent, false);
             DeltaVLog.Message(DeltaVLogModule.Core,
@@ -330,7 +361,8 @@ namespace DeltaV
         {
             UniverseManager universe = Universe;
             Map map = parent.Map;
-            if (universe == null || map == null || universe.FrameOf(map) == null)
+            if (universe == null || map == null
+                || !SubstructureOwnership.HasFoundation(map, parent.Position))
             {
                 return;
             }
@@ -342,6 +374,46 @@ namespace DeltaV
             SubstructureOwnership.For(map).ClaimConnectedDomain(parent.Position, id);
         }
 
+        /// <summary>
+        /// 地图是否启用 Delta-V 结构归属。太空容器天然启用；地面仅在结构索引中确有
+        /// 位于基架上的驾驶台时启用，避免普通地面图因只读查询偶然建索引后改变规则。
+        /// </summary>
+        internal static bool StructureIdentityEnabled(Map map)
+        {
+            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            if (map == null || universe == null) return false;
+            if (universe.FrameOf(map) != null) return true;
+            ShipStructureIndex.MapView view = universe.ShipStructure.ExistingView(map);
+            if (view == null) return false;
+            foreach (CompDeltaVPilotConsole console in view.All.Consoles)
+                if (console?.parent?.Spawned == true && console.parent.Map == map
+                    && SubstructureOwnership.HasFoundation(map, console.parent.Position))
+                    return true;
+            return false;
+        }
+
+        /// <summary>在完整落位边界更新模式；模式边沿统一驱动可切换设备。</summary>
+        private void RefreshOperationalMode()
+        {
+            UniverseManager universe = Universe;
+            if (!isMain || !parent.Spawned || universe == null) return;
+            ShipOperationalMode next = FreeFlightBootstrap.IsZeroGravity(universe, parent.Map)
+                ? ShipOperationalMode.Space : ShipOperationalMode.Ground;
+            ShipOperationalMode previous = operationalMode;
+            operationalMode = next;
+            bool changedEnvironment = previous != ShipOperationalMode.Unknown && previous != next;
+            bool initializeGround = previous == ShipOperationalMode.Unknown
+                && next == ShipOperationalMode.Ground;
+            if (!changedEnvironment && !initializeGround) return;
+
+            SpaceWeaponEngagementMode equipmentMode = next == ShipOperationalMode.Ground
+                ? SpaceWeaponEngagementMode.Ground : SpaceWeaponEngagementMode.Space;
+            foreach (CompSpaceWeapon weapon in Vessel.Weapons)
+                weapon.SetEngagementMode(equipmentMode);
+            DeltaVLog.Message(DeltaVLogModule.Core,
+                $"structure #{shipId}: operational mode {previous} -> {next}");
+        }
+
         public override void PostExposeData()
         {
             base.PostExposeData();
@@ -349,6 +421,7 @@ namespace DeltaV
             combat ??= new ShipCombatState();
             Scribe_Values.Look(ref shipId, "shipId", -1);
             Scribe_Values.Look(ref isMain, "isMain", false);
+            Scribe_Values.Look(ref operationalMode, "operationalMode", ShipOperationalMode.Unknown);
             Scribe_Values.Look(ref isPublicFacility, "isPublicFacility", false);
         }
 

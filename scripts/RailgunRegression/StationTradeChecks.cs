@@ -13,8 +13,10 @@ internal static partial class Program
     static List<Thing> generatedStationStock;
     static ThingSetMakerParams stationStockParams;
     static int stationGenerations;
-    static bool StationConnections(ICollection<IntVec3> result)
-    { result.Clear(); foreach (var c in stationCells) result.Add(c); return false; }
+    static bool StationFoundation(Map map, IntVec3 cell, ref bool __result)
+    { __result = stationCells.Contains(cell); return false; }
+    static bool StationPhysicalDomain(Map map, IntVec3 cell, ref HashSet<IntVec3> __result)
+    { __result = new HashSet<IntVec3>(stationCells); return false; }
     static bool GenerateStationStock(ThingSetMakerParams parms, ref List<Thing> __result)
     { stationStockParams = parms; stationGenerations++; __result = generatedStationStock; return false; }
     sealed class StationItem : Thing
@@ -41,7 +43,12 @@ internal static partial class Program
         var player = new Faction { def = new FactionDef { isPlayer = true } };
         var npc = new Faction { def = new FactionDef() };
         var stationMap = (Map)Raw(typeof(Map));
-        stationMap.info = new MapInfo();
+        stationMap.info = new MapInfo { Size = new IntVec3(240, 1, 32) };
+        stationMap.cellIndices = new CellIndices(stationMap);
+        stationMap.components = new List<MapComponent> { new SubstructureOwnership(stationMap) };
+        stationMap.terrainGrid = new TerrainGrid(stationMap);
+        stationMap.thingGrid = new ThingGrid(stationMap);
+        stationMap.floodFiller = new FloodFiller(stationMap);
         stationMap.listerThings = new ListerThings(ListerThingsUse.Global);
         Find.Maps.Add(stationMap);
         stationMap.designationManager = (DesignationManager)Raw(typeof(DesignationManager));
@@ -82,8 +89,10 @@ internal static partial class Program
                 "cargo rejects an oversized input without spawning, truncating or consuming it");
             patch.Patch(AccessTools.Method(typeof(ShipRegistry), nameof(ShipRegistry.AllShipsOnMap)),
                 prefix: new HarmonyMethod(typeof(Program), nameof(TradeFixtureShips)));
-            patch.Patch(AccessTools.Method(typeof(SubstructureOwnership), "CollectConnected"),
-                prefix: new HarmonyMethod(typeof(Program), nameof(StationConnections)));
+            patch.Patch(AccessTools.Method(typeof(SubstructureOwnership), nameof(SubstructureOwnership.HasFoundation)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(StationFoundation)));
+            patch.Patch(AccessTools.Method(typeof(FoundationTopologyService), "PhysicalDomainAt"),
+                prefix: new HarmonyMethod(typeof(Program), nameof(StationPhysicalDomain)));
             patch.Patch(AccessTools.Method(typeof(ThingSetMaker), "Generate", new[] { typeof(ThingSetMakerParams) }),
                 prefix: new HarmonyMethod(typeof(Program), nameof(GenerateStationStock)));
             ThingSetMakerDefOf.TraderStock = new ThingSetMakerDef { root = new ThingSetMaker_TraderStock() };

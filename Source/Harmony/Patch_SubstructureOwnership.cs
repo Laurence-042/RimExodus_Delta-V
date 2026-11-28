@@ -24,8 +24,8 @@ namespace DeltaV
     /// （SetTerrain 对 isFoundation 地形的分支路由；玩家建造、生成盖章、降落放置、快照恢复
     /// 四条路径共用），此处统一登记归属：
     /// 1. 显式盖章（SubstructureOwnership.SetPendingStamp 登记的降落/生成管线）优先；
-    /// 2. 其余仅 Delta-V 参考系图按邻接规则（四邻一致继承 / 孤立新建 / 冲突弃写为 Unassigned）。
-    /// RimExodus/原版地表图不参与（FrameOf 门禁，AGENTS §3/§16）。
+    /// 2. 其余 Delta-V 参考系图及已有驾驶台身份的地面图按邻接规则（四邻一致继承 /
+    /// 孤立新建 / 冲突弃写为 Unassigned）。没有驾驶台身份的普通地面图不参与。
     /// 基架移除的归属同步见 Patch_TerrainGrid_RemoveFoundation_Ownership（两方向闭环）。
     /// </summary>
     [HarmonyPatch(typeof(TerrainGrid), nameof(TerrainGrid.SetFoundation))]
@@ -47,7 +47,7 @@ namespace DeltaV
             using var changes = universe?.ShipStructure.BeginChanges();
             int beforeOwner = ownership.OwnerAt(c);
             if (ownership.TryGetStamp(c, out int stamped)) ownership.Assign(c, stamped);
-            else if (universe?.FrameOf(map) != null) ownership.ResolveBuilt(c);
+            else if (CompDeltaVPilotConsole.StructureIdentityEnabled(map)) ownership.ResolveBuilt(c);
             universe?.NotifyFoundationChanged(map, c);
             if (universe?.SpaceObjectOnMap(map) != null || universe?.ShipStructure.Tracks(map) == true)
                 universe.ShipStructure.NotifyCell(map, c, ShipStructureAspect.Foundation, __state, next, beforeOwner, ownership.OwnerAt(c));
@@ -139,7 +139,7 @@ namespace DeltaV
         ///   wreck 基架不再被误并入。
         /// 未占有（0）是真实归属域：其上的引擎只连通同为未占有的基架（孤立平台可
         /// bootstrap 成船）。仅组件缺失（迁移前防御态）走原版口径；仅 Delta-V 参考
-        /// 系图生效。
+        /// 系图或已有驾驶台身份的地面图生效。
         /// </summary>
         [HarmonyPatch(typeof(GravshipUtility), nameof(GravshipUtility.GetConnectedSubstructure))]
         public static class Patch_GravshipUtility_GetConnectedSubstructure_Ownership
@@ -153,7 +153,7 @@ namespace DeltaV
                     return true;
                 }
                 UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-                if (universe?.FrameOf(map) == null)
+                if (!CompDeltaVPilotConsole.StructureIdentityEnabled(map))
                 {
                     return true;
                 }

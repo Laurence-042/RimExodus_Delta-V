@@ -97,7 +97,9 @@ internal static partial class Program
             Set(port, "comps", new List<ThingComp> { comp });
             Set(comp, "peer", peer); Set(comp, "active", true); Set(comp, "connected", true);
             Set(peer.GetComp<CompSoftDocking>(), "incomingOwner", comp);
-            stationCells.Add(port.Position); return port;
+            stationCells.Add(port.Position);
+            universe.ShipStructure.NotifyBuilding(stationMap, port);
+            return port;
         }
         Building_OrbitalTradeBeacon beacon(Map m, int x, Faction faction, params Thing[] items)
         {

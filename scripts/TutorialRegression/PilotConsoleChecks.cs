@@ -44,6 +44,8 @@ internal static partial class Program
         language.keyedReplacements = new Dictionary<string, LoadedLanguage.KeyedReplacement>();
         language.keyedReplacements["DeltaV_ConsolePrimarySet"] = new LoadedLanguage.KeyedReplacement
             { key = "DeltaV_ConsolePrimarySet", value = "Primary {0}" };
+        language.keyedReplacements["DeltaV_ShipDefaultName"] = new LoadedLanguage.KeyedReplacement
+            { key = "DeltaV_ShipDefaultName", value = "Ship {0}" };
         LanguageDatabase.activeLanguage = language;
         if (AccessTools.Field(typeof(FactionManager), "ofPlayer").GetValue(game.World.factionManager) == null)
             Set(game.World.factionManager, "ofPlayer", new Faction { def = new FactionDef { isPlayer = true } });
@@ -185,7 +187,20 @@ internal static partial class Program
             universe.objects.Clear();
             Set(universe, "objectByMap", null);
             var ground = NativeShip(); Add(ground, first);
-            Check(ground.PilotConsole == null, "non-Delta-V ground capture keeps native behavior");
+            Check(ground.PilotConsole == first,
+                "tracked ground FoundationShip capture preserves the explicit Delta-V primary");
+            var groundCell = new IntVec3(6, 0, 6);
+            map.terrainGrid.foundationGrid[map.cellIndices.CellToIndex(groundCell)] = deck;
+            // Raw fixture terrain writes bypass TerrainGrid.SetFoundation; publish the real topology edge.
+            owner.Assign(groundCell, SubstructureOwnership.Unassigned);
+            var groundBuilding = Place(custom, new CompDeltaVPilotConsole(), groundCell, 28118);
+            var groundPrimary = groundBuilding.TryGetComp<CompDeltaVPilotConsole>();
+            groundPrimary.PostSpawnSetup(false);
+            Check(groundPrimary.isMain && groundPrimary.shipId > 0
+                && owner.OwnerAt(groundCell) == groundPrimary.shipId
+                && groundPrimary.operationalMode == ShipOperationalMode.Ground
+                && universe.FrameOf(map) == null,
+                "ground console on foundation creates a Ground FoundationShip identity without a SpaceObject");
             universe.objects.Add(frame);
             var empty = Place(custom, new DerivedPilotConsole { shipId = -1 }, new IntVec3(5, 0, 2), 28115);
             var late = empty.TryGetComp<DerivedPilotConsole>();

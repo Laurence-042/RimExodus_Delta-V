@@ -95,15 +95,15 @@ namespace DeltaV
 
         /// <summary>
         /// 降落放置前冻结 Gravship 自身 foundation，并登记同一集合的结构归属盖章。
-        /// 地表 Map 没有 Delta-V 容器，因此只释放可能残留的旧状态，不建立新状态。
+        /// 地表 Map 不建立 Delta-V 容器，但仍保留 FoundationShip 的身份与归属。
         /// </summary>
         internal void BeginStrategicLanding(Gravship gravship, Map map, IntVec3 landingPos)
         {
             ReleaseStrategicLandingCapture();
-            // 普通地表从不属于 Delta-V 容器；先按稳定的战略层语义早退，避免为一次
-            // 原版降落对全部 SpaceObject 做无命中的 Map 反查。
-            if (map != null && map.Tile.Valid && !map.Tile.LayerDef.isSpace) return;
-            if (universe?.FrameOf(map) == null || gravship?.Engine == null) return;
+            if (map == null || gravship?.Engine == null || universe == null) return;
+            // 地面只为带 Delta-V 身份组件的飞船盖章；普通无身份结构保持原版行为。
+            if (universe.FrameOf(map) == null
+                && CompDeltaVPilotConsole.IdentityConsoleOf(gravship) == null) return;
 
             var cells = new HashSet<IntVec3>(gravship.Foundations.Count);
             foreach (IntVec3 cell in gravship.Foundations.Keys) cells.Add(cell + landingPos);

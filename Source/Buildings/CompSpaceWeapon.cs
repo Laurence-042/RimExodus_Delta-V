@@ -298,6 +298,16 @@ namespace DeltaV
         public bool GroundModeEnabled => WeaponProps.groundModeAvailable
             && engagementMode == SpaceWeaponEngagementMode.Ground;
 
+        /// <summary>两态设备的统一模式写入口；手动 Gizmo 与飞船环境切换共用通知链。</summary>
+        internal bool SetEngagementMode(SpaceWeaponEngagementMode mode)
+        {
+            if (!WeaponProps.groundModeAvailable || engagementMode == mode) return false;
+            engagementMode = mode;
+            AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(this);
+            Universe?.Weapons?.NotifyWeaponModeChanged(this);
+            return true;
+        }
+
         public UniverseManager Universe => Current.Game?.GetComponent<UniverseManager>();
 
         /// <summary>武器所在图的承载容器（非太空图为 null = 太空射击不适用）。</summary>
@@ -489,7 +499,11 @@ namespace DeltaV
             }
             Universe?.Weapons?.RegisterWeapon(this);
             Universe?.Weapons?.QueuePower(this);
-            if (SpaceModeEnabled && parent is Building_Turret turret
+            int ownerId = SpaceWeaponGeometry.OwnerIdOf(parent);
+            CompDeltaVPilotConsole primary = ShipRegistry.MainConsoleForOwner(parent.Map, ownerId);
+            bool modeChanged = primary?.operationalMode == ShipOperationalMode.Ground
+                && SetEngagementMode(SpaceWeaponEngagementMode.Ground);
+            if (!modeChanged && SpaceModeEnabled && parent is Building_Turret turret
                 && AutoSpaceWeaponTurretBridge.IsAdapted(turret))
                 AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(this);
             if (respawningAfterLoad) return;
@@ -642,10 +656,8 @@ namespace DeltaV
             if (WeaponProps.groundModeAvailable) yield return new Command_BatchToggle<CompSpaceWeapon>(
                 "GroundMode", this, w => w.GroundModeEnabled, (w, active) =>
                 {
-                    w.engagementMode = active
-                        ? SpaceWeaponEngagementMode.Ground : SpaceWeaponEngagementMode.Space;
-                    AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(w);
-                    w.Universe?.Weapons?.NotifyWeaponModeChanged(w);
+                    w.SetEngagementMode(active
+                        ? SpaceWeaponEngagementMode.Ground : SpaceWeaponEngagementMode.Space);
                 })
             {
                 defaultLabel = "DeltaV_GroundMode".Translate(),

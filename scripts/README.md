@@ -25,7 +25,7 @@
 
 `GuardShieldRegression/GuardShieldRegression.csproj` 直接编译生产护盾贴图裁剪算法，对拍随机覆盖、UV 范围与退化几何，并测量裁剪重建耗时；运行和验证边界见[守卫盾裁剪检查](GuardShieldRegression/README.md)。
 
-`TutorialRegression/run.ps1` 默认检查教程使用的 prefab、教学流程及委托接线。`-SectorOnly` 独立检查星区资源、12 个叶子类型的默认池、实装舰船和站点几何、电网、维生及泊位。用 `-Version 1.6` 或 `-Version 1.7` 选择环境，并通过 `-HarmonyPath` 传入对应的 Lib.Harmony .NET 运行时 DLL。
+`TutorialRegression/run.ps1` 默认检查教程使用的 prefab、教学流程及委托接线，并验证地面基架主台建立 Ground FoundationShip 身份、原版 Gravship 捕获保留定制主台且不创建 SpaceObject。`-SectorOnly` 独立检查星区资源、12 个叶子类型的默认池、实装舰船和站点几何、电网、维生及泊位。用 `-Version 1.6` 或 `-Version 1.7` 选择环境，并通过 `-HarmonyPath` 传入对应的 Lib.Harmony .NET 运行时 DLL。
 
 `TutorialRegression/run.ps1` 默认流程包含 `EnvironmentLayerChecks.cs`：对当前版本的游戏程序集逐个解析 `Patch_SpaceEnvironment` 与驾驶台两个补丁类的目标并运行生产 transpiler，断言 `Map.Tile` 读取全部被替换、补丁目标均能解析。`-Version 1.6` 与 `-Version 1.7` 分别覆盖两版 IL；行为本身留待游戏内验收。
 
@@ -57,10 +57,10 @@ $harmony = '<Lib.Harmony/lib/net8.0/0Harmony.dll>'
 | `FoundationTopologyRegression/run.ps1` | 直接编译生产拓扑／归属计数／地图服务，与独立 BFS 对拍，含 250×250 场景和缓存生命周期；[接入回归说明](FoundationTopologyRegression/README.md) |
 | `WeaponTuningRegression/run.ps1` | 当前 1.7 武器数值／伤害回归；`-OutputAudit` 扫描全部调校组合及现行盾；`-ShieldDurationAudit` 追加候选盾容／恢复、多炮齐射与间歇交火时长对照，均调用生产组件、不改游戏数值，详见其 README |
 | `RailgunRegression/run.ps1 -RailgunOnly` | 1.6 轨道炮开火、冷却存读档、共享电网扣费、欠费跳段、回收与电容混装、长炮标定；装弹机与加速段的四向占格和侧槽由两版 `TutorialRegression -RangeOnly` 验证 |
-| `RailgunRegression/run.ps1 -EquipmentOnly` | 1.6 电池隔离与短路、反应堆、货柜温控和生命周期、ASF 图形与库存、终端交易、覆盖挂件施工。交易夹具提供船域与信标覆盖，使用生产选船、原版信标枚举和成交复核，覆盖货源断开、主台或派系变化及库存离开信标覆盖；覆盖挂件检查用原版 `XmlInheritance` 解析真实 XML，验证两版 Def 一致、全部挂件继承 `DeltaV_SpaceWeaponAttachmentBase`，并用原版 `GenConstruct.BlocksConstruction` 核对蓝图与框架不把炮塔宿主判为阻挡，默认值对照复现阻挡 |
+| `RailgunRegression/run.ps1 -EquipmentOnly` | 1.6 电池隔离与短路、反应堆、货柜温控和生命周期、ASF 图形与库存、终端交易、覆盖挂件施工。地面货柜夹具用真实基架 owner 和生产 `PlaceWorker_SpaceWeaponAttachment` 验证温控模块只在声明槽位放行；交易夹具提供真实 Map 必备状态、动态物理域与信标覆盖，使用生产选船、原版信标枚举和成交复核，覆盖货源断开、主台或派系变化及库存离开信标覆盖；覆盖挂件检查用原版 `XmlInheritance` 解析真实 XML，验证两版 Def 一致、全部挂件继承 `DeltaV_SpaceWeaponAttachmentBase`，并用原版 `GenConstruct.BlocksConstruction` 核对蓝图与框架不把炮塔宿主判为阻挡，默认值对照复现阻挡 |
 | `RailgunRegression/run.ps1 -EnergyOnly` | 兼容入口，仍按顺序运行轨道炮组和设备组，并提示改用各自入口 |
 | `CombatStrategyRegression/` | 使用最小占位类型的策略、曲线与文件校验；不替代游戏运行时验证 |
-| `NpcRetreatRegression/run.ps1` | 1.6 的战斗、驾驶、结构和生命周期专项；已接 REF，名称不代表只测撤退；`-PlayerFlightOnly` 验证驾驶权限、显式驾驶和原版按键抑制边界、导航参考与任务替换（2026-11-02 共 72 项通过；模拟焦点／按键绑定环境，不启动游戏）；`-SeparationOnly` 验证实际 Mod DLL 的归属、增量断裂检查与出力分离门禁；`-DockingOnly` 验证作业图、对接、战略选点两处 Map.Tile 的限定改写、无捕获地表降落的幂等收尾，以及战略离场只选择实际 worldtile 源图、不把口袋源的星区地址 POI 当成弃置目标；`-TractorOnly` 验证自动跨船独占与过滤、手动叠力、残骸分离请求、点防伤害分配及坐标／存读档 |
+| `NpcRetreatRegression/run.ps1` | 1.6 的战斗、驾驶、结构和生命周期专项；已接 REF，名称不代表只测撤退；`FoundationLifecycleChecks` 验证运行模式 Scribe／主台继任，以及 Ground→Space→Ground 时双模式设备同步且地面无 Frame；`-PlayerFlightOnly` 验证驾驶权限、显式驾驶和原版按键抑制边界、导航参考与任务替换（2026-11-02 共 72 项通过；模拟焦点／按键绑定环境，不启动游戏）；`-SeparationOnly` 验证实际 Mod DLL 的归属、增量断裂检查与出力分离门禁；`-DockingOnly` 验证作业图、对接、战略选点两处 Map.Tile 的限定改写、地面降落归属会话的幂等收尾，以及战略离场只选择实际 worldtile 源图、不把口袋源的星区地址 POI 当成弃置目标；`-TractorOnly` 验证自动跨船独占与过滤、手动叠力、残骸分离请求、点防伤害分配及坐标／存读档 |
 | `MpcRegression`、`EngineeringRegression`、`RailgunRegression` | 1.6 控制器、工程与碰撞链回归；工程专项校验小型／中型采矿光束的无人底座、专用槽、射程／DPS、货箱 8 堆、默认低优先级与默认岩块过滤，以及目标识别 Gizmo 接线；轨道炮数值现状以武器基线及 1.7 回归为准 |
 | `RailgunRegression/run.ps1` 默认入口 | 守卫归属使用原版建筑登记和实际基架拓扑。以扣容前后的差值检查同图隔离、断裂与接回、失去与替换主台、归属转移及发生器移除 |
 | `PrefabRegression`、`MoonPoolRoofRegression`、`SubstructureDamageRegression` | 1.6 的 prefab、屋顶及基架破坏检查；公共 prefab 实现已迁入 REF |

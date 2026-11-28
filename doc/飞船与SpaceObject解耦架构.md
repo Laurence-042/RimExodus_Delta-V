@@ -93,9 +93,11 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 
 两版共用 `Patch_PilotConsoleDefs`，在 `DefGenerator.GenerateImpliedDefs_PreResolve` 结束后、`ThingDef` 引用解析前，给带 `CompPilotConsole` 或其子类的建筑补齐 `CompProperties_DeltaVPilotConsole`。已有 Delta-V 驾驶台组件或其子类时保留原配置。Vanilla Gravship Expanded 的驾驶舱和舰桥符合该规则，副驾驶台使用独立的设施组件。其他自定义建筑可通过显式挂载 Delta-V 驾驶台组件接入，底层 `compClass` 支持其子类。原版驾驶台的战术 AI 组件继续由 XML 配置。
 
-战略发射仍需原版 `CompPilotConsole`、原版设施链接与逆重引擎。`GravshipInterop` 的预览与实际捕获都绑定传入的同一主台；无主台残片不从备用台推导主台。原版 `Gravship.AddThing` 的 Postfix 仅在已登记的 Delta-V 宇宙地图捕获中补认组件驾驶台，并优先保留携带的主台；地表流程保持原版行为。
+战略发射仍需原版 `CompPilotConsole`、原版设施链接与逆重引擎。`GravshipInterop` 的预览与实际捕获都绑定传入的同一主台；无主台残片不从备用台推导主台。原版 `Gravship.AddThing` 的 Postfix 在 Delta-V 宇宙地图及已有地面 FoundationShip 身份的地图捕获中补认组件驾驶台，并优先保留携带的主台；没有驾驶台身份的普通地面结构仍保持原版行为。
 
 2026-11-18 离线验证：1.7／1.6 开发版及各自 REF 标准构建均零警告、零错误；双版本 `TutorialRegression` 各通过 39199 项，覆盖组件子类、真实主备切换与 Spawn、归属同步、ID 高水位、预览／捕获主台一致、原版 `AddThing` Postfix 及地表排除。1.6 `NpcRetreatRegression` 全套通过 2092 项，包含自定义 Def 搬图、子类继任与主备状态 Scribe。原版捕获专项仅跳过 Unity 材质初始化与地图绘制刷新，实际执行捕获方法及建筑成员判定；不替代游戏启动后的 Harmony 和新档验收，待验收项见 `TODO.md`。
+
+2026-11-29 地面身份扩展验证：1.7／1.6 标准构建均零警告、零错误并更新开发 DLL；双版本 `TutorialRegression` 各通过 43684 项，`RailgunRegression -EquipmentOnly` 通过 264 项。`FoundationLifecycleChecks` 已通过 Ground 新台认领、模式 Scribe／继任及 Ground→Space→Ground 双模式设备同步；NPC 默认全套另被既有舰体音效离线夹具的空引用中断，`-DrivePerformanceOnly` 在完成本节全部断言后才于既有运动反馈夹具中断。游戏启动、实际逆重起降和侧边栏表现仍待新档验收。
 
 ### 3.1 船体范围（已定）
 
@@ -125,6 +127,10 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 主动降为备用与被摧毁是不同事件。主动降为备用不自动选回自己或另一个备用台；该域不再枚举为有效 `FoundationShip`，经 `ReconcileOwner` 清理 controller、驾驶和自动驾驶。Map、基架、名称和宇宙运动继续保留。重新显式设为主台后，普通成员发现及控制器注册恢复飞船，不另存船舶存在标志。
 
 同方向候选按稳定 Thing ID 选取，避免读档和遍历顺序影响结果。原版搬运造成的暂时 DeSpawn 不算主台损毁，不在转移中途触发接班。同一搬运完成后恢复认领关系；副台在 Spawn 和归属写入通知时同步当前脚下归属，不再向基架反向盖旧章。`shipId = -1` 表示新台尚未初始化，`0` 表示已初始化但脚下未占有；后者读档时保持副台，不当作新建台自动认领。
+
+**地面身份与运行模式（2026-11-29）**：主驾驶台只要生成在真实逆重基架上，就初始化该图的结构索引并按同一主备规则认领连通域；此规则不要求 `FrameOf(map)`。地面只形成 `FoundationShip` 身份和基架归属，不创建 `SpaceObject`、controller、宇宙位姿或第二套运动状态，侧边栏驾驶与宇宙出力继续由 `FrameOf` 门禁拒绝。已有主台身份的地面图扩建基架时沿用单一邻接归属传播；没有基架驾驶台的普通地面图不参与，且地面基架仍受原版逆重引擎范围限制。
+
+主台持久保存最近一次完整落位的 `Unknown / Ground / Space` 模式，只用于识别跨图环境边沿。环境真值仍由 `FreeFlightBootstrap.IsZeroGravity` 从真实 tile 或容器派生；`ThingComp.PostSwapMap` 在整船全部成员落位后统一比较。Ground 与 Space 互换时，主台遍历本船已安装武器，并只对声明 `groundModeAvailable` 的两态设备调用 `CompSpaceWeapon.SetEngagementMode`；新建于 Ground 船的两态设备立即落到 Ground。首次在太空建造仍保留 Def 的默认安全模式；太空专用设备和护盾的独立模式不被改写。主台继任和存读档保留该模式。
 
 **归属保护与占领**：`SubstructureOwnership.CanReassign/Reassign` 是玩家改划的共同判定与提交入口，按来源归属是否有主台保护整域，不依赖派系、引擎或供电。框选中保护域跳过，其余合法格仍修改；原有内部 `SetOwner`、生成盖章和转移不受玩家编辑限制。主台查询共用 `ShipRegistry.MainConsoleForOwner`。敌舰主台仍在时，玩家既不能划走其基架，也不能在该域自建玩家副台后直接替换敌方主台。敌方驾驶台的占领沿用原版 `Building.ClaimableBy`，不追加自定义敌人清除判定；占领原主台后可主动降级，再改划基架。摧毁主台若触发副台继任，整域仍受保护。分裂时原主台保持身份，断片领取新残骸归属（§8）。
 
@@ -160,6 +166,7 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 - 玩家可新铺基架，修改为新结构归属，再建驾驶台使其成为新船。
 - 在已有船或小行星地面上新造、降落的船按相应同图／停放关系进入对接；与无主台残骸合图后仍为自由飞行，状态统一按 §5 判定。
 - 地面新造船受重力门禁约束，只能逆重起飞；飞船不能带动原版小行星。
+- 地面主台仍建立 FoundationShip 身份与设备归属，使附件、货柜和双模式设备可在起飞前完整建造；该身份不等于轨道容器。
 - 对接允许异主基架四邻接；任何归属的既有基架都不能与降落脚印重叠，取消旧的「自己 ID 可重叠」例外。小行星天然地面不是基架，允许飞船停在其地面上，视为与小行星对接。
 
 **方案建议**：建造连接异主基架也允许，但连接不合并归属。新增格遇单一有效邻接归属时继承；无邻接时保持未占有；同时邻接多个归属时保留未占有，交由玩家划分，不再拒建。认领不沿异主基架传播。

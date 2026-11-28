@@ -11,6 +11,16 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）
 
+@未知者-RX（bilibili）：新问题，我去一次太空拿逆重核心，之后这个太空据点就跟激活了一样一直在刷事件[热]还没法遗弃这个据点
+- 我大概理解了，是不是据点成殖民地了？如果是的话那我确实少考虑了，我得想想这玩意咋处理……
+
+@45姐的钢板胸甲：经过进一步测试和ai辅助，我在逆重飞船基架上建造完货柜，然后在货柜那个黄色格子的插件槽位上放置温控插件，无法放置蓝图，开发者日志里看不到报错，左上角会弹出“货柜温控插件需要支持的地形：逆重飞船建筑”，“请将插件建在兼容武器的插件槽上”这两个提示，前者只在教程送的飞船原本的货柜上出现，后者会在所有货柜上出现。目前仍不清楚是模组冲突还是bug，ai说可能是货柜附件复用武器附件系统出现了问题。而且货柜会同步地图环境温度，导致建了空调也没用:steamsad:希望速修:steamhappy:
+- 我理解你的问题了，这问题的本质是飞船在地面没被视为DeltaV飞船，而这些插件需要在DeltaV飞船上建造
+- 至于“复用武器附件系统出现了问题”……严格来说武器附件也会这样，你的ai怕是连代码都没看就开始瞎编了
+- “货柜会同步地图环境温度”是符合设计预期的，其相关描述就在货柜详情里，本身它的这个设计就是为了让玩家不至于为了在太空里冻块肉而折腾真空露天仓库的
+- 如果没有意外，应该能在明天晚上的0.1.4里带上这个“没法在地面建造完成体的飞船”的问题修复
+- 已在未发布版本修复：地面基架上的主驾驶台现在会建立 Ground 模式的 Delta-V 飞船身份并认领连通基架，货柜温控和武器附件可以在起飞前正常放置。地面不创建轨道对象、不能使用飞行侧栏，仍保留原版逆重引擎建造范围；逆重起飞／降落会在全船落位后切换 Ground／Space，并同步已有双模式武器。
+
 @某光头的神棍先知（bilibili）：希望能兼容VGE，我要造10000格以上的超级大飞船去肘击敌人，最好把VGEC2的敌方飞船和战斗空间站也做成可以这样战斗[doge][doge][doge]
 - 考虑禁用VGEC2的飞船战斗机制，但是适配其武器，将其事件触发转接到DeltaV的类似袭击事件生成上——需要明确VGE的飞船推进器可能不足以承担DeltaV的战斗要求，可能会在转向能力限制下做出愚蠢的行为
 
@@ -69,6 +79,9 @@ This file records player-visible changes in released versions and the near-term 
 
 - 优化了第三方炮塔的冷却指示，现在其会在太空模式冷却期间和重炮冷却一样冒烟。
   Optimized the cooldown indicator for third-party turrets; they will now emit smoke during their cooldown period in space mode, just like heavy cannons do.
+
+- 第三方穿梭机自动接入 Delta-V：带原版穿梭机组件（含子类）和发射组件的建筑不再只有原版载人穿梭机能起飞，停在飞船月池或露天甲板上即可用「起飞」进入太空飞行，载荷计入飞行质量，并拥有与其他船相同的战术策略。未自带 Delta-V 穿梭机组件的 Def 在加载时按舱体脚印和 Def 声明的空载质量生成 8 台虚拟推进器，空载敏捷度与原版穿梭机一致；坠毁穿梭机等不能发射的穿梭机建筑不接入，原版穿梭机、跳帮艇和 EVA 保持原配置。判定纯类型，不含按 Mod 或 Def 特判。
+  Third-party shuttles now adapt to Delta-V automatically: buildings carrying the vanilla shuttle component (including subclasses) together with a launchable component are no longer limited to the vanilla passenger shuttle. Parked on a ship's moon pool or open deck they can use Launch to enter space flight, their cargo counts toward flight mass, and they get the same combat strategy as other ships. For a Def without its own Delta-V shuttle component, eight virtual thrusters are generated at load time from the hull footprint and the Def's declared unloaded mass, matching the vanilla shuttle's unloaded agility. Crashed shuttles and other shuttle buildings that cannot launch are skipped, and the vanilla passenger shuttle, boarding shuttle and EVA keep their authored configuration. All checks are purely type-based with no per-mod or per-Def special cases.
 
 - 全量校对两版语言文件：修正英文 Keyed 相对中文原文的漏译、杜撰（如「右下角软对接指示器」丢失位置提示、渲染日志凭空多出 "(max 1/s)"、教程对话整段删改与失实的「金色箭头」指引、「星界边境」误作 Astral Frontier、护盾模式说明机制大量丢失等）；命名规则「胜利／荣耀」错位改为「凯旋／胜利」；删除跨文件重复且译名冲突的弹体翻译键；穿甲弹头配方描述的材料份数与实际消耗统一为 20；教程剧本 Def 英文同步为中文新叙事（铁盒子开场）；驾驶教学中英双语文档各补一句「驾驶时最好留在船上」的提示，并修正中文教程两处笔误。
   Audited both language trees end to end. English Keyed strings realigned with the Chinese originals — restoring dropped qualifiers (e.g. the bottom-right location of the soft-dock toggle), removing invented text (a bogus "(max 1/s)" in the render log label, a nonexistent "gold arrow", Astral Frontier for Starbound) and restoring heavily truncated shield-mode and tutorial dialog content. The namer rules victory/triumph mix-up became 凯旋/胜利 and duplicate projectile keys with conflicting translations were removed. The armor-piercing head recipe description now states the real 20-unit material cost, the scenario def text follows the revised iron-box opening, both languages add a line advising the captain to stay aboard while piloting, and two Chinese typos were fixed.

@@ -12,7 +12,8 @@ namespace DeltaV
         {
             Map map = __instance.Engine?.Map;
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            if (map == null || universe?.FrameOf(map) == null
+            if (map == null || universe == null
+                || universe.FrameOf(map) == null && !universe.ShipStructure.Tracks(map)
                 || thing is not Building || !__instance.ContainsThing(thing)) return;
             if (thing.TryGetComp<CompDeltaVPilotConsole>() == null && __instance.PilotConsole != thing) return;
             // 原版添加普通 PilotConsole 时也可能把已选择的自定义主台覆盖为备用台。
