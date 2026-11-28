@@ -31,11 +31,11 @@
       <li Class="DeltaV.CompProperties_StructureMass" />
       <li Class="DeltaV.CompProperties_EvaSuit">
         <virtualThrusters>
-          <!-- Diagonal exhaust points outward; each axial pair supplies 300 total thrust. -->
-          <li><position>(-0.3,-0.3)</position><force>(150,150)</force></li>
-          <li><position>(-0.3,0.3)</position><force>(150,-150)</force></li>
-          <li><position>(0.3,-0.3)</position><force>(-150,150)</force></li>
-          <li><position>(0.3,0.3)</position><force>(-150,-150)</force></li>
+          <!-- Diagonal exhaust points outward; each axial pair supplies 240 total thrust. -->
+          <li><position>(-0.3,-0.3)</position><force>(120,120)</force></li>
+          <li><position>(-0.3,0.3)</position><force>(120,-120)</force></li>
+          <li><position>(0.3,-0.3)</position><force>(-120,120)</force></li>
+          <li><position>(0.3,0.3)</position><force>(-120,-120)</force></li>
         </virtualThrusters>
       </li>
       <li Class="DeltaV.CompProperties_VirtualWeapons"><mounts>

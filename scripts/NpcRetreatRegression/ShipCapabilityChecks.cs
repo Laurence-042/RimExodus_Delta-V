@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using DeltaV;
 using RimWorld;
 using UnityEngine;
@@ -12,6 +13,8 @@ internal static partial class Program
     sealed class ExtendedPilotConsole : CompPilotConsole { }
     sealed class ExtendedDeltaVPilotConsole : CompDeltaVPilotConsole { }
     sealed class CopilotFacility : CompGravshipFacility { }
+    sealed class ExtendedShuttle : CompShuttle { }
+    sealed class ExtendedLaunchable : CompLaunchable { }
     // A third-party hull provider exercises the production object aggregation paths.
     sealed class ExtendedHull : ShuttleShip
     {
@@ -106,9 +109,175 @@ internal static partial class Program
             "a non-building Def is skipped even when it shares a pilot comp list with an eligible building");
     }
 
+    static void CheckShuttleDefIntegration()
+    {
+        var patch = typeof(DeltaVMod).Assembly.GetType("DeltaV.Patch_ShuttleDefs", true);
+        var addShuttle = (Func<ThingDef, bool>)patch.GetMethod("AddMissingShuttleComponent", Private)
+            .CreateDelegate(typeof(Func<ThingDef, bool>));
+
+        ThingDef ShuttleDef(string name, Type shuttleType, Type launchableType)
+        {
+            var def = TestBuildingDef(name);
+            def.thingClass = typeof(Building);
+            def.comps.Add(new CompProperties_Transporter { massCapacity = 500f });
+            if (shuttleType != null) def.comps.Add(new CompProperties_GravshipFacility { compClass = shuttleType });
+            if (launchableType != null) def.comps.Add(new CompProperties_GravshipFacility { compClass = launchableType });
+            return def;
+        }
+
+        StatDef originalMass = StatDefOf.Mass;
+        List<ShuttleThrusterConfig> injected = null;
+        try
+        {
+            StatDefOf.Mass = new StatDef { defName = "ShuttleAdaptationMass" };
+            var vanilla = ShuttleDef("PassengerShuttle", typeof(CompShuttle), typeof(CompLaunchable));
+            vanilla.size = new IntVec2(3, 5);
+            vanilla.statBases = new List<StatModifier> { new StatModifier { stat = StatDefOf.Mass, value = 125f } };
+            Check(addShuttle(vanilla) && !addShuttle(vanilla) && vanilla.comps.Count == 6
+                && vanilla.comps[3] is CompProperties_StructureMass && vanilla.comps[4] is CompProperties_SpaceShuttle
+                && vanilla.comps[5] is CompProperties_ShipCombatAI,
+                "a vanilla-style shuttle gets exactly one structure mass, shuttle and tactical AI component");
+            injected = ((CompProperties_SpaceShuttle)vanilla.comps[4]).virtualThrusters;
+        }
+        finally { StatDefOf.Mass = originalMass; }
+
+        var extended = ShuttleDef("ExtendedShuttle", typeof(ExtendedShuttle), typeof(ExtendedLaunchable));
+        Check(addShuttle(extended) && extended.comps.Count == 6 && extended.HasComp<CompSpaceShuttle>()
+            && ((CompProperties_SpaceShuttle)extended.comps[4]).virtualThrusters?[0].force.x == 1560f,
+            "a 1x1 third-party shuttle without Mass uses 20 dry mass and enough thrust for its 500 payload capacity");
+
+        var configured = ShuttleDef("ConfiguredShuttle", typeof(CompShuttle), typeof(CompLaunchable));
+        var configuredComponent = new CompProperties_SpaceShuttle
+            { virtualThrusters = new List<ShuttleThrusterConfig> { new ShuttleThrusterConfig() } };
+        configured.comps.Add(configuredComponent);
+        Check(!addShuttle(configured) && configured.comps.Count == 4 && configured.comps[3] == configuredComponent,
+            "explicit Delta-V shuttle properties are kept without duplicates or extra components");
+
+        var custom = ShuttleDef("CustomShuttle", typeof(CompShuttle), typeof(CompLaunchable));
+        var customComponent = new CompProperties { compClass = typeof(ExtendedHullComp) };
+        custom.comps.Add(customComponent);
+        Check(!addShuttle(custom) && custom.comps.Count == 4 && custom.comps[3] == customComponent,
+            "a custom Delta-V shuttle component subclass prevents adaptation");
+
+        var crashed = ShuttleDef("ShuttleCrashed_Exitable", typeof(CompShuttle), null);
+        Check(!addShuttle(crashed) && crashed.comps.Count == 2 && !crashed.HasComp<CompSpaceShuttle>(),
+            "a shuttle-classified container without a launchable, such as a crashed shuttle, is skipped");
+
+        var pod = ShuttleDef("LaunchableWithoutShuttle", null, typeof(CompLaunchable));
+        Check(!addShuttle(pod) && pod.comps.Count == 2, "a launchable without a shuttle component is skipped");
+
+        var building = ShuttleDef("EligibleShuttleWithSharedComps", typeof(CompShuttle), typeof(CompLaunchable));
+        var nonBuilding = TestBuildingDef("NonBuildingWithSharedShuttleComps");
+        nonBuilding.category = ThingCategory.Item;
+        nonBuilding.thingClass = typeof(ThingWithComps);
+        nonBuilding.comps = building.comps;
+        addShuttle(nonBuilding);
+        addShuttle(building);
+        Check(nonBuilding.comps.Count == 3 && !nonBuilding.HasComp<CompSpaceShuttle>()
+            && building.HasComp<CompSpaceShuttle>(),
+            "a non-building Def is skipped even when it shares a shuttle comp list with an eligible building");
+
+        foreach (string version in new[] { "1.6", "1.7" })
+        {
+            XDocument xmlPatch = XDocument.Load($"{version}/Patches/DeltaV_Shuttle.xml");
+            Check(!xmlPatch.Descendants("Operation").Any(o =>
+                    (string)o.Element("xpath") == "/Defs/ThingDef[defName=\"PassengerShuttle\"]/comps"),
+                version + " vanilla shuttle patch leaves all Delta-V components to generic injection");
+            XElement boarding = XDocument.Load($"{version}/Defs/SpaceCombat/DeltaV_ShuttlesAndMoonPool.xml")
+                .Descendants("ThingDef").Single(x => (string)x.Element("defName") == "DeltaV_ShuttleBoarding");
+            string[] classes = boarding.Element("comps").Elements("li")
+                .Select(li => (string)li.Attribute("Class")).ToArray();
+            Check(classes.Take(3).SequenceEqual(new[] { "DeltaV.CompProperties_StructureMass",
+                    "DeltaV.CompProperties_SpaceShuttle", "DeltaV.CompProperties_ShipCombatAI" }),
+                version + " boarding shuttle explicitly owns mass, flight and tactical components");
+            List<Vector2> forces = boarding.Descendants("virtualThrusters").Elements("li")
+                .Select(li => ReadVector((string)li.Element("force"))).ToList();
+            Check(forces.Count == 6 && Near(forces[0], 1080f, 0f) && Near(forces[1], 1080f, 0f)
+                    && Near(forces[2], -760f, -760f)
+                    && Near(forces[4], 600f, -2760f),
+                version + " boarding shuttle preserves its authored layout at the 12/3 acceleration baseline");
+        }
+
+        bool Near(Vector2 actual, float x, float y) =>
+            Mathf.Abs(actual.x - x) < 1e-3f && Mathf.Abs(actual.y - y) < 1e-3f;
+        Vector2 ReadVector(string text)
+        {
+            string[] values = text.Trim('(', ')').Split(',');
+            return new Vector2(float.Parse(values[0], System.Globalization.CultureInfo.InvariantCulture),
+                float.Parse(values[1], System.Globalization.CultureInfo.InvariantCulture));
+        }
+        bool Balanced(List<ShuttleThrusterConfig> table)
+        {
+            Vector2 net = Vector2.zero;
+            float torque = 0f;
+            foreach (ShuttleThrusterConfig thruster in table)
+            {
+                net += thruster.force;
+                torque += thruster.position.x * thruster.force.y - thruster.position.y * thruster.force.x;
+            }
+            return net.sqrMagnitude < 1e-3f && Mathf.Abs(torque) < 1e-3f;
+        }
+        // The nose-starboard and tail-port pair is the yaw couple; inertia matches ShipPhysics.MassIndex.AddBuilding.
+        float Yaw(List<ShuttleThrusterConfig> table, IntVec2 size, float mass) =>
+            (table[4].position.x * table[4].force.y + table[5].position.x * table[5].force.y)
+            / (mass * (size.x * size.x + size.z * size.z) / 12f);
+        var vanillaSize = new IntVec2(3, 5);
+        float referenceYaw = 144f / (125f * 34f / 12f) * 7.5f;
+        List<ShuttleThrusterConfig> layout = ShuttleThrusterLayouts.DeriveDefault(vanillaSize, 125f, 500f);
+        bool VanillaTable(List<ShuttleThrusterConfig> table) => table != null && table.Count == 8
+            && Near(table[0].position, -2.25f, 0f) && Near(table[0].force, 1875f, 0f)
+            && Near(table[1].position, 2.25f, 0f) && Near(table[1].force, -1875f, 0f)
+            && Near(table[2].position, 0f, -1.25f) && Near(table[2].force, 0f, 468.75f)
+            && Near(table[3].position, 0f, 1.25f) && Near(table[3].force, 0f, -468.75f)
+            && Near(table[4].position, 2.25f, -1.25f) && Near(table[4].force, 0f, 240f)
+            && Near(table[5].position, -2.25f, 1.25f) && Near(table[5].force, 0f, -240f)
+            && Near(table[6].position, 2.25f, 1.25f) && Near(table[6].force, 0f, -240f)
+            && Near(table[7].position, -2.25f, -1.25f) && Near(table[7].force, 0f, 240f);
+        Check(VanillaTable(injected) && Balanced(injected)
+            && Mathf.Abs(Yaw(injected, vanillaSize, 125f) - referenceYaw) < 1e-4f,
+            "generic injection gives the 125/500 vanilla shuttle 1875 main thrust and proportionally scaled side/yaw authority");
+
+        Check(VanillaTable(layout) && Balanced(layout)
+            && Mathf.Abs(Yaw(layout, vanillaSize, 125f) - referenceYaw) < 1e-4f,
+            "the pure layout generator reproduces the same 125/500 vanilla baseline");
+
+        var heavy = ShuttleThrusterLayouts.DeriveDefault(vanillaSize, 250f, 500f);
+        Check(Mathf.Approximately(heavy[0].force.x, 3000f)
+            && Mathf.Approximately(heavy[2].force.y, 750f)
+            && Mathf.Approximately(heavy[4].force.y, 384f)
+            && Near(heavy[0].position, -2.25f, 0f) && Balanced(heavy)
+            && Mathf.Approximately(ShuttleThrusterLayouts.RequiredMainThrust(250f, 500f), 3000f),
+            "the empty-mass constraint controls a 250/500 shuttle while side and yaw keep their legacy ratios");
+
+        var small = ShuttleThrusterLayouts.DeriveDefault(new IntVec2(1, 1), 20f, 60f);
+        Check(small.All(t => Mathf.Abs(t.position.x) <= 0.5f && Mathf.Abs(t.position.y) <= 0.5f
+                && t.force.magnitude > 0f) && Balanced(small)
+            && Mathf.Approximately(small[0].force.x, 240f)
+            && Mathf.Approximately(ShuttleThrusterLayouts.DefaultHullMass(new IntVec2(1, 1)), 20f),
+            "a 1x1 20/60 hull keeps every thruster inside its footprint and supplies 240 main thrust");
+
+        var body = (Building)Raw(typeof(Building));
+        body.def = ShuttleDef("AuthoredHull", typeof(CompShuttle), typeof(CompLaunchable));
+        body.def.size = vanillaSize;
+        // An authored component without a table is propulsion-less, as for an EVA whose thrusters did not apply.
+        Check(new CompSpaceShuttle { parent = body, props = new CompProperties_SpaceShuttle() }.ThrusterLayout == null
+            && new CompSpaceShuttle { parent = body, props = new CompProperties_EvaSuit() }.ThrusterLayout == null,
+            "a component authored without a table stays propulsion-less");
+
+        var authored = new CompProperties_SpaceShuttle
+            { virtualThrusters = new List<ShuttleThrusterConfig> { new ShuttleThrusterConfig() } };
+        Check(ReferenceEquals(new CompSpaceShuttle { parent = body, props = authored }.ThrusterLayout,
+                authored.virtualThrusters)
+            && ReferenceEquals(new CompSpaceShuttle
+                { parent = body, props = new CompProperties_SpaceShuttle { virtualThrusters = injected } }.ThrusterLayout,
+                injected),
+            "an authored or injected table is read as written through the ordinary component path");
+    }
+
     static void CheckShipCapabilities(UniverseManager universe, Faction player)
     {
         CheckPilotConsoleDefIntegration();
+        CheckShuttleDefIntegration();
         Map map = TestMap(1100);
         var hull = new ExtendedHullComp { props = new CompProperties_SpaceShuttle
         {

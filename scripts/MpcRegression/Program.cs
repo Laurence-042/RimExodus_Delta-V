@@ -38,8 +38,8 @@ internal static class Program
             true, 780, new Vector2(2, 1));
         interceptPassed &= RunIntercept("boarding-unboosted", new Vector2(-80, 0), Vector2.zero, 0, false,
             requireForwardThrust: true);
-        interceptPassed &= RunIntercept("boarding-full-load-pursuit", new Vector2(-120, 0), new Vector2(-100, 0), 0,
-            false, 780, new Vector2(100, 0));
+        interceptPassed &= RunIntercept("boarding-full-load-pursuit", new Vector2(-120, 0), new Vector2(-36, 0), 0,
+            false, 780, new Vector2(36, 0));
         interceptPassed &= RunIntercept("boarding-close", new Vector2(-9, 0), new Vector2(15, 0), 0, true,
             requireForwardThrust: true);
         interceptPassed &= RunIntercept("boarding-crosses-within-step", new Vector2(-5.5f, 0), new Vector2(65, 0), 0, true,

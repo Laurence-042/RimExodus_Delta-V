@@ -2,11 +2,10 @@
 <Patch>
 
 	<!--
-		阶段5 §7（2026-09-27 修订：真继承）：
+		阶段5 §7（2026-09-27 修订：真继承；2026-11-28 第三方穿梭机改由 Patch_ShuttleDefs 按类型自动接入）：
 		① 给原版 PassengerShuttle 补 Name 特性（原版无 Name → ParentName 无法引用；
-		  无害标记，只服务于继承）并追加 DeltaV shuttle comp——补齐它缺少的 Delta-V
-		  自由飞行起飞（gizmo 经 CompSpaceShuttle；门禁 = 原版 CompLaunchable.CanLaunch
-		  结果直取）。
+		  无害标记，只服务于继承）。它与第三方穿梭机一样由 Patch_ShuttleDefs
+		  按类型自动接入 Delta-V，本 XML 不再维护手写推进器或组件表。
 		② 给原版 Substructure 基架补 Name 特性（月池 def 经 ParentName 真继承它，
 		  游戏更新改基架属性月池自动跟随）。
 	-->
@@ -15,34 +14,6 @@
 		<xpath>/Defs/ThingDef[defName="PassengerShuttle"]</xpath>
 		<attribute>Name</attribute>
 		<value>PassengerShuttle</value>
-	</Operation>
-
-	<Operation Class="PatchOperationAdd">
-		<xpath>/Defs/ThingDef[defName="PassengerShuttle"]/comps</xpath>
-		<value>
-			<li Class="DeltaV.CompProperties_StructureMass" />
-			<li Class="DeltaV.CompProperties_SpaceShuttle">
-				<canBoard>false</canBoard>
-				<!--
-					船体帧：+X=舱头，+Y=舱体左侧；position 相对舱体中心，force
-					方向=推力方向、长度=最大推力。3x5 PassengerShuttle 默认 8 台：
-					前后主推各 250、侧移各 62.5、两组姿控各 32。按原版空载
-					125 质量与矩形惯量 I=125*(3^2+5^2)/12≈354 计算，最大角
-					加速度约 2*2.25*32/354≈0.41 rad/s²。
-				-->
-				<virtualThrusters>
-					<li><position>(-2.25,0)</position><force>(250,0)</force></li>
-					<li><position>(2.25,0)</position><force>(-250,0)</force></li>
-					<li><position>(0,-1.25)</position><force>(0,62.5)</force></li>
-					<li><position>(0,1.25)</position><force>(0,-62.5)</force></li>
-					<li><position>(2.25,-1.25)</position><force>(0,32)</force></li>
-					<li><position>(-2.25,1.25)</position><force>(0,-32)</force></li>
-					<li><position>(2.25,1.25)</position><force>(0,-32)</force></li>
-					<li><position>(-2.25,-1.25)</position><force>(0,32)</force></li>
-				</virtualThrusters>
-			</li>
-			<li Class="DeltaV.CompProperties_ShipCombatAI" />
-		</value>
 	</Operation>
 
 	<Operation Class="PatchOperationAttributeAdd">

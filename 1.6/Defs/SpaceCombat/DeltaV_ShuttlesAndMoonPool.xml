@@ -32,9 +32,10 @@
 
 	<!--
 		跳帮 shuttle（2026-09-27 修订：真继承）。**ParentName="PassengerShuttle"
-		直接继承原版载人穿梭机**（原版 def 经 patch 补 Name 特性 + CompSpaceShuttle）：
+		直接继承原版载人穿梭机**（原版 def 经 patch 仅补 Name 特性）：
 		size/全套原版 comps（CompShuttle/CompLaunchable/CompTransporter/
-		CompRefuelable）/inspectorTabs/placeWorkers 全部继承，子 def 另写数值与美术差异。
+		CompRefuelable）/inspectorTabs/placeWorkers 全部继承，子 def 显式带 Delta-V
+		质量/飞行/战术组件，因此不进入通用穿梭机自动适配。
 		graphicData 换成 Delta-V 专属单张俯视图，四向由 Graphic_Single 旋转。
 		**跳帮档位（canBoard/出力）放 modExtensions**——comps li 追加会与原版 patch
 		的 comp 实例重复（TryGetComp 取首个导致 canBoard=false 生效），modExtensions
@@ -55,6 +56,9 @@
 		<terrainAffordanceNeeded>Substructure</terrainAffordanceNeeded>
 		<interactionCellOffset>(0,0,3)</interactionCellOffset>
 		<comps>
+			<li Class="DeltaV.CompProperties_StructureMass" />
+			<li Class="DeltaV.CompProperties_SpaceShuttle" />
+			<li Class="DeltaV.CompProperties_ShipCombatAI" />
 			<li Class="DeltaV.CompProperties_AfterburnerTank">
 				<fuelCapacity>60</fuelCapacity>
 				<fuelConsumptionRate>1875</fuelConsumptionRate>
@@ -86,12 +90,12 @@
 				-->
 				<boostMultiplier>1.5</boostMultiplier>
 				<virtualThrusters>
-					<li><position>(-2.2,0.69)</position><force>(2700,0)</force></li>
-					<li><position>(-2.2,-0.69)</position><force>(2700,0)</force></li>
-					<li><position>(2.02,0.85)</position><force>(-1900,-1900)</force></li>
-					<li><position>(2.02,-0.85)</position><force>(-1900,1900)</force></li>
-					<li><position>(-0.55,1.1)</position><force>(1500,-6900)</force></li>
-					<li><position>(-0.55,-1.1)</position><force>(1500,6900)</force></li>
+					<li><position>(-2.2,0.69)</position><force>(1080,0)</force></li>
+					<li><position>(-2.2,-0.69)</position><force>(1080,0)</force></li>
+					<li><position>(2.02,0.85)</position><force>(-760,-760)</force></li>
+					<li><position>(2.02,-0.85)</position><force>(-760,760)</force></li>
+					<li><position>(-0.55,1.1)</position><force>(600,-2760)</force></li>
+					<li><position>(-0.55,-1.1)</position><force>(600,2760)</force></li>
 				</virtualThrusters>
 			</li>
 		</modExtensions>

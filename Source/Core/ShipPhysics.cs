@@ -252,21 +252,28 @@ namespace DeltaV
         internal static double BuildingWeight(Building building) =>
             BuildingMass(building) + (building.TryGetComp<CompStructureMass>()?.PublishedMass ?? 0d);
 
-        private static float BuildingMass(Thing thing)
+        private static float BuildingMass(Thing thing) => TryGetMassStatBase(thing.def, out float _)
+            ? thing.GetStatValue(StatDefOf.Mass) : MassPerBuilding;
+
+        /// <summary>
+        /// Def 声明的 Mass stat 基值。尚无实体的 Def 阶段只能读取此基值；stat 修正项
+        /// 要到实体上才生效。自动接入穿梭机的缺省质量另由 ShuttleThrusterLayouts 按脚印估算。
+        /// </summary>
+        internal static bool TryGetMassStatBase(ThingDef def, out float value)
         {
-            float mass = MassPerBuilding;
-            if (thing.def.statBases != null)
+            if (def.statBases != null)
             {
-                for (int i = 0; i < thing.def.statBases.Count; i++)
+                for (int i = 0; i < def.statBases.Count; i++)
                 {
-                    if (thing.def.statBases[i].stat == StatDefOf.Mass)
+                    if (def.statBases[i].stat == StatDefOf.Mass)
                     {
-                        mass = thing.GetStatValue(StatDefOf.Mass);
-                        break;
+                        value = def.statBases[i].value;
+                        return true;
                     }
                 }
             }
-            return mass;
+            value = 0f;
+            return false;
         }
 
         /// <summary>

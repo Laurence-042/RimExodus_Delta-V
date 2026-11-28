@@ -29,6 +29,13 @@ internal static partial class Program
             && (string)suit.Element("size") == "(1,1)", "EVA Def supplies 1x1, 20 kg and 150 HP");
         Check(suit.Descendants("virtualThrusters").Elements().Count() == 4
             && suit.Descendants("mounts").Elements().Count() == 3, "EVA Def has four RCS and three separate mounts");
+        Check(suit.Descendants("virtualThrusters").Elements("li").All(x =>
+            {
+                Vector2 force = ReadPair(x.Element("force"));
+                return Mathf.Approximately(Mathf.Abs(force.x), 120f)
+                    && Mathf.Approximately(Mathf.Abs(force.y), 120f);
+            }),
+            "EVA diagonal components supply 240 thrust per axis for 12 empty and 3 fully loaded acceleration");
         ThingDefOf.PilotConsole = TestBuildingDef("evaConsole");
         faction.def = new FactionDef { isPlayer = true };
         var factions = (FactionManager)Raw(typeof(FactionManager));
@@ -313,7 +320,7 @@ internal static partial class Program
                     new Vector2(1, 1), new Vector2(1, -1), new Vector2(-1, 1), new Vector2(-1, -1) })
                 {
                     bool diagonal = direction.x != 0 && direction.y != 0;
-                    Vector2 expected = direction * (diagonal ? 150f : 300f);
+                    Vector2 expected = direction * (diagonal ? 120f : 240f);
                     ShipPhysics.Allocate(report, new ShipPhysics.Command { fx = direction.x, fz = direction.y },
                         out Vector2 force, out float torque);
                     Check((force - expected).magnitude < .2f && Math.Abs(torque) < .001f
