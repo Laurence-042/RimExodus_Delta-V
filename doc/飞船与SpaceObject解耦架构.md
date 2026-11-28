@@ -97,8 +97,6 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 
 2026-11-18 离线验证：1.7／1.6 开发版及各自 REF 标准构建均零警告、零错误；双版本 `TutorialRegression` 各通过 39199 项，覆盖组件子类、真实主备切换与 Spawn、归属同步、ID 高水位、预览／捕获主台一致、原版 `AddThing` Postfix 及地表排除。1.6 `NpcRetreatRegression` 全套通过 2092 项，包含自定义 Def 搬图、子类继任与主备状态 Scribe。原版捕获专项仅跳过 Unity 材质初始化与地图绘制刷新，实际执行捕获方法及建筑成员判定；不替代游戏启动后的 Harmony 和新档验收，待验收项见 `TODO.md`。
 
-2026-11-29 地面身份扩展验证：1.7／1.6 标准构建均零警告、零错误并更新开发 DLL；双版本 `TutorialRegression` 各通过 43684 项，`RailgunRegression -EquipmentOnly` 通过 264 项。`FoundationLifecycleChecks` 已通过 Ground 新台认领、模式 Scribe／继任及 Ground→Space→Ground 双模式设备同步；NPC 默认全套另被既有舰体音效离线夹具的空引用中断，`-DrivePerformanceOnly` 在完成本节全部断言后才于既有运动反馈夹具中断。游戏启动、实际逆重起降和侧边栏表现仍待新档验收。
-
 ### 3.1 船体范围（已定）
 
 普通基架船 = 主驾驶台 + 从其下方基架开始、**四邻接且归属相同**的连续基架及所承载内容。
