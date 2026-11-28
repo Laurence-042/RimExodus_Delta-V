@@ -15,10 +15,20 @@ namespace DeltaV
     /// 图标与距离标注，图标可悬停/选择导航目标，展开地图提供地点列表。显示条件：聚焦图属 Delta-V 语境
     /// （FrameOf != null：口袋容器图 / 停靠宿主图 / 轨道图 / POI 内部）；
     /// 世界视图不叠加（剪影是其自己的显示通道，且可点击聚焦）。
+    /// 顶部标题条支持拖动、折叠成一条与恢复默认位置大小，右下角手柄可改宽高；
+    /// 布局写入 Mod 设置（跨存档记忆），默认锚定屏幕左上、304 宽、高度内容自适应；
+    /// 位置不做屏幕钳制，面板拖出屏幕外时从模组设置的重置入口找回。
     /// </summary>
     public static class ShipStatusPanel
     {
-        private const float PanelWidth = 304f;
+        private const float DefaultPanelWidth = 304f;
+        private const float MinPanelWidth = 240f;
+        // 展开态固定头部（标题条+间距+星球仪+比例尺行）最高约 284，加内边距与页脚后
+        // 仍需给滚动内容留出可用高度，故最小高度取 370。
+        private const float MinPanelHeight = 370f;
+        private const float HeaderStripHeight = 24f;
+        // 底部页脚：右下角缩放手柄（24 高）的净空，滚动条止于手柄上方约 2px。
+        private const float FooterHeight = 18f;
         private const float GlobeSize = 210f;
         private const float MaxPanelHeight = 660f;
 
@@ -32,6 +42,12 @@ namespace DeltaV
         private static bool advancedCombatExpanded;
         private static Rect inputRect;
         private static Map inputMap;
+
+        // 标题条拖动与右下角缩放（WindowResizer 复用原版手柄与拖拽语义）；切图或清档时重置。
+        private static WindowResizer resizer;
+        private static bool draggingPanel;
+        private static Vector2 dragStartMouse;
+        private static Vector2 dragStartOffset;
         internal static bool ContainsScreenPoint(Vector2 point) => inputMap == Find.CurrentMap
             && inputMap != null && WorldRendererUtility.DrawingMap && inputRect.Contains(point);
 
@@ -51,6 +67,8 @@ namespace DeltaV
             advancedFlightExpanded = false;
             advancedCombatExpanded = false;
             inputMap = null;
+            draggingPanel = false;
+            resizer = null;
         }
 
         /// <summary>面板当前选中的船（驾驶切换键等多船入口共用；无选择返回 false）。</summary>
@@ -126,6 +144,8 @@ namespace DeltaV
             {
                 lastDrawnMap = map;
                 contentScroll = Vector2.zero;
+                draggingPanel = false;
+                resizer = null;
             }
 
             // 结构列表同时包含有主台船、无主台归属与单建筑船。
@@ -209,9 +229,13 @@ namespace DeltaV
                 if (universe.Approach.Ready) statusLines.Add("DeltaV_SyncReady".Translate());
             }
 
+            DeltaVSettings settings = DeltaVMod.CurrentSettings;
+            bool panelCollapsed = settings.uiPanelCollapsed;
+            float panelWidth = settings.uiPanelWidth > 0f
+                ? Mathf.Max(MinPanelWidth, settings.uiPanelWidth) : DefaultPanelWidth;
             Text.Font = GameFont.Small;
             // 留出滚动条宽度；有无滚动时文字换行和武器组位置保持一致。
-            float contentWidth = PanelWidth - 36f;
+            float contentWidth = panelWidth - 36f;
             const float titleHeight = 27f;
             const float statRowHeight = 36f;
             int statRows = (compactStats.Count + 2) / 3;
@@ -274,26 +298,83 @@ namespace DeltaV
             const float sliderRowHeight = GlobeNavigationPanel.CompactHeight;
             float globeHeight = Mathf.Min(GlobeSize, Mathf.Max(120f,
                 UI.screenHeight - GlobeNavigationPanel.CompactHeight - 184f));
-            float headerHeight = globeHeight + sliderRowHeight;
+            // 顶部标题条（拖动/折叠/恢复默认）叠在星球仪之上。
+            float headerHeight = HeaderStripHeight + 6f + globeHeight + sliderRowHeight;
             float maxPanelHeight = Mathf.Max(headerHeight + 80f,
                 Mathf.Min(MaxPanelHeight, UI.screenHeight - 80f));
-            float visibleContentHeight = Mathf.Min(contentHeight, maxPanelHeight - headerHeight);
-            float outerHeight = headerHeight + visibleContentHeight;
-            float y = Mathf.Clamp(UI.screenHeight * 0.45f - outerHeight * 0.5f, 48f,
-                Mathf.Max(48f, UI.screenHeight - outerHeight - 32f));
-            var panelRect = new Rect(8f, y, PanelWidth, outerHeight);
+            // 展开高度 = 内边距(16) + 头部 + 滚动内容 + 页脚（缩放手柄净空）。
+            // 显式高度不设绘制端上限（自适应高度仍受 maxPanelHeight 约束），
+            // 与手柄自身的屏幕钳制保持一致，避免两侧互相拉扯。
+            float uncollapsedHeight;
+            if (settings.uiPanelHeight > 0f)
+                uncollapsedHeight = Mathf.Max(MinPanelHeight, settings.uiPanelHeight);
+            else
+                uncollapsedHeight = 16f + headerHeight + FooterHeight
+                    + Mathf.Min(contentHeight, maxPanelHeight - 16f - headerHeight - FooterHeight);
+            float outerHeight = panelCollapsed ? 16f + HeaderStripHeight : uncollapsedHeight;
+            float visibleContentHeight = panelCollapsed ? 0f : Mathf.Max(0f,
+                Mathf.Min(contentHeight, uncollapsedHeight - 16f - headerHeight - FooterHeight));
+            // 默认锚定屏幕左上：顶部对齐，缩放只向下扩展、折叠不动上方。
+            // 位置不做屏幕钳制——用户爱放哪放哪，面板拖出屏幕外时从模组设置的重置入口找回。
+            var panelPosition = new Vector2(8f, 48f) + settings.uiPanelOffset;
+            var panelRect = new Rect(panelPosition.x, panelPosition.y, panelWidth, outerHeight);
             inputRect = panelRect;
             inputMap = map;
             DeltaVPanelStyle.DrawPanel(panelRect);
-            var inner = panelRect.ContractedBy(8f);
+            // 组内局部坐标绘制：WindowResizer 的手柄命中与拖拽差移都依赖窗口同原点的 GUI Group。
+            GUI.BeginGroup(panelRect);
 
-            var globeRect = new Rect(inner.x, inner.y, inner.width, globeHeight);
+            // ---- 标题条：折叠切换、恢复默认与拖动手柄（空白标题区）----
+            var stripRect = new Rect(8f, 8f, panelRect.width - 16f, HeaderStripHeight);
+            DeltaVPanelStyle.DrawSurface(stripRect);
+            float stripCursor = stripRect.x;
+            var toggleRect = new Rect(stripCursor, stripRect.y, 22f, HeaderStripHeight);
+            if (DeltaVPanelStyle.Button(toggleRect, panelCollapsed ? "▶" : "▼", DeltaVButtonTone.Quiet))
+                settings.uiPanelCollapsed = !panelCollapsed;
+            TooltipHandler.TipRegion(toggleRect,
+                (panelCollapsed ? "DeltaV_PanelExpand" : "DeltaV_PanelCollapse").Translate());
+            stripCursor += 26f;
+            bool panelCustomized = settings.uiPanelOffset != Vector2.zero
+                || settings.uiPanelWidth > 0f || settings.uiPanelHeight > 0f;
+            if (panelCustomized)
+            {
+                var resetRect = new Rect(stripCursor, stripRect.y, 40f, HeaderStripHeight);
+                if (DeltaVPanelStyle.Button(resetRect, "DeltaV_PanelResetLabel".Translate(),
+                    DeltaVButtonTone.Quiet))
+                {
+                    settings.uiPanelOffset = Vector2.zero;
+                    settings.uiPanelWidth = 0f;
+                    settings.uiPanelHeight = 0f;
+                }
+                TooltipHandler.TipRegion(resetRect, "DeltaV_PanelResetLayout".Translate());
+                stripCursor += 44f;
+            }
+            var stripTitleRect = new Rect(stripCursor, stripRect.y, stripRect.xMax - stripCursor,
+                HeaderStripHeight);
+            Text.Font = GameFont.Tiny;
+            Text.Anchor = TextAnchor.MiddleLeft;
+            GUI.color = DeltaVPanelStyle.Muted;
+            Widgets.Label(stripTitleRect.ContractedBy(4f),
+                PlanetGlobeRenderer.ShortText(title, stripTitleRect.width - 8f));
+            GUI.color = Color.white;
+            Text.Anchor = TextAnchor.UpperLeft;
+            TooltipHandler.TipRegion(stripTitleRect, "DeltaV_PanelDragTip".Translate());
+
+            if (panelCollapsed)
+            {
+                GUI.EndGroup();
+                Text.Font = GameFont.Small;
+                StripDragInput(panelRect, settings);
+                return;
+            }
+            var inner = new Rect(8f, 8f, panelRect.width - 16f, panelRect.height - 16f);
+            var globeRect = new Rect(inner.x, 8f + HeaderStripHeight + 6f, inner.width, globeHeight);
             PlanetGlobeRenderer.Draw(globeRect, universe, frame);
-            GlobeNavigationPanel.Draw(new Rect(inner.x, inner.y + globeHeight,
+            GlobeNavigationPanel.Draw(new Rect(globeRect.x, globeRect.yMax,
                 inner.width, GlobeNavigationPanel.CompactHeight), globeRect, universe, frame, false);
 
             // 文本与按钮区（相对坐标）。
-            var contentRect = new Rect(inner.x, inner.y + headerHeight, inner.width, visibleContentHeight);
+            var contentRect = new Rect(inner.x, 8f + headerHeight, inner.width, visibleContentHeight);
             Widgets.BeginScrollView(contentRect, ref contentScroll,
                 new Rect(0f, 0f, contentWidth, contentHeight));
             float lineY = 8f;
@@ -594,7 +675,53 @@ namespace DeltaV
             }
 
             Widgets.EndScrollView();
+
+            // ---- 右下角缩放手柄：复用原版 WindowResizer（WinExpandWidget 贴图、最小尺寸
+            // 与屏幕钳制），拖出的显式宽高即时写回设置（「恢复默认」清零回自适应）。
+            // 返回值带 (int) 截断，Repaint 帧只画手柄、不比对，避免把自适应高度误写成显式值。----
+            resizer ??= new WindowResizer { minWindowSize = new Vector2(MinPanelWidth, MinPanelHeight) };
+            Rect resizeRect = new Rect(0f, 0f, panelRect.width, panelRect.height);
+            Rect resized = resizer.DoResizeControl(resizeRect);
+            if (Event.current.type != EventType.Repaint
+                && (resized.width != resizeRect.width || resized.height != resizeRect.height))
+            {
+                settings.uiPanelWidth = resized.width;
+                settings.uiPanelHeight = resized.height;
+            }
+            GUI.EndGroup();
             Text.Font = GameFont.Small;
+            StripDragInput(panelRect, settings);
+        }
+
+        /// <summary>
+        /// 标题条拖动（绝对坐标）。条上按钮在本帧组内已先消费各自 MouseDown，这里只
+        /// 接管剩余空白标题区的按下与差移；位置不钳制，面板拖出屏幕外时从模组设置重置找回。
+        /// </summary>
+        private static void StripDragInput(Rect panelRect, DeltaVSettings settings)
+        {
+            var dragRect = new Rect(panelRect.x + 8f, panelRect.y + 8f,
+                panelRect.width - 16f, HeaderStripHeight);
+            if (!draggingPanel && Event.current.type == EventType.MouseDown
+                && Event.current.button == 0 && Mouse.IsOver(dragRect))
+            {
+                draggingPanel = true;
+                dragStartMouse = Event.current.mousePosition;
+                dragStartOffset = settings.uiPanelOffset;
+                Event.current.Use();
+                return;
+            }
+            if (!draggingPanel) return;
+            // 左键物理状态优先收尾：MouseUp 可能被本帧更早的 UI（如原版底栏）消费，
+            // 或在游戏窗口外松开而丢失，不能只按事件类型结束拖动。
+            if (!Input.GetMouseButton(0)) draggingPanel = false;
+            if (Event.current.type == EventType.MouseDrag)
+            {
+                if (draggingPanel)
+                    settings.uiPanelOffset = dragStartOffset + (Event.current.mousePosition - dragStartMouse);
+                Event.current.Use();
+            }
+            else if (Event.current.type == EventType.MouseUp)
+                Event.current.Use();
         }
     }
 }

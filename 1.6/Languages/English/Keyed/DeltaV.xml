@@ -60,6 +60,11 @@
   <DeltaV_PanelStatAssist>Flight assist</DeltaV_PanelStatAssist>
   <DeltaV_PanelRefocus>Refocus on ship</DeltaV_PanelRefocus>
   <DeltaV_PanelAdvancedFlightOptions>More flight controls</DeltaV_PanelAdvancedFlightOptions>
+  <DeltaV_PanelCollapse>Collapse panel</DeltaV_PanelCollapse>
+  <DeltaV_PanelExpand>Expand panel</DeltaV_PanelExpand>
+  <DeltaV_PanelResetLabel>Reset</DeltaV_PanelResetLabel>
+  <DeltaV_PanelResetLayout>Reset position and size</DeltaV_PanelResetLayout>
+  <DeltaV_PanelDragTip>Drag to move</DeltaV_PanelDragTip>
   <DeltaV_HudMass>Mass: {0}</DeltaV_HudMass>
   <DeltaV_HudAssist>Flight assist: {0}</DeltaV_HudAssist>
   <DeltaV_On>on</DeltaV_On>
@@ -587,6 +592,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_CoordinateGridToggle>Show universe coordinate grid</DeltaV_CoordinateGridToggle>
   <DeltaV_NativeMapShellToggle>Render nonfocused ships as real maps: REF displays their complete map content through the original map draw callbacks instead of Delta-V's custom shells. Disabled by default and saved with the current game.</DeltaV_NativeMapShellToggle>
   <DeltaV_SettingsCoordinateGridTransparency>Coordinate grid transparency: {0}</DeltaV_SettingsCoordinateGridTransparency>
+  <DeltaV_SettingsResetUiPanel>Reset left panel layout</DeltaV_SettingsResetUiPanel>
   <DeltaV_CombatAIEdit>Edit combat strategy</DeltaV_CombatAIEdit>
   <DeltaV_CombatAIEditTip>Edit automatic combat rules for consoles or shuttle hulls. With multiple selected, start from the first strategy and apply the complete draft to all selected devices on confirmation. Cancel leaves them unchanged.</DeltaV_CombatAIEditTip>
   <DeltaV_CombatAIEditMany>Edit combat strategy — apply to {0} devices</DeltaV_CombatAIEditMany>

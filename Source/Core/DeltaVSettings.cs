@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 using Verse;
 
 namespace DeltaV
@@ -36,6 +37,16 @@ namespace DeltaV
         /// </summary>
         public float universeZoomMax = 400f;
         public float coordinateGridOpacity = 0.22f;
+
+        /// <summary>
+        /// 左侧信息面板的自定义布局：相对默认位置的偏移与显式宽高。宽高 0 表示默认
+        /// 304 宽／高度内容自适应；由面板标题条拖动与右下角手柄写入，「恢复默认」清零。
+        /// 跨存档共享，不在设置页展示。
+        /// </summary>
+        public Vector2 uiPanelOffset;
+        public float uiPanelWidth;
+        public float uiPanelHeight;
+        public bool uiPanelCollapsed;
 
         /// <summary>POI 进入活跃段的距离（universe 格，阶段3）。</summary>
         public float poiActiveRadius = 300f;
@@ -215,6 +226,10 @@ namespace DeltaV
             Scribe_Values.Look(ref dragAngularHalfLifeTicks, "dragAngularHalfLifeTicks", 180);
             Scribe_Values.Look(ref spaceImpactSound, "spaceImpactSound", true);
             Scribe_Values.Look(ref coordinateGridOpacity, "coordinateGridOpacity", 0.22f);
+            Scribe_Values.Look(ref uiPanelOffset, "uiPanelOffset", Vector2.zero);
+            Scribe_Values.Look(ref uiPanelWidth, "uiPanelWidth", 0f);
+            Scribe_Values.Look(ref uiPanelHeight, "uiPanelHeight", 0f);
+            Scribe_Values.Look(ref uiPanelCollapsed, "uiPanelCollapsed", false);
             Scribe_Values.Look(ref logCore, "logCore", false);
             Scribe_Values.Look(ref logInput, "logInput", false);
             Scribe_Values.Look(ref logPhysics, "logPhysics", false);

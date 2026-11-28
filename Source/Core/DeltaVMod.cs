@@ -149,6 +149,15 @@ namespace DeltaV
             list.GapLine();
             list.Label("DeltaV_SettingsCoordinateGridTransparency".Translate((1f - Settings.coordinateGridOpacity).ToStringPercent()));
             Settings.coordinateGridOpacity = 1f - list.Slider(1f - Settings.coordinateGridOpacity, 0f, 1f);
+            // 左侧面板布局恢复：面板本身被拖出屏幕外时（位置不钳制），从这里找回默认布局。
+            list.GapLine();
+            if (list.ButtonText("DeltaV_SettingsResetUiPanel".Translate()))
+            {
+                Settings.uiPanelOffset = Vector2.zero;
+                Settings.uiPanelWidth = 0f;
+                Settings.uiPanelHeight = 0f;
+                Settings.uiPanelCollapsed = false;
+            }
             list.End();
         }
 
