@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using RimWorld;
 using Verse;
 using Verse.AI;
@@ -8,6 +9,38 @@ namespace DeltaV
     /// <summary>原版操作链的无状态适配；操作人、交互格和岗位生命周期仍由原版持有。</summary>
     internal static class SpaceWeaponManning
     {
+        /// <summary>
+        /// 炮手候选的唯一资格判定。预留菜单与自动派遣共用此入口，避免动物或缺少
+        /// 实际操作／射击能力的 Pawn 接到原版 ManTurret 任务。
+        /// </summary>
+        internal static bool CanAssignGunner(Pawn pawn, CompSpaceWeapon weapon)
+        {
+            if (pawn == null || weapon?.parent == null || weapon.Mannable == null
+                || !weapon.parent.Spawned || weapon.parent.Destroyed
+                || pawn.Faction != weapon.parent.Faction || !pawn.Spawned
+                || pawn.Map != weapon.parent.Map || pawn.Downed || pawn.Drafted
+                || pawn.InAggroMentalState || pawn.RaceProps?.ToolUser != true
+                || pawn.health?.capacities == null
+                || !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Manipulation)
+                || !pawn.health.capacities.CapableOf(PawnCapacityDefOf.Moving)
+                || pawn.skills?.GetSkill(SkillDefOf.Shooting) == null
+                || pawn.WorkTagIsDisabled(WorkTags.Shooting)
+                || pawn.WorkTagIsDisabled(WorkTags.Violent))
+            {
+                return false;
+            }
+
+            WorkTags required = weapon.Mannable.Props.manWorkType;
+            if (required != WorkTags.None && pawn.WorkTagIsDisabled(required)) return false;
+            if (pawn.jobs == null || WeaponFor(pawn.CurJob) != null
+                || pawn.CurJob?.playerForced == true || pawn.jobs.jobQueue.AnyPlayerForced)
+            {
+                return false;
+            }
+            return pawn.CanReserveAndReach(
+                weapon.parent, PathEndMode.InteractionCell, Danger.Deadly);
+        }
+
         internal static CompSpaceWeapon WeaponFor(Job job)
         {
             return job?.def == JobDefOf.ManTurret

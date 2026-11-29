@@ -48,6 +48,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@Laure：分配炮手的时候有没有可能选中拉布拉多？
+- 炮手预留菜单与自动派遣现在共用同一资格判定。候选人必须具备操作、射击、暴力和移动能力，并能预约及到达真实炮位；动物、不能射击／暴力、失去操作或移动能力的 Pawn 不再进入候选池。
+  The reserved-gunner menu and automatic dispatch now share one eligibility check. Candidates must be able to operate, shoot, perform violent work, move, reserve and reach the real station; animals and pawns lacking any of those capabilities are excluded.
+
 @Laure：从小行星进行手动驾驶常规飞行后，火炮会错误切成地面模式；从地面到太空、太空图之间以及太空到小行星都正常。
 - 新口袋图现在会先创建并注册 SpaceObject，再搬运船体并触发落图回调，火炮因此保持太空模式。小行星／作业图起飞、同图船体提取、断连残骸、牵引目标和 shuttle 共用同一脱离事务；共同作业图也沿用相同的目标注册与失败回滚。2026-11-29 用户实测无误。
   A new pocket map now creates and registers its SpaceObject before ship transfer and post-placement callbacks, so weapons remain in space mode. Asteroid/worksite departure, same-map ship extraction, disconnected wreckage, tractor targets and shuttles share one departure transaction; shared worksites use the same destination registration and rollback. Confirmed in game by the user on 2026-11-29.

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -769,7 +770,7 @@ namespace DeltaV
                     icon = TexCommand.FireAtWill,
                 };
 
-            // 炮手预留（含「不指定」）：浮单列本图殖民者。
+            // 炮手预留（含「不指定」）：菜单与自动派遣共用唯一资格判定。
             yield return new Command_BatchSetting<CompSpaceWeapon>(
                 "ReserveGunner:" + parent.Map.GetHashCode(), this, weapons =>
                 {
@@ -780,11 +781,15 @@ namespace DeltaV
                             foreach (CompSpaceWeapon weapon in weapons) weapon.reservedGunner = null;
                         })
                     };
-                    foreach (Pawn pawn in parent.Map.mapPawns.FreeColonistsSpawned)
+                    foreach (Pawn pawn in parent.Map.mapPawns.AllPawnsSpawned)
                     {
+                        if (!weapons.All(weapon =>
+                            SpaceWeaponManning.CanAssignGunner(pawn, weapon))) continue;
                         Pawn captured = pawn;
                         options.Add(new FloatMenuOption(captured.LabelShortCap, () =>
                         {
+                            if (!weapons.All(weapon =>
+                                SpaceWeaponManning.CanAssignGunner(captured, weapon))) return;
                             foreach (CompSpaceWeapon weapon in weapons)
                                 if (weapon.parent.Spawned && !weapon.parent.Destroyed)
                                     weapon.reservedGunner = captured;

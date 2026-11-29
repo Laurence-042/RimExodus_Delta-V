@@ -362,7 +362,7 @@ namespace DeltaV
             var weapons = AllWeaponsOn(map)
                 .Where(w => CanStaff(w, map, faction, ownerIds, alreadyAssigned: false))
                 .OrderByDescending(w => w.GroupActive)
-                .ThenByDescending(w => GunnerUsable(w.reservedGunner, w))
+                .ThenByDescending(w => SpaceWeaponManning.CanAssignGunner(w.reservedGunner, w))
                 .ThenBy(w => w.parent.thingIDNumber)
                 .ToList();
             foreach (CompSpaceWeapon weapon in weapons)
@@ -411,32 +411,15 @@ namespace DeltaV
         {
             Map map = weapon.parent.Map;
             Pawn reserved = weapon.reservedGunner;
-            if (reserved?.Faction == faction && GunnerUsable(reserved, weapon)) return reserved;
+            if (reserved?.Faction == faction
+                && SpaceWeaponManning.CanAssignGunner(reserved, weapon)) return reserved;
             var candidates = new List<Pawn>();
             foreach (Pawn pawn in map.mapPawns.AllPawnsSpawned)
             {
-                if (pawn.Faction == faction && GunnerUsable(pawn, weapon)) candidates.Add(pawn);
+                if (pawn.Faction == faction
+                    && SpaceWeaponManning.CanAssignGunner(pawn, weapon)) candidates.Add(pawn);
             }
             return candidates.RandomElementWithFallback();
-        }
-
-        /// <summary>殖民者可操作该武器：在册、未征召、非倒下、Violent 未禁用、可预约可到达。</summary>
-        private static bool GunnerUsable(Pawn pawn, CompSpaceWeapon weapon)
-        {
-            if (pawn == null || !pawn.Spawned || pawn.Downed || pawn.Drafted
-                || pawn.InAggroMentalState)
-            {
-                return false;
-            }
-            Map map = weapon.parent.Map;
-            if (pawn.Map != map) return false;
-            // 自动补位不抢走其他岗位或玩家刚下达的命令。
-            if (SpaceWeaponManning.WeaponFor(pawn.CurJob) != null
-                || pawn.CurJob?.playerForced == true || pawn.jobs.jobQueue.AnyPlayerForced) return false;
-            WorkTags required = weapon.Mannable?.Props.manWorkType ?? WorkTags.None;
-            if (required != WorkTags.None && pawn.WorkTagIsDisabled(required)) return false;
-            return weapon.Mannable != null
-                && pawn.CanReserveAndReach(weapon.parent, PathEndMode.InteractionCell, Danger.Deadly);
         }
 
         /// <summary>场景重建 / 图销毁时的流程清零。</summary>
