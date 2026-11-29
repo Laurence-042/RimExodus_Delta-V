@@ -5,7 +5,9 @@ using Verse;
 namespace DeltaV
 {
     /// <summary>
-    /// 自由飞行船的口袋图不是玩家主基地（Map.IsPlayerHome 覆写为 false）。
+    /// 太空降落只建立作业地点，不自动建立玩家主基地。Delta-V 只覆盖口袋图、
+    /// 逆重降落图和玩家显式建立／取消的定居点；预设开局等未接管轨道图保留原版
+    /// MapParent 家园语义。
     ///
     /// 原版支持"玩家暂无主基地"的形态（gravship 航行途中），但原版+模组生态普遍
     /// 假设主基地图持有有效世界 tile（DateNotifier 季节检查的其中两个助手对
@@ -18,9 +20,11 @@ namespace DeltaV
     /// 处理：Delta-V 口袋图（船/POI）一律返回 false——飞行中与原版 gravship
     /// 航行同形态（无 home）；Game.AnyPlayerHomeMap 的 Odyssey 引擎二次回退另由
     /// Patch_Game_AnyPlayerHomeMap_ValidTile 排除无 tile 图。
-    /// 玩家真正降落时，逆重引擎随船体落到真实降落图上，该图经同一条引擎回退
-    /// 自然成为 home——与原版 gravship 降落语义一致，无需额外处理。
-    /// POI 口袋图共用同一 parent 类型，一并排除（它们本就无引擎、非 home）。
+    /// 逆重降落产生或接管的真实轨道 world-tile 图不能因 landing 标记、玩家 parent
+    /// 或逆重引擎回退自动成为 home；原版 GravshipUtility.SettleTile 的父级替换由
+    /// 降落补丁阻止。玩家用逆重锚建立后，地图持有真实原版 Settlement，重新完全
+    /// 交给原版 home、图标和事件判定；未经过该流程的预设／第三方轨道家园同样保留
+    /// 原版语义。
     /// 地图目标事件同理闭环：口袋图 def 无 IncidentTargetTags，TargetAllowed 的
     /// 标签交集恒为空，storyteller 不会把口袋图选为事件目标。这不覆盖目标为 World
     /// 的事件（如太阳耀斑）：其条件注册在世界级管理器并作用于全部地图，口袋图的
@@ -31,9 +35,9 @@ namespace DeltaV
     {
         public static bool Prefix(Map __instance, ref bool __result)
         {
-            if (__instance.Parent is ShipPocketParent_DeltaV)
+            if (OrbitalHomePolicy.TryOverrideIsPlayerHome(__instance, out bool result))
             {
-                __result = false;
+                __result = result;
                 return false;
             }
             return true;
@@ -51,19 +55,29 @@ namespace DeltaV
     {
         public static void Postfix(ref Map __result)
         {
-            if (!(__result?.Parent is ShipPocketParent_DeltaV))
+            if (__result == null || !OrbitalHomePolicy.SuppressesHome(__result))
             {
                 return;
             }
             __result = null;
-            if (Faction.OfPlayerSilentFail == null || !ModsConfig.OdysseyActive)
+            if (Faction.OfPlayerSilentFail == null)
             {
                 return;
             }
             for (int i = 0; i < Find.Maps.Count; i++)
             {
                 Map map = Find.Maps[i];
-                if (map.Tile.Valid && GravshipUtility.PlayerHasGravEngine(map))
+                if (map.IsPlayerHome)
+                {
+                    __result = map;
+                    return;
+                }
+            }
+            if (!ModsConfig.OdysseyActive) return;
+            for (int i = 0; i < Find.Maps.Count; i++)
+            {
+                Map map = Find.Maps[i];
+                if (!OrbitalHomePolicy.SuppressesHome(map) && GravshipUtility.PlayerHasGravEngine(map))
                 {
                     __result = map;
                     return;

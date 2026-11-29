@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -21,12 +22,51 @@ namespace DeltaV
             }
         }
 
+        [HarmonyPatch(typeof(MapParent), nameof(MapParent.GetGizmos))]
+        private static class Patch_MapParent_GetGizmos
+        {
+            private static IEnumerable<Gizmo> Postfix(IEnumerable<Gizmo> __result,
+                MapParent __instance)
+            {
+                foreach (Gizmo gizmo in __result) yield return gizmo;
+                UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+                if (!OrbitalPoiRegistry.TryGetRepresentation(universe, __instance, out _))
+                    yield break;
+
+                // 活跃玩家定居点已有原版遗弃按钮；只给原版没有入口的站点和归档态补应急入口。
+                if (__instance.HasMap && __instance.Faction == Faction.OfPlayerSilentFail
+                    && __instance.AllComps.Any(comp => comp is AbandonComp))
+                    yield break;
+
+                yield return new Command_Action
+                {
+                    defaultLabel = "DeltaV_DeleteOrbitalSiteEmergency".Translate(),
+                    defaultDesc = "DeltaV_DeleteOrbitalSiteEmergencyDesc".Translate(),
+                    icon = TexCommand.ClearPrioritizedWork,
+                    Order = 3000f,
+                    action = () => Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation(
+                        "DeltaV_DeleteOrbitalSiteEmergencyConfirm".Translate(__instance.LabelCap),
+                        () => AbandonOrbitalSite(__instance), destructive: true))
+                };
+            }
+        }
+
+        internal static void AbandonOrbitalSite(MapParent parent)
+        {
+            if (OrbitalPoiRegistry.TryGetRepresentation(
+                    Current.Game?.GetComponent<UniverseManager>(), parent, out _))
+                SettlementAbandonUtility.TryAbandonViaInterface(parent);
+        }
+
         [HarmonyPatch(typeof(MapParent), nameof(MapParent.CheckRemoveMapNow))]
         private static class Patch_MapParent_CheckRemoveMapNow
         {
             private static bool Prefix(MapParent __instance)
             {
-                return !__instance.HasMap || !SpaceMapGovernance.IsGoverned(__instance);
+                if (!SpaceMapGovernance.IsGoverned(__instance)) return true;
+                UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+                return !__instance.HasMap
+                    && !OrbitalPoiRegistry.HasArchivedRepresentation(universe, __instance);
             }
         }
 

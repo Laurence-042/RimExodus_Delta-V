@@ -52,7 +52,7 @@
 - `SpacePose.position` = 轨道层球面上的**单位方向向量**（Vector3）；`velocity` 为该处切空间速度（x=东、y=北），`angle` 为船局部系到切空间基的旋转。切空间基/球面移动/弧距/sphere↔tile 全部收口 `OrbitSphere`（尺度常量 `CellsPerTile=100` 配合 `AverageTileSize` 与球面半径换算格↔弧度）。
 - **没有锚、没有 floating origin**：sphere↔tile 是纯函数（`TileFromDirection` 线性扫描取最大点积，仅降落时调用；`TileCenterDirection` 反向），任何状态都不需要对齐基准。长途航行沿球面推进，绕星球一周回到原点，坐标无漂移也无界问题。
 - **全部 Delta-V 口袋图（船/POI）无 tile**：`Tile` 恒 `PlanetTile.Invalid`，只存在于 `Find.World.pocketMaps`（绝不进 `Find.WorldObjects`——无 tile WorldObject 的 SpawnSetup 会在 FastTileFinder 越界崩溃）。`sourceMap` 统一指向专用宿主口袋图。聚焦口袋图时 `Map.Tile.Layer` 回落地表层，但 `BackgroundWorldCamera*` 视差参数地表/轨道层共用 `PlanetLayerDef` 类默认值（两层 XML 均未覆盖），无视觉差异。
-- **口袋图不是玩家主基地**（Patch_MapPlayerHome.cs，2026-09-14）：原版生态普遍假设主基地图持有有效 tile（DateNotifier 两个助手的 tile 守卫一个缺失一个因 `&&` 短路顺序失效、Ideo 仪式历法读 `AnyPlayerHomeMap.Tile`、`TileTemperaturesComp` 按 tileId 索引按层缓存数组；`AnyPlayerHomeMap` 仅原版就有 94 处调用）。飞船口袋图因 `GravshipUtility.PlayerHasGravEngine` 回退会被判为 home 而触发上述全部路径的越界。覆写 `Map.IsPlayerHome` 对 Delta-V 口袋图返回 false——飞行中与原版 gravship 航行同形态（无 home，原版自带空值分支）；降落后逆重引擎随船体落到真实降落图，该图经同一条引擎回退自然成为 home（与原版 gravship 降落一致）。事件侧闭环：口袋图 def 无 `IncidentTargetTags`，`TargetAllowed` 标签交集恒为空，storyteller 不会选它为事件目标。
+- **口袋图不是玩家主基地**：本阶段曾假定“降落图由逆重引擎自然成为 home”，该结论已经退役。现行实现区分预设轨道殖民地、逆重降落作业图和玩家显式定居点，并统一过滤 `AnyPlayerHomeMap` 的引擎旁路；storyteller 保留原版 WorkSite 的 `Map_PlayerHome` 标签，只排除冻结地图。以[轨道定居点与逆重锚](轨道定居点与逆重锚.md)的行为表和 `OrbitalHomePolicy` 为准。
 - **旧档迁移**：平面存档以旧 `hostMap` tile 为切平面原点把绝对偏移换算成球面方向（角度/速度基约定不变直接沿用）；旧档口袋图残留的真实 tile 用反射直写私有字段清空（走 `WorldObject.Tile` setter 置 Invalid 有 Surface 层 FastTileFinder 越界风险）。`hostMap`/`anchorDisplacement` 的 `Look` 只在非写档阶段调用（LoadingVars 注册 + ResolvingCrossRefs 消费两阶段都是 Verse 契约要求；2026-09-16 修复了只门 LoadingVars 导致旧档 loadID 无人消费的 "Not all loadIDs consumed" 警告）。
 - **背景位置注入点 = `MapParent.WorldCameraPosition`**（船图：该图宇宙对象的球面点；降落图：停靠在本图的船的球面点——两图切换聚焦背景无跳变）；**背景角度注入点 = `WorldCameraDriver.ApplyMapPositionToGameObject` Postfix**（对象图随聚焦姿态；真实空间图随停靠主船姿态）。后者只给父级 WorldCamera 补局部 roll（子级 WorldSkyboxCamera 自动继承），因此星球与星空相对聚焦船反向旋转，而 Map Camera/Thing/鼠标/寻路仍为 identity。
 - **缩放放宽**：切入 Delta-V 图（对象图/真实空间图）时记录图外 `CameraDriver.config.sizeRange.max` 并应用 `universeZoomMax`（默认 400），切出时恢复。切图前后同步上限，保证原版恢复该图记忆缩放时使用正确范围；Delta-V 设置变更即时重施。可选的 Simple Camera Setting `CameraConfigPatch.ConfigPatch` Postfix 在其写入后更新图外值，当前仍在 Delta-V 图时重施 Delta-V 上限；其他 SCS 设置保持原样。若其他 Mod 绕开这些入口直接替换运行中配置，下一次切图会更新。相机高度公式与 farClip(65.5) 按同一 max 归一化，正交投影下放宽安全。
@@ -65,7 +65,7 @@
 - **注册**：扫描全部 `Tile.LayerDef.isSpace` 的 `MapParent`，类型判定保持开放以覆盖第三方子类；排除 Delta-V 内部 parent、已由 ShipState 表示的图和纯空白 Space 降落画布。NativeParent 的绝对位置始终由轨道 tile 中心纯函数导出，`map == null` 不等于对象消失。占用排除必须先判 `parent.Map != null`（2026-09-16 修复：无图 POI 的 `parent.Map == null` 与飞行船 `dockedMap == null` 形成 null == null 恒真，曾把全部无图 POI 永久拒绝纳管并被 stale 清理静默移除——orbit 层只剩唯一有图 POI 的根因）。
 - **Active**：无图时进入按距离排序的全局单飞队列。原生 POI 保留真实 tile parent，使用自己的 `MapGeneratorDef` / `ExtraGenStepDefs`；SnapshotPocket 才使用公共无 tile 宿主并在完成后盖模板/快照。默认每帧 8ms（设置 1–16ms），Space/DeltaV 填充有 adapter，其他步骤原子执行并记录超预算诊断。入队参数被拒与 `mapBeingGenerated` 被外部持续占用（>5s）都会输出必要日志，激活链无静默断点（2026-09-16）。
 - **Dormant**：图保留，除三个 Map 更新入口早退外，还从 `TickManager` 全局 Thing tick 表摘除；唤醒遍历 spawned Things 恢复一次。当前图、生成中图、玩家 Pawn 所在图、玩家家园与停靠玩家船所在图强制保活。NPC Pawn 不阻止休眠。
-- **删除**：`MapParent.CheckRemoveMapNow` 只拦截受治理 POI 的“人走即删”；超过删除距离后调度器直接调用其虚方法 `ShouldRemoveMapNow`，原样采用 `alsoRemoveWorldObject` 与 `forceRemoveWorldObjectWhenMapRemoved`。暂不可删则保持休眠并重试；任务主动销毁不经此被动入口，立即清状态和缓存。SnapshotPocket 仍走结构快照删除。
+- **归档与删除**：`MapParent.CheckRemoveMapNow` 拦截受治理 POI 的“人走即删”；超过归档距离后 NativeParent 与口袋图共用精确归档，不调用 `ShouldRemoveMapNow` 牺牲现场。归档卸载调用原版场景 `MapRemoved`，恢复逆重降落图后调用 `PostGravshipLanded`，使追杀类倒计时按重访重置。任务主动销毁不经此被动入口，立即清状态和缓存。世界地图另提供调用原版遗弃链的应急永久删除按钮，只用于第三方 Mod 持续安排事件且倒计时重置失效的兼容故障。SnapshotPocket 仍走结构快照删除。
 - **生成隔离**：半成品图不 tick、不渲染、不作为可进入 Map，并持续从 Thing tick 表摘除；生成中手动保存对话框和底层 SaveGame 都会用 Keyed 消息拒绝。外部同步 GenerateMap 会先收完当前分帧任务，避免静态状态交错；安全可绑定的第三方 Postfix 在原版 finally 等价时点复放，Prefix/Transpiler 只警告不伪造状态。
 - **快照保真边界**：foundation + 非 Void 表层地形、屋顶、建筑（def/stuff/pos/rot/hp/faction）、物品（含 stack）。不保 pawn、comp 内部状态（电力开关等）、燃气/雪/区带。序列化 = 平行列表（格列表与 def 列表一一对应），保存/加载共用同一组 `Scribe_Collections.Look`，无不对称空间。
 
@@ -116,7 +116,7 @@
 7. **固定模式**：在 0°/90°/180°/−90° 分别进入 → 目标为当前球面位置对应的真实轨道图并出现原版移动/旋转/合法性预览/确认选项；**同位置重复降落复用同一张图**（飞走再飞回落回原图）；近距离/小角差对齐明显快于远距离/大角差，平移与旋转均从零速度加速后减速至零；确认后镜头位置与缩放不变且无 `LandingEnded` 红字，动画结束后旧口袋图消失；切到敌舰/POI 图仍可看到固定船代理；在降落图扩建/缩减后从具体驾驶台进入移动模式会生成匹配当前边界的新口袋图，Universe 位置保持落点；宿主口袋图在世界视图不可见、殖民者栏无分组、不 tick（dev 日志核对）；**起飞后原降落图若彻底为空则被删除**（世界视图不再残留空轨道图），地图上留一件物品则保留；四向均保持固定时航向，W 永远向主台正面。
 8. **不变量回归**：聚焦 identity；切换聚焦不改绝对宇宙状态；连续多次切换无漂移；敌舰位姿直写系列照常工作。
 9. **原生 POI 与生成器**：同 seed/parent/尺寸比较同步与分帧结果；小行星、SpaceSite、SpaceSettlement、第三方轨道 MapParent 未访问也自动注册，入圈按近到远串行生成且不重复，排队后离圈取消；未知重步骤准确报告耗时。生成中手动/自动保存被拒绝，成功/失败/换档后无半成品与 MapGenerator 静态锁残留。
-10. **原生休眠/删除/代理**：离开真实 POI 后近距不被立即删除，中距 Map 与 Thing 全停 tick，返回只恢复一次；远距严格服从各 parent 的 ShouldRemoveMapNow 输出，强制保活条件和任务主动销毁分别生效。小行星/平台地形、矿物、建筑与物品可见，Space 背景无矩形；采矿/建拆仅更新相关 section；与 RimExodus 同装时两套休眠集合不串图且 Delta-V 不接管地表。
+10. **原生休眠/归档/代理**：离开真实 POI 后近距不被立即删除，中距 Map 与 Thing 全停 tick，返回只恢复一次；远距与口袋图共用精确归档并保持同一 parent／对象 ID，不采用 `ShouldRemoveMapNow` 的一次性销图判断。强制保活条件和任务主动销毁分别生效；归档恢复重置原版逆重降落场景倒计时，兼容故障可从世界地图应急永久删除。小行星/平台地形、矿物、建筑与物品可见，Space 背景无矩形；采矿/建拆仅更新相关 section；与 RimExodus 同装时两套休眠集合不串图且 Delta-V 不接管地表。
 
 ## 明确不做（本阶段）
 

@@ -87,6 +87,8 @@ namespace DeltaV
 
         // ---- 出力前分离（§7 脱离 + §8 拆分统一；挂点 = 仅有的两个 Allocate 调用方）----
 
+        private int nextAnchorThrustRejectMessageTick;
+
         /// <summary>
         /// 出力请求 gate（唯一入口；UniverseManager 手操路径与 ShipAutopilot 在施加推进器
         /// 出力之前调用）。「将要出力的船与其余部分分离」：自由飞行船 = 拆分方向（控制域
@@ -107,6 +109,17 @@ namespace DeltaV
                 return false;
             }
             ShipBase ship = target.Vessel;
+            if (ship.StructuralState?.HasGravAnchor == true)
+            {
+                int tick = Find.TickManager?.TicksGame ?? 0;
+                if (playerInitiated && tick >= nextAnchorThrustRejectMessageTick)
+                {
+                    nextAnchorThrustRejectMessageTick = tick + 120;
+                    Messages.Message("DeltaV_GravAnchorBlocksFlight".Translate(),
+                        MessageTypeDefOf.RejectInput, false);
+                }
+                return false;
+            }
             // 人员能力只存在于已经独立的 1x1 飞行表示，不参与船体提取或散落物拆分。
             if (ship.IsPersonnel) return true;
             var transfer = ship.Transfer;
@@ -821,10 +834,8 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// 脱离与读档清扫的源图善后：worldtile 图通常不受转换影响；唯一例外是原版
-        /// 战略降落创建且已彻底清空的临时 Space 作业画布，按原版阻塞条件删除 Map 与
-        /// WorldObject。非 worldtile 图空白则立刻删除（遗留基架转无主残骸），无承载
-        /// 结构的普通图优先交给生命周期回收；仍有承载时才执行既有残留处置。
+        /// 脱离与读档清扫的源图善后：先完成作业图结构交接，再把口袋图与 worldtile
+        /// 作业图／定居点统一交给无承载结构回收。仍有承载的口袋图才执行既有残留处置。
         /// </summary>
         internal void HandleDepartedSourceMap(UniverseManager universe, Map sourceMap)
         {
@@ -832,11 +843,8 @@ namespace DeltaV
                 || !Find.Maps.Contains(sourceMap)) return;
             if (sourceMap.Tile.Valid)
             {
-                if (universe.FrameOf(sourceMap)?.IsWorksite == true)
-                {
-                    FinishEmptyWorksite(sourceMap);
-                    universe.MapStates.TryRemoveEmptyLandingWorksite(sourceMap);
-                }
+                FinishEmptyWorksite(sourceMap);
+                universe.MapStates.RecycleUnsupportedMap(sourceMap);
                 return;
             }
             FinishEmptyWorksite(sourceMap);

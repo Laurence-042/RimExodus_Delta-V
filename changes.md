@@ -11,9 +11,6 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）
 
-@未知者-RX（bilibili）：新问题，我去一次太空拿逆重核心，之后这个太空据点就跟激活了一样一直在刷事件[热]还没法遗弃这个据点
-- 我大概理解了，是不是据点成殖民地了？如果是的话那我确实少考虑了，我得想想这玩意咋处理……
-
 @某光头的神棍先知（bilibili）：希望能兼容VGE，我要造10000格以上的超级大飞船去肘击敌人，最好把VGEC2的敌方飞船和战斗空间站也做成可以这样战斗[doge][doge][doge]
 - 考虑禁用VGEC2的飞船战斗机制，但是适配其武器，将其事件触发转接到DeltaV的类似袭击事件生成上——需要明确VGE的飞船推进器可能不足以承担DeltaV的战斗要求，可能会在转向能力限制下做出愚蠢的行为
 
@@ -51,6 +48,14 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@未知者-RX（bilibili）：新问题，我去一次太空拿逆重核心，之后这个太空据点就跟激活了一样一直在刷事件[热]还没法遗弃这个据点
+- 太空降落不再自动把轨道图变成玩家家园；预设轨道殖民地仍保留原版身份，逆重锚可把 world-tile 地点建立为真实原版 Settlement。口袋图与 world-tile 图共用休眠及精确归档，WorkSite 保留原版 `Map_PlayerHome` 事件标签；归档时清除场景 Map 倒计时，恢复时经原版落地回调重新开始。受治理地点在世界地图另有带永久删除警告的应急入口，供第三方 Mod 持续安排事件且重置失效时使用。逆重锚按结构增量缓存保护地点并阻止所在船体飞行；无锚定居点仍存在，但硬对接的逆重飞船启动逆重引擎会摧毁整个地点。完整的玩家说明见 Workshop 讨论区《原版机制调整》。
+  Space landings no longer automatically turn orbital maps into player homes, while preset orbital colonies retain their vanilla identity and a grav anchor can establish a world-tile location as a real vanilla Settlement. Pocket and world-tile maps share dormancy and exact archiving; WorkSites retain the vanilla `Map_PlayerHome` incident tag, while archiving clears scenario timers for that Map and restoration restarts them through the vanilla landing callback. Governed locations also expose a clearly warned emergency permanent-delete action on the world map for third-party mods that keep scheduling events despite timer reset. Grav anchors use the incremental structure cache to protect a location and ground their ship; an unanchored settlement remains, but starting the grav engine of a hard-docked gravship destroys the entire location. See “Changes to Vanilla Mechanics” in the Workshop Discussions for the complete player-facing explanation.
+
+@Laure：未适配 RimWorld 1.7 的旧武器 Mod 被自动武器兼容扫描命中时，其方法体中的过期游戏签名会让 Harmony 中断 Delta-V 整套补丁初始化。
+- 第三方炮塔、Verb 与弹体的动态 Harmony hook 现在逐方法隔离安装；无法解析旧版 IL 时只跳过对应 hook、记录一次具体兼容性警告并继续安装其余补丁。此保护不会修复旧 Mod 自身的 1.7 不兼容。
+  Dynamic Harmony hooks for third-party turrets, verbs and projectiles are now installed in per-method isolation. Unreadable legacy IL skips only the affected hook, reports one specific compatibility warning and allows all other patches to continue. This safeguard does not make the old mod itself compatible with RimWorld 1.7.
+
 @45姐的钢板胸甲：经过进一步测试和ai辅助，我在逆重飞船基架上建造完货柜，然后在货柜那个黄色格子的插件槽位上放置温控插件，无法放置蓝图，开发者日志里看不到报错，左上角会弹出“货柜温控插件需要支持的地形：逆重飞船建筑”，“请将插件建在兼容武器的插件槽上”这两个提示，前者只在教程送的飞船原本的货柜上出现，后者会在所有货柜上出现。目前仍不清楚是模组冲突还是bug，ai说可能是货柜附件复用武器附件系统出现了问题。而且货柜会同步地图环境温度，导致建了空调也没用:steamsad:希望速修:steamhappy:
 - 地面基架上的主驾驶台现在会建立 Ground 模式的 Delta-V 飞船身份并认领连通基架，货柜温控和武器附件可以在起飞前正常放置。地面不创建轨道对象、不提供飞行侧栏，仍保留原版逆重引擎建造范围；逆重起飞／降落会在全船落位后切换 Ground／Space，并同步已有双模式武器。货柜继续以地图环境温度为基准，温控插件在此基础上调节货柜内部温度。
   A primary pilot console on a ground gravship foundation now creates a Ground-mode Delta-V ship identity and claims its connected foundation, allowing cargo temperature modules and weapon attachments to be installed before takeoff. Ground ships create no orbital object, expose no flight sidebar and retain the vanilla grav-engine construction limit; gravship takeoff and landing switch Ground/Space mode after the whole ship is placed and synchronize existing dual-mode weapons. Cargo storage continues to use the map environment as its baseline, with the temperature module adjusting the cargo interior from that baseline.
@@ -77,11 +82,11 @@ This file records player-visible changes in released versions and the near-term 
 - 优化了第三方炮塔的冷却指示，现在其会在太空模式冷却期间和重炮冷却一样冒烟。
   Optimized the cooldown indicator for third-party turrets; they will now emit smoke during their cooldown period in space mode, just like heavy cannons do.
 
-- 原版与第三方穿梭机自动接入 Delta-V：带原版穿梭机组件（含子类）和发射组件的建筑，停在飞船月池或露天甲板上即可用「起飞」进入太空飞行，载荷计入飞行质量，并拥有共同战术策略。通用适配在加载时生成 8 台虚拟推进器：空载质量优先用 Def 的 Mass，未声明时按占地每格 20 估算；主轴推力保证空载至少 12、满载至少 3 格/秒²。坠毁穿梭机等不能发射的建筑不接入；跳帮艇和 EVA 保留专用布局，并按同一档位重算出力。判定纯类型，不含按 Mod 或 Def 特判。
-  Vanilla and third-party shuttles now adapt to Delta-V automatically when their building has a vanilla shuttle component (including subclasses) and a launchable component. From a ship's moon pool or open deck they can launch into space flight, cargo contributes to flight mass, and the craft receives the common combat strategy. Generic adaptation creates eight virtual thrusters at load time: unloaded mass uses the Def's Mass when present, otherwise 20 per occupied cell, and main-axis thrust guarantees at least 12 cells/s² unloaded and 3 cells/s² at transporter capacity. Crashed or otherwise unlaunchable shuttle buildings are skipped; the boarding shuttle and EVA retain their dedicated layouts, retuned to the same acceleration tier. All checks are type-based with no per-mod or per-Def special cases.
+- 原版与第三方穿梭机自动接入 Delta-V：带原版穿梭机组件（含子类）和发射组件的建筑，停在飞船月池或露天甲板上即可用「起飞」进入太空飞行，载荷计入飞行质量。判定纯类型，不含按 Mod 或 Def 特判。
+  Vanilla and third-party shuttles now adapt to Delta-V automatically when their building has a vanilla shuttle component (including subclasses) and a launchable component. From a ship's moon pool or open deck they can launch into space flight, cargo contributes to flight mass.  All checks are type-based with no per-mod or per-Def special cases.
 
-- 全量校对两版语言文件：修正英文 Keyed 相对中文原文的漏译、杜撰（如「右下角软对接指示器」丢失位置提示、渲染日志凭空多出 "(max 1/s)"、教程对话整段删改与失实的「金色箭头」指引、「星界边境」误作 Astral Frontier、护盾模式说明机制大量丢失等）；命名规则「胜利／荣耀」错位改为「凯旋／胜利」；删除跨文件重复且译名冲突的弹体翻译键；穿甲弹头配方描述的材料份数与实际消耗统一为 20；教程剧本 Def 英文同步为中文新叙事（铁盒子开场）；驾驶教学中英双语文档各补一句「驾驶时最好留在船上」的提示，并修正中文教程两处笔误。
-  Audited both language trees end to end. English Keyed strings realigned with the Chinese originals — restoring dropped qualifiers (e.g. the bottom-right location of the soft-dock toggle), removing invented text (a bogus "(max 1/s)" in the render log label, a nonexistent "gold arrow", Astral Frontier for Starbound) and restoring heavily truncated shield-mode and tutorial dialog content. The namer rules victory/triumph mix-up became 凯旋/胜利 and duplicate projectile keys with conflicting translations were removed. The armor-piercing head recipe description now states the real 20-unit material cost, the scenario def text follows the revised iron-box opening, both languages add a line advising the captain to stay aboard while piloting, and two Chinese typos were fixed.
+- 全量校对两版语言文件：修正英文 Keyed 相对中文原文的漏译、杜撰，并修正中文教程两处笔误。
+  Audited both language trees end to end. English Keyed strings realigned with the Chinese originals — restoring dropped qualifiers, and two Chinese typos were fixed.
 
 ### 0.1.3 — 2026-11-27
 

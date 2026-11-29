@@ -14,7 +14,7 @@ namespace DeltaV
         public static bool CanUnloadLosslessly(Map map) => RimExodus.Maps.MapArchive.CanUnloadLosslessly(map);
         public static bool TryUnload(Map map, bool preserveExternalEvents = true)
             => RimExodus.Maps.MapArchive.TryUnload(map, preserveExternalEvents);
-        public static bool TryRestore(string data, int expectedMapId, PocketMapParent expectedParent, out Map map)
+        public static bool TryRestore(string data, int expectedMapId, MapParent expectedParent, out Map map)
         {
             using var timing = Current.Game?.GetComponent<UniverseManager>()?.Performance.Measure(PerformanceStage.ArchiveRestore) ?? default;
             return RimExodus.Maps.MapPrefabs.RestoreWholeMap(data, expectedMapId, expectedParent, out map,

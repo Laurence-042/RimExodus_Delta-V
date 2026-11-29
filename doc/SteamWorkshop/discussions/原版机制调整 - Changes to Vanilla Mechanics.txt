@@ -1,0 +1,175 @@
+[h1]这篇文档是什么[/h1]
+
+[h1]What this document is[/h1]
+
+Delta-V 不只添加新的飞行、战斗和对接系统。为了让 Odyssey 原版的逆重飞船、轨道地图、炮塔和穿梭机能够进入同一套连续太空模型，它也会在特定场景下调整一些原版机制。
+
+Delta-V does more than add new flight, combat, and docking systems. To bring Odyssey's vanilla gravships, orbital maps, turrets, and shuttles into one continuous space model, it also changes some vanilla behavior in specific situations.
+
+这篇文档从玩家角度列出这些调整：改了什么、为什么要改，以及哪些原版行为仍然保留。除非特别说明，这些变化只作用于轨道、飞船或 Delta-V 接管的太空流程，不会改变普通地表地图。
+
+This document lists those changes from a player's perspective: what changed, why it changed, and which vanilla behavior remains intact. Unless stated otherwise, these changes apply only to orbit, ships, or space flows managed by Delta-V. Ordinary surface maps are not affected.
+
+[h1]太空降落不再自动建立家园[/h1]
+
+[h1]Space landings no longer establish a home automatically[/h1]
+
+Odyssey 原版会把逆重飞船新降落的地图标成玩家家园，并在合适时把原来的轨道地点替换成玩家 Settlement。这样适合“飞到新地块就建立殖民地”的原版流程，但不适合 Delta-V：玩家可能只是去小行星拿东西、在空间站靠港，或把一艘船暂时停到空轨道作业图上。
+
+In vanilla Odyssey, a newly landed gravship map becomes a player home and, when appropriate, the original orbital site is replaced by a player Settlement. That works for vanilla's “fly somewhere and found a colony” flow, but not for Delta-V: you may only be visiting an asteroid, docking at a station, or temporarily parking a ship on an empty orbital worksite.
+
+因此，Delta-V 接管的太空降落会保留空轨道、小行星或轨道 POI 原本的世界对象，并把地图作为非家园作业地点。它不会因为降落标记、地图上的逆重引擎或原版自动定居步骤而擅自变成殖民地。
+
+For that reason, a space landing managed by Delta-V keeps the original world object for empty orbit, an asteroid, or another orbital POI, and treats its map as a non-home worksite. The landing flag, a grav engine on the map, and vanilla's automatic settlement step do not silently turn it into a colony.
+
+这不影响「轨道殖民者」等本来就明确创建玩家轨道家园的开局，也不夺走第三方 Mod 明确建立的玩家轨道殖民地。它们仍按原版家园规则工作。
+
+This does not change starts such as “Orbital colonists” that explicitly create an orbital player home, and it does not revoke orbital colonies explicitly created by another mod. Those continue to use vanilla home-map rules.
+
+[b]事件资格与家园身份是两回事[/b]
+
+[b]Incident eligibility and home status are separate[/b]
+
+原版会把逆重降落生成的作业地点视为家园类事件目标，即使它并不是玩家定居点。Delta-V 保留这项事件资格：只要地图仍加载且没有休眠，原版叙事系统和其他 Mod 仍可能把它选作事件目标。Delta-V 只阻止它计入玩家家园，不会因为某些事件无法可靠重定向就提前屏蔽玩家本来能触发的内容。
+
+A worksite created by a vanilla gravship landing remains eligible for home-style incidents even when it is not a player settlement. Delta-V preserves that eligibility. While the map is loaded and awake, the vanilla storyteller and other mods may still select it as an incident target. Delta-V only prevents it from counting as a player home; it does not pre-emptively block content merely because some incidents cannot be redirected reliably.
+
+[h1]使用逆重锚建立或取消轨道定居点[/h1]
+
+[h1]Establishing or ending an orbital settlement with a grav anchor[/h1]
+
+在逆重飞行可以直接到达、并且拥有世界地图位置的轨道图上，玩家可以通过逆重锚的「设为定居点」命令主动定居。该操作会调用原版定居流程，创建真实的玩家定居点，因此世界图标、家园判定和原版家园事件都由原版系统处理。
+
+On an orbital map with a world-map location that gravship travel can reach directly, the grav anchor provides an “Establish settlement” command. This uses the vanilla settlement flow to create a real player settlement, so its world icon, home status, and vanilla home-map incidents are handled by the vanilla system.
+
+Delta-V 会暂存该地点原来的世界对象。使用「取消定居点」后，玩家 Settlement 会通过原版销毁链移除，原地点的类型、图标和事件规则会恢复。指向地图或地图内物体的任务仍指向同一张地图；直接指向旧或新世界对象的任务则允许像原版放弃殖民地时一样自行失效或重定向，不作为操作门禁。
+
+Delta-V temporarily stores the site's original world object. When you choose “End settlement”, the player Settlement is removed through the vanilla destruction flow and the original site's type, icon, and incident rules return. Quests pointing to the map or things on it still point to the same map. Quests pointing directly to the old or new world object may invalidate or redirect themselves, just as they can when a vanilla colony is abandoned; they do not block the command.
+
+Delta-V 自建的口袋图没有原版世界地址，不能变成原版定居点。尝试定居时会明确提示当前区域缺少可用于定居的世界重力参考。
+
+Delta-V pocket maps have no world-map location and therefore cannot become vanilla settlements. Attempting to establish one there gives an explicit message that the area lacks a world gravity reference suitable for settlement.
+
+[h1]逆重锚现在可以建在飞船上，但会让船无法飞行[/h1]
+
+[h1]Grav anchors can be built on ships, but they ground the ship[/h1]
+
+原版禁止在逆重飞船基架上建造逆重锚。Delta-V 移除了这条放置限制，因为飞船本身也可能被玩家当作永久空间站或轨道定居点使用。
+
+Vanilla prevents grav anchors from being built on gravship substructure. Delta-V removes that placement restriction because a ship itself may be turned into a permanent station or orbital settlement.
+
+代价是装有逆重锚的船体不能使用 Delta-V 推进、自动驾驶、目的地选择或原版逆重起飞。检查读取飞船结构的增量缓存，不会为了驾驶或推力每帧扫描整张图。拆除最后一座锚后，飞船恢复飞行资格。
+
+The cost is that a hull carrying a grav anchor cannot use Delta-V thrust, autopilot, destination selection, or vanilla gravship takeoff. These checks read the incremental ship-structure cache rather than scanning the whole map every frame for driving or thrust. Removing the last anchor restores flight eligibility.
+
+地图上存在逆重锚时，该地点不会休眠、归档或作为空作业图回收。锚和定居点身份彼此独立：拆掉锚不会自动取消已经建立的定居点，取消定居点也不会拆掉锚。
+
+While a map has a grav anchor, its location does not sleep, archive, or retire as an empty worksite. Anchoring and settlement status are independent: removing the anchor does not automatically end an established settlement, and ending the settlement does not remove the anchor.
+
+如果一个拥有世界地图位置的轨道地点没有逆重锚，硬对接在这里的逆重飞船启动逆重引擎时，整个地点会按逆重起飞的破坏性后效被摧毁。即使地点仍是玩家定居点，也不会因为“家园”身份获得额外豁免；失去最后一座锚时会收到红色警告信。
+
+If an orbital site with a world-map location has no grav anchor, starting the grav engine of a gravship hard-docked there destroys the entire location as part of the destructive launch aftermath. A player settlement receives no extra exemption merely for being a home; removing its last anchor sends a red warning letter.
+
+[h1]轨道地点使用 Delta-V 的休眠和精确归档[/h1]
+
+[h1]Orbital sites use Delta-V dormancy and exact archiving[/h1]
+
+原版轨道地点通常按各自规则，在玩家离开后直接移除内部地图。Delta-V 同时维护许多可重访地点，如果沿用一次性销图逻辑，玩家改造过的站点、小行星和作业图可能永久消失。因此，拥有世界地图位置的原版轨道地点和 Delta-V 口袋图共用同一套休眠、精确归档和恢复机制。
+
+Vanilla orbital sites normally follow their own rules for removing an internal map outright after the player leaves. Delta-V maintains many revisitable locations, and one-shot map deletion could permanently erase a station, asteroid, or worksite modified by the player. Vanilla orbital sites with world-map locations therefore share the same dormancy, exact archive, and restoration system as Delta-V pocket maps.
+
+归档会保存整张地图的真实状态，并保留同一个地点身份和世界图标。重访时恢复原图，而不是从模板重新生成。带逆重锚、玩家家园、有人留守、仍有玩家资产、任务或进行中流程引用的地点继续受既有保活规则保护。
+
+Archiving saves the real full-map state while preserving the same location identity and world icon. Revisiting restores that map rather than generating a new copy from a template. Existing retention rules continue to protect anchored sites, player homes, maps with occupants or player assets, active quests, and locations involved in an ongoing operation.
+
+归档卸载会通知原版场景该地图已经移除，清掉依附于这张地图的倒计时。恢复逆重降落图时又会调用原版落地通知。Odyssey 的机械族追杀等场景因此会在离开并归档时停止旧倒计时，重访后按原版重新开始，而不是在地图不存在时继续累计。
+
+Archive unloading notifies the vanilla scenario that the map has been removed, clearing timers attached to it. Restoring a gravship-landed map calls the vanilla landing notification again. Scenario events such as Odyssey's pursuing mechanoids therefore stop their old timer when the site is archived and restart through vanilla behavior when it is revisited, rather than continuing against a map that is no longer loaded.
+
+[b]应急永久删除[/b]
+
+[b]Emergency permanent deletion[/b]
+
+一些第三方 Mod 可能在地图恢复后持续重新安排事件，或者没有响应原版倒计时重置。受 Delta-V 管理的轨道地点因此会在世界地图显示「应急删除轨道地点」。它会先警告操作不可撤销，然后调用原版遗弃流程，保留原版的人员警告、地图清理和游戏结束检查。
+
+Some third-party mods may keep scheduling events after a map is restored or may not respond to vanilla timer reset. Delta-V-managed orbital sites therefore expose “Emergency delete orbital site” on the world map. It first warns that the operation is irreversible, then calls the vanilla abandonment flow, retaining vanilla pawn warnings, map cleanup, and game-over checks.
+
+这是兼容性妥协，不是日常地图管理工具。正常情况下应让地点自然休眠或归档。活跃玩家 Settlement 已经有原版「遗弃」命令时，不会重复显示 Delta-V 的应急按钮。
+
+This is a compatibility fallback, not a normal map-management tool. Under ordinary circumstances, let the site sleep or archive naturally. An active player Settlement that already has the vanilla Abandon command does not receive a duplicate Delta-V emergency button.
+
+[h1]飞船口袋图按轨道环境处理，但不是玩家家园[/h1]
+
+[h1]Ship pocket maps use orbital environment rules but are not player homes[/h1]
+
+飞船和 Delta-V 空间站的口袋图没有世界 tile，不会被算作玩家家园，也不会因为船上有逆重引擎被原版的备用判定顶成家园。它们没有原版地图事件标签，因此普通 storyteller 地图事件不会直接选择这些口袋图。
+
+Ship and Delta-V station pocket maps have no world tile. They do not count as player homes, and a grav engine aboard them does not promote them through vanilla's fallback home check. They have no vanilla map incident tags, so ordinary storyteller map incidents do not directly select these pocket maps.
+
+与此同时，它们按轨道层而不是地表层处理环境和世界规则：太阳耀斑不使其断电，日食和极光仍正常存在；「太空居所」信条和「低重力适应」基因按太空计算；观星、驾驶台航程和条件提示使用轨道口径。原版对轨道层的限制也会生效，例如迫击炮、部分帝国许可和天灯节不能在飞船图上使用。
+
+At the same time, they follow orbit-layer rather than surface-layer environment and world rules. Solar flares do not cut their power, while eclipses and auroras still occur; the Space Habitat precept and Low-gravity Adapted gene treat them as space; stargazing, pilot-console range, and condition text use orbital wording. Vanilla orbit-layer restrictions also apply, so mortars, several Imperial permits, and the skylantern festival cannot be used on ship maps.
+
+这样处理是为了让“拥有世界地图位置的真实轨道图”和“用于连续飞行的口袋图”在玩家可感知的环境规则上保持一致，同时避免给无世界地址的地图伪造家园身份。
+
+This keeps real orbital maps with world-map locations and pocket maps used for continuous flight consistent in player-visible environmental rules, without inventing a home identity for a map that has no world address.
+
+[h1]原版逆重起降仍负责战略旅行，但太空源图由 Delta-V 解释[/h1]
+
+[h1]Vanilla gravship travel still handles strategy, while Delta-V interprets space source maps[/h1]
+
+原版世界选址、距离、燃料和地表落地流程仍然保留。自由飞行口袋图没有 tile，因此 Delta-V 会把飞船当前宇宙位置对应的轨道星区作为原版选址和燃料计算的战略源地址，避免把无效 tile 传给原版。
+
+Vanilla world targeting, distance, fuel, and surface landing flows remain in use. A free-flight pocket map has no tile, so Delta-V supplies the orbital sector corresponding to the ship's current universe position as the strategic source address for vanilla targeting and fuel calculation, rather than passing an invalid tile into vanilla code.
+
+降落到普通地表时，飞船仍由原版逆重流程放置；Delta-V 只在整船落位后同步地表飞船状态，不在地面创建轨道对象或提供太空驾驶侧栏。降落到轨道时则进入上述作业图与显式定居规则。
+
+When landing on an ordinary surface map, the ship is still placed by the vanilla gravship flow. Delta-V only synchronizes its surface-flight state after the whole ship has landed; it creates no orbital object or space-flight sidebar on the surface. Orbital landings instead enter the worksite and explicit-settlement rules described above.
+
+从自有飞行口袋图起飞后，只清理实际源口袋图；同一星区地址上的其他轨道地点不会因为共享世界地图位置而被误删。只有实际源图本身就是拥有世界地图位置的轨道地点时，才按逆重锚规则决定是否摧毁地点。
+
+After launch from a private flight pocket, only that actual source pocket is cleaned up. Other orbital sites sharing the same sector address are not deleted merely because they share a world-map location. The grav-anchor destruction rule is considered only when the actual source map is itself an orbital site with a world-map location.
+
+[h1]原版设备和单位进入 Delta-V 太空系统[/h1]
+
+[h1]Vanilla equipment and units entering Delta-V space systems[/h1]
+
+[b]炮塔和射弹[/b]
+
+[b]Turrets and projectiles[/b]
+
+符合条件的原版与第三方炮塔会获得可切换的太空模式。自动适配尽量保留来源炮塔的开火方式、连射、冷却、弹药、燃料、充能和实际生成的原版射弹；太空发射后，同一个射弹实例会在首次本地更新前转入宇宙弹道，命中时再执行来源射弹的命中后效。地面模式继续使用来源炮塔自己的索敌与开火规则，并且自动适配炮塔默认从地面模式开始，避免机械集群等地面炮塔因为被适配而停止攻击。
+
+Eligible vanilla and third-party turrets receive a switchable space mode. Auto-adaptation preserves the source turret's firing behavior, burst, cooldown, ammunition, fuel, charge, and actual vanilla projectile whenever possible. After a space launch, the same projectile instance enters universe ballistics before its first local update and executes the source projectile's on-hit behavior when it connects. Ground mode continues using the source turret's own targeting and firing rules, and auto-adapted turrets start in ground mode so surface defenses such as mech-cluster turrets do not stop attacking merely because they were adapted.
+
+「推荐」策略会跳过检测到特殊飞行或其他风险的武器；玩家可以在自动适配设置里单独启用。旧版第三方 Mod 的方法体若引用当前 RimWorld 已删除的签名，Delta-V 会逐方法跳过无法读取的动态 Harmony hook 并继续安装其他补丁。这只能防止一个坏 hook 中断整个 Delta-V 初始化，不能让旧 Mod 本身变得兼容。
+
+The Recommended policy skips weapons whose analysis detects custom flight or another risk; players may enable them individually in Auto-adaptation settings. If an old third-party mod contains methods that reference signatures removed from the current RimWorld version, Delta-V skips each unreadable dynamic Harmony hook independently and continues installing other patches. This prevents one bad hook from aborting all Delta-V initialization; it does not make the old mod itself compatible.
+
+[b]原版与第三方穿梭机[/b]
+
+[b]Vanilla and third-party shuttles[/b]
+
+带原版穿梭机组件（含子类）和发射组件的建筑，在飞船月池或露天甲板上会获得 Delta-V「起飞」命令。起飞后它们使用真实载荷质量、连续推进、自动驾驶和战术系统；原版装载窗口的发射路径仍然保留。判定基于原版组件类型，不按具体 Mod 或建筑定义写特例。
+
+A building with a vanilla shuttle component, including subclasses, and a launchable component receives Delta-V's Launch command while parked on a ship's moon pool or open deck. After launch it uses real payload mass, continuous thrust, autopilot, and tactical systems. The vanilla launch path from its loading window remains available. Detection is based on vanilla component types rather than exceptions for individual mods or building definitions.
+
+[h1]地图搬运期间保护原版长期状态[/h1]
+
+[h1]Protecting vanilla long-term state during map transfers[/h1]
+
+硬对接、起飞和降落会在同一帧边界内把结构与人员从一张地图搬到另一张地图。原版某些系统会把“短暂不属于任何地图”理解为人员永久离开，例如 Ideology 的单人职位可能因此被清空。Delta-V 在搬运期间按原版逆重飞行的方式登记在途状态，使道德导师等职位不会仅因一次地图转换丢失。
+
+Hard docking, takeoff, and landing move structures and people from one map to another across a frame boundary. Some vanilla systems interpret the brief moment when a pawn belongs to no map as a permanent departure; Ideology roles held by a single pawn could therefore be cleared. Delta-V registers an in-transit state during transfer in the same manner as vanilla gravflight, so roles such as Moral Guide are not lost merely because of a map transition.
+
+[h1]仍然由原版负责的内容[/h1]
+
+[h1]What vanilla still owns[/h1]
+
+Delta-V 不会为了太空运动批量移动地图里的建筑或人员。每张地图仍是稳定的局部坐标系，房间、温度、气密、电网、寻路、工作、建造、库存、伤害和正常存档都继续由原版系统处理。建立／取消轨道定居点、遗弃地点、逆重地表落地、炮塔来源开火和穿梭机装载也尽量调用原版公开流程，而不是复制一套相似实现。
+
+Delta-V does not move every building or pawn on a map to simulate space motion. Each map remains a stable local coordinate system, and rooms, temperature, pressure, power, pathfinding, jobs, construction, inventories, damage, and normal saving continue to use vanilla systems. Establishing or ending an orbital settlement, abandoning a site, gravship surface landing, source-turret firing, and shuttle loading likewise call vanilla public flows wherever practical instead of duplicating similar systems.
+
+调整原版行为的原则是：只在连续太空模型确实需要时改变入口，保留原版长期事实与玩家选择，并尽量让第三方 Mod 继续看到它们熟悉的原版地图、物体、定居点、开火与弹体行为。
+
+The guiding rule is to change a vanilla entry point only when the continuous-space model actually requires it, preserve vanilla long-term facts and player choices, and let third-party mods continue seeing familiar vanilla maps, objects, settlements, firing behavior, and projectiles wherever possible.

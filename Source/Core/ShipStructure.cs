@@ -12,7 +12,7 @@ namespace DeltaV
         Foundation = 1, Terrain = 2, Roof = 4, Membership = 8, Footprint = 16,
         Health = 32, Faction = 64, Cargo = 128, Shield = 256, Primary = 512,
         Items = 1024, Representation = 2048, Ownership = 4096, ShieldGeometry = 8192,
-        Propulsion = 16384, HullBoundary = 32768, Loadout = 65536
+        Propulsion = 16384, HullBoundary = 32768, Loadout = 65536, Anchor = 131072
     }
 
     internal readonly struct ShipStructureChange
@@ -41,7 +41,7 @@ namespace DeltaV
         internal int Revision { get; private set; }
         internal int GeometryRevision { get; private set; }
         internal int TransferRevision { get; private set; }
-        private readonly int[] aspects = new int[17];
+        private readonly int[] aspects = new int[18];
 
         internal IDisposable Watch(ShipStructureAspect aspects, Action<ShipStructureBatch> callback,
             Predicate<IntVec3> area = null)
@@ -149,6 +149,7 @@ namespace DeltaV
         internal int GeometryRevision => stream.GeometryRevision;
         internal int TransferRevision => stream.TransferRevision;
         internal bool HasTurret => members.HasTurret;
+        internal bool HasGravAnchor => members.GravAnchorCount != 0;
         internal IEnumerable<Building> Buildings => members.Buildings;
         internal IEnumerable<Thing> Thrusters => installed.Keys;
         internal IEnumerable<CompSpaceWeapon> InstalledWeapons => members.InstalledWeapons;
@@ -274,6 +275,7 @@ namespace DeltaV
             internal readonly CompSpaceShuttle Shuttle;
             internal readonly CompDeltaVPilotConsole Console;
             internal readonly bool Thruster;
+            internal readonly bool GravAnchor;
             internal readonly bool GlobeEquipment, GlobeArmed;
             internal int HitPoints;
             internal readonly int MaxHitPoints;
@@ -304,6 +306,7 @@ namespace DeltaV
                 if (building.TryGetComp<CompSpaceWeaponMagazine>() is { IsMissileChamber: true } magazine)
                     MissileChamber = magazine;
                 Thruster = ThrusterPower.IsThruster(building);
+                GravAnchor = building.def == ThingDefOf.GravAnchor;
                 GlobeEquipment = GlobeDisplayRules.IsEquipment(building.def);
                 GlobeArmed = building is Building_Turret || Weapons.FirstOrDefault() is { } weapon
                     && GlobeDisplayRules.IsWeapon(weapon);
@@ -352,10 +355,12 @@ namespace DeltaV
             internal long HullHealth { get; private set; }
             internal long MaximumHullHealth { get; private set; }
             private int globeEquipment, turrets;
+            private int gravAnchors;
             private readonly bool discoveryOnly;
             internal Members(bool discoveryOnly = false) => this.discoveryOnly = discoveryOnly;
             internal bool HasGlobeEquipment => globeEquipment != 0;
             internal bool HasTurret => turrets != 0;
+            internal int GravAnchorCount => gravAnchors;
             internal int Count => buildings.Count;
             internal Thing BuildingById(int id) => buildings.TryGetValue(id, out var building) ? building : null;
 
@@ -366,6 +371,7 @@ namespace DeltaV
                 if (record.GlobeEquipment) globeEquipment++;
                 if (record.Interceptor != null) interceptors.Add(record.Interceptor);
                 if (record.Console != null) consoles.Add(record.Console);
+                if (record.GravAnchor) gravAnchors++;
                 if (discoveryOnly) return;
                 if (building is Building_Turret) turrets++;
                 HullHealth += record.HitPoints;
@@ -386,6 +392,7 @@ namespace DeltaV
                 if (record.GlobeEquipment) globeEquipment--;
                 if (record.Interceptor != null) interceptors.Remove(record.Interceptor);
                 if (record.Console != null) consoles.Remove(record.Console);
+                if (record.GravAnchor) gravAnchors--;
                 if (discoveryOnly) return;
                 if (building is Building_Turret) turrets--;
                 HullHealth -= record.HitPoints;
@@ -640,6 +647,8 @@ namespace DeltaV
             private readonly HashSet<Thing> looseCargo = new HashSet<Thing>();
             internal IReadOnlyCollection<Thing> LooseCargo => looseCargo;
             internal int BuildingCount => All.Count;
+            internal int GravAnchorCount => All.GravAnchorCount;
+            internal bool HasGravAnchor => GravAnchorCount != 0;
 
             [Flags]
             private enum CellFacts : byte { Support = 1, Natural = 2, Loose = 4, Visible = 8 }
@@ -1548,6 +1557,7 @@ namespace DeltaV
                 topology.NotifyBuilding(map, building);
                 return;
             }
+            int anchorsBefore = view.GravAnchorCount;
             var beforeRecord = view.Record(building);
             bool before = beforeRecord != null;
             bool after = building.Spawned && building.Map == map;
@@ -1572,7 +1582,9 @@ namespace DeltaV
                 if (console?.Ship.IsValid == true) BindIdentity(console.Vessel);
                 if (shuttle != null) BindIdentity(shuttle.Vessel);
             }
-            var change = new ShipStructureChange(before == after ? ShipStructureAspect.Footprint : ShipStructureAspect.Membership,
+            ShipStructureAspect aspect = before == after ? ShipStructureAspect.Footprint : ShipStructureAspect.Membership;
+            if (building.def == ThingDefOf.GravAnchor) aspect |= ShipStructureAspect.Anchor;
+            var change = new ShipStructureChange(aspect,
                 building, building.Position, beforeRecord?.Footprint, view.Record(building)?.Footprint);
             RecordMap(map, change, structure: true);
             if (change.Before is CellRect oldFootprint) hullChanged?.Invoke(map, oldFootprint);
@@ -1584,8 +1596,11 @@ namespace DeltaV
             if (before && after && shuttle != null) current?.RefreshVirtualThrusters();
             if (former != null)
                 RecordRoute(map, former, current, building, building.Position, beforeRecord.Footprint,
-                    view.Record(building)?.Footprint, ShipStructureAspect.Membership);
+                    view.Record(building)?.Footprint, aspect);
             pendingRoutes.Add(view);
+            int anchorsAfter = view.GravAnchorCount;
+            if (anchorsBefore != anchorsAfter)
+                OrbitalHomePolicy.NotifyAnchorCountChanged(map, anchorsBefore, anchorsAfter);
         }
 
         internal void NotifyFoundation(Map map, IntVec3 cell)

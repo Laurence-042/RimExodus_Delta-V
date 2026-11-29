@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_OrbitalSettlementSet>设为定居点</DeltaV_OrbitalSettlementSet>
+  <DeltaV_OrbitalSettlementSetDesc>用逆重锚稳定当前轨道区域，使其成为玩家定居点并可接收原版家园事件。</DeltaV_OrbitalSettlementSetDesc>
+  <DeltaV_OrbitalSettlementUnset>取消定居点</DeltaV_OrbitalSettlementUnset>
+  <DeltaV_OrbitalSettlementUnsetDesc>取消当前区域的定居点身份并恢复原生地点。逆重锚会继续保护并维持该区域。</DeltaV_OrbitalSettlementUnsetDesc>
+  <DeltaV_OrbitalSettlementUnsetConfirm>确定不再将当前区域视为定居点吗？它将恢复原生地点的图标和事件规则，不再被视为玩家家园；只要逆重锚仍在就会继续保持活跃。</DeltaV_OrbitalSettlementUnsetConfirm>
+  <DeltaV_OrbitalSettlementUnsetDone>{0} 已不再被视为定居点。</DeltaV_OrbitalSettlementUnsetDone>
+  <DeltaV_OrbitalSettlementRequiresWorldTile>当前区域缺乏重力锚点，无法定居，仅在逆重飞行可以直接到达的位置可以定居。</DeltaV_OrbitalSettlementRequiresWorldTile>
+  <DeltaV_OrbitalSettlementCompletedLabel>轨道锚定完成</DeltaV_OrbitalSettlementCompletedLabel>
+  <DeltaV_OrbitalSettlementCompletedText>{0} 已完成轨道锚定，可以作为稳定定居点使用，并会按原版家园规则接收事件。</DeltaV_OrbitalSettlementCompletedText>
+  <DeltaV_OrbitalSettlementAnchorLostLabel>定居点失去逆重锚</DeltaV_OrbitalSettlementAnchorLostLabel>
+  <DeltaV_OrbitalSettlementAnchorLostText>{0} 的最后一座逆重锚已被拆除。这里目前仍可作为稳定定居点存在，但之后若有逆重飞船在与这里硬对接时启动逆重引擎，整个区域会被摧毁。建议重新建造逆重锚，以免发生意外。</DeltaV_OrbitalSettlementAnchorLostText>
+  <DeltaV_DeleteOrbitalSiteEmergency>应急删除轨道地点</DeltaV_DeleteOrbitalSiteEmergency>
+  <DeltaV_DeleteOrbitalSiteEmergencyDesc>永久删除这个轨道地点及其全部内容。此功能仅用于第三方 Mod 在地图上持续刷新事件、且归档重置倒计时未能解决问题时应急处理；正常情况下不应使用。</DeltaV_DeleteOrbitalSiteEmergencyDesc>
+  <DeltaV_DeleteOrbitalSiteEmergencyConfirm>永久删除 {0}？这个操作无法撤销，会删除地图及其全部内容。该入口是为第三方 Mod 持续刷新事件、归档重置失效时准备的兼容性妥协，正常情况下不应使用。</DeltaV_DeleteOrbitalSiteEmergencyConfirm>
+  <DeltaV_GravAnchorBlocksFlight>这艘飞船装有逆重锚，拆除逆重锚后才能飞行。</DeltaV_GravAnchorBlocksFlight>
+</LanguageData>

@@ -36,6 +36,25 @@ internal static partial class Program
             "Source/Compatibility/AutoSpaceWeaponTurretBridge.cs"));
         string turretPatch = File.ReadAllText(Path.Combine(repo,
             "Source/Harmony/Patch_SpaceWeaponVanillaTurret.cs"));
+        string resilientInstaller = File.ReadAllText(Path.Combine(repo,
+            "Source/Harmony/ResilientDynamicPatchInstaller.cs"));
+
+        Check(resilientInstaller.Contains("foreach (MethodBase target in targets)")
+            && resilientInstaller.Contains("harmony.Patch(target, prefix, postfix, null, finalizer)")
+            && resilientInstaller.Contains("catch (Exception ex)")
+            && resilientInstaller.Contains("other patches will continue")
+            && resilientInstaller.Contains("reportedFailures.Add(key)"),
+            "third-party Harmony hooks install per method, continue after bad IL and deduplicate compatibility warnings");
+        Check(!DynamicPatchClassHasAutomaticAttribute(nativePatch,
+                "Patch_NativeSpaceWeapon_ShotResult")
+            && !DynamicPatchClassHasAutomaticAttribute(nativePatch,
+                "Patch_NativeSpaceProjectile_Launch")
+            && !DynamicPatchClassHasAutomaticAttribute(turretPatch,
+                "Patch_BuildingTurretGun_AutoSpaceTick")
+            && resilientInstaller.Contains("typeof(Patch_NativeSpaceWeapon_ShotResult)")
+            && resilientInstaller.Contains("typeof(Patch_NativeSpaceProjectile_Launch)")
+            && resilientInstaller.Contains("typeof(Patch_BuildingTurretGun_AutoSpaceTick)"),
+            "dynamic third-party scans are excluded from PatchAll and registered with the resilient installer");
 
         Check(nativeService.Contains("RegisterNativeLaunch")
             && nativeService.Contains("TryCapturePendingNativeProjectile")
@@ -308,5 +327,14 @@ internal static partial class Program
             && !AutoSpaceWeaponPolicy.Enabled(AutoSpaceWeaponModPolicy.Recommended,
                 AutoSpaceWeaponOverride.Inherit, true, AutoSpaceWeaponWarning.CustomFlight, false),
             "recommended policy accepts replayable custom verbs and impacts but rejects unpreserved custom flight ticks");
+    }
+
+    private static bool DynamicPatchClassHasAutomaticAttribute(string source, string className)
+    {
+        int classAt = source.IndexOf("class " + className, StringComparison.Ordinal);
+        if (classAt < 0) return false;
+        int previousClass = source.LastIndexOf("class ", classAt - 1, StringComparison.Ordinal);
+        int attribute = source.LastIndexOf("[HarmonyPatch]", classAt, StringComparison.Ordinal);
+        return attribute > previousClass;
     }
 }

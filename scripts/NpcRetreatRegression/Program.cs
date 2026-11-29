@@ -104,6 +104,8 @@ internal static partial class Program
         new HarmonyLib.Harmony("DeltaV.Regression.SceneLanguage").Patch(
             HarmonyLib.AccessTools.PropertyGetter(typeof(Find), nameof(Find.ActiveLanguageWorker)),
             prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(ReadSceneLanguage)));
+        if (Environment.GetCommandLineArgs().Contains("--orbital-settlement-only"))
+        { CheckOrbitalSettlement(universe, faction); return; }
         if (Environment.GetCommandLineArgs().Contains("--map-state-only"))
         { CheckMapStateManager(universe); return; }
         if (Environment.GetCommandLineArgs().Contains("--hull-collision-performance"))
@@ -209,6 +211,7 @@ internal static partial class Program
         CheckShipCapabilities(universe, faction);
         CheckStructureVersions(universe, faction);
         CheckShipStructureChanges(universe, faction);
+        CheckOrbitalSettlement(universe, faction);
         CheckShuttleLifecycle(universe, faction);
         var foundationLifecycle = new HarmonyLib.Harmony("DeltaV.Regression.FoundationLifecycle");
         foundationLifecycle.Patch(HarmonyLib.AccessTools.PropertyGetter(typeof(TerrainDef), "IsSubstructure"),

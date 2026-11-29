@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <GravAnchor.description>防止硬对接的逆重飞船启动逆重引擎时摧毁当前区域，也可以将逆重飞行可直接到达的轨道区域设为永久定居点。
+
+该装置通过被动约束广域波动引力场，消除逆重引擎启动造成的破坏性影响。逆重锚可以建在逆重飞船上，但装有逆重锚的飞船必须先拆除锚才能飞行。</GravAnchor.description>
+</LanguageData>

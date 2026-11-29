@@ -86,6 +86,17 @@ namespace DeltaV
             if (address.Valid) CameraJumper.TryJump(address);
         }
 
+        internal bool AllowStrategicTakeoff(Building_GravEngine engine, bool notifyPlayer = true)
+        {
+            if (engine?.Map == null) return true;
+            ShipStructure structure = universe?.ShipStructure.StructureOf(engine);
+            if (structure?.HasGravAnchor != true) return true;
+            if (notifyPlayer)
+                Messages.Message("DeltaV_GravAnchorBlocksFlight".Translate(),
+                    MessageTypeDefOf.RejectInput, false);
+            return false;
+        }
+
         internal void RewriteStrategicSourceTile(Map map, ref PlanetTile from)
         {
             if (from.Valid) return;
@@ -156,7 +167,7 @@ namespace DeltaV
         {
             if (map == null || (map.Tile.Valid && !map.Tile.LayerDef.isSpace)) return false;
             return universe?.FrameOf(map) is PoiState { kind: PoiKind.NativeParent }
-                && DeltaVPocketMapMetadata.MarkWorksite(map);
+                && OrbitalHomePolicy.MarkWorksite(map);
         }
 
         internal void HandleVanillaTakeoffFromDeltaVSource(Building_GravEngine engine,
@@ -256,8 +267,8 @@ namespace DeltaV
         {
             return StrategicDepartureWorldtileSource(sourceMap) == sourceMap
                 && Find.Maps.Contains(sourceMap)
-                && !sourceMap.listerThings.AnyThingWithDef(ThingDefOf.GravAnchor)
-                && universe != null && !ShipRegistry.AllShipsOnMap(sourceMap).Any();
+                && ShipStructureIndex.Read(sourceMap)?.HasGravAnchor != true
+                && universe != null;
         }
 
         private void AbandonUnanchoredSourceWorldtile(Map map)
@@ -275,13 +286,7 @@ namespace DeltaV
                     $"{mapLabel}: unanchored abandon skipped (universe host)");
                 return;
             }
-            if (ShipRegistry.AllShipsOnMap(map).Any())
-            {
-                DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                    $"{mapLabel}: unanchored abandon skipped (docked ship present)");
-                return;
-            }
-            if (map.listerThings.AnyThingWithDef(ThingDefOf.GravAnchor))
+            if (ShipStructureIndex.Read(map)?.HasGravAnchor == true)
             {
                 DeltaVLog.Message(DeltaVLogModule.Lifecycle,
                     $"{mapLabel}: unanchored abandon skipped (grav anchor present)");

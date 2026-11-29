@@ -65,7 +65,8 @@ namespace DeltaV
     /// remains on its source map until the first Tick boundary, so derived Launch bodies and
     /// their callers may finish initializing it.
     /// </summary>
-    [HarmonyPatch]
+    // Installed per target by ResilientDynamicPatchInstaller. Third-party assemblies may
+    // contain stale IL that Harmony cannot read on this RimWorld version.
     internal static class Patch_NativeSpaceProjectile_Launch
     {
         private static IEnumerable<MethodBase> TargetMethods() =>
@@ -81,7 +82,6 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
     internal static class Patch_NativeSpaceProjectile_Tick
     {
         private static IEnumerable<MethodBase> TargetMethods() =>
@@ -99,7 +99,6 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
     internal static class Patch_NativeSpaceProjectile_TickInterval
     {
         private static IEnumerable<MethodBase> TargetMethods() =>
@@ -120,7 +119,6 @@ namespace DeltaV
     /// and can rebuild an expired grant, so source implementations whose warmup or head sweep
     /// outlives the original grant window still fire instead of deadlocking here.
     /// </summary>
-    [HarmonyPatch]
     internal static class Patch_NativeSpaceWeapon_TryStartCastOn
     {
         private static IEnumerable<MethodBase> TargetMethods() =>
@@ -157,7 +155,6 @@ namespace DeltaV
     /// 太空模式下协议格只是发射方位的本地代理，来源 Verb 对它做的本地射程／视线判定由火控替答；
     /// 地面模式与未登记的本地目标保持原版判定。
     /// </summary>
-    [HarmonyPatch]
     internal static class Patch_Verb_ProtocolCellExemption
     {
         private static IEnumerable<MethodBase> TargetMethods() =>
@@ -184,7 +181,6 @@ namespace DeltaV
     /// 目标与选中绘制的最小射程环（bool 重载）保持原判定。最大射程不需替答：选格构造
     /// 保证协议格距离不超过来源射程。
     /// </summary>
-    [HarmonyPatch]
     internal static class Patch_VerbProperties_ProtocolCellMinRange
     {
         private static IEnumerable<MethodBase> TargetMethods() =>
@@ -220,7 +216,6 @@ namespace DeltaV
     /// Observes every concrete TryCastShot. Only its result separates a consumed shot that
     /// launched nothing capturable from a shot the source Verb declined to fire.
     /// </summary>
-    [HarmonyPatch]
     internal static class Patch_NativeSpaceWeapon_ShotResult
     {
         private static IEnumerable<MethodBase> TargetMethods() =>

@@ -39,10 +39,14 @@ namespace DeltaV
             AccessTools.Method(typeof(ShipFlightTransitionService),
                 nameof(ShipFlightTransitionService.StrategicSelectionTile));
 
-        public static void Prefix(CompPilotConsole __instance)
+        public static bool Prefix(CompPilotConsole __instance)
         {
-            Current.Game?.GetComponent<UniverseManager>()?.ShipTransitions
-                .OpenStrategicDestinationPicker(__instance);
+            ShipFlightTransitionService transitions = Current.Game?.GetComponent<UniverseManager>()?.ShipTransitions;
+            if (transitions == null) return true;
+            if (__instance.parent is Building_GravEngine engine
+                && !transitions.AllowStrategicTakeoff(engine)) return false;
+            transitions.OpenStrategicDestinationPicker(__instance);
+            return true;
         }
 
         public static IEnumerable<CodeInstruction> Transpiler(
@@ -124,8 +128,17 @@ namespace DeltaV
     [HarmonyPatch(typeof(WorldComponent_GravshipController), nameof(WorldComponent_GravshipController.InitiateTakeoff))]
     public static class Patch_GravshipController_InitiateTakeoff_DeltaV
     {
-        public static void Postfix(WorldComponent_GravshipController __instance, Building_GravEngine engine)
+        public static bool Prefix(Building_GravEngine engine, out bool __state)
         {
+            ShipFlightTransitionService transitions = Current.Game?.GetComponent<UniverseManager>()?.ShipTransitions;
+            __state = transitions?.AllowStrategicTakeoff(engine) != false;
+            return __state;
+        }
+
+        public static void Postfix(WorldComponent_GravshipController __instance, Building_GravEngine engine,
+            bool __state)
+        {
+            if (!__state) return;
             Current.Game?.GetComponent<UniverseManager>()?.ShipTransitions
                 .HandleVanillaTakeoffFromDeltaVSource(engine, __instance);
         }
@@ -186,6 +199,23 @@ namespace DeltaV
         }
     }
 
+    /// <summary>
+    /// 原版地图生成末尾会把所有可定居的逆重降落图交给 SettleTile，并以玩家
+    /// Settlement 替换原 MapParent。太空降落只建立作业地点：保留空轨道、
+    /// 小行星或既有 POI 的原生父级，家园身份仅由逆重锚的显式定居操作建立。
+    /// 地表降落仍完整走原版定居链。
+    /// </summary>
+    [HarmonyPatch(typeof(GravshipUtility), nameof(GravshipUtility.SettleTile))]
+    public static class Patch_GravshipUtility_SettleTile_OrbitalWorksite
+    {
+        public static bool Prefix(Map map)
+        {
+            if (OrbitalHomePolicy.AllowVanillaSettleTile(map)) return true;
+            OrbitalHomePolicy.MarkWorksite(map);
+            return false;
+        }
+    }
+
     [HarmonyPatch(typeof(GravshipUtility), nameof(GravshipUtility.ArriveExistingMap))]
     public static class Patch_GravshipUtility_ArriveExistingMap_DeltaVSector
     {
@@ -193,6 +223,8 @@ namespace DeltaV
         {
             SectorContentService.EnsureSectorGenerated(
                 Current.Game?.GetComponent<UniverseManager>(), gravship.destinationTile);
+            OrbitalHomePolicy.MarkWorksite(
+                Find.WorldObjects.MapParentAt(gravship.destinationTile)?.Map);
         }
     }
 }

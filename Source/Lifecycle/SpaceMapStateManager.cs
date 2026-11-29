@@ -164,7 +164,7 @@ namespace DeltaV
             if (map == null)
             {
                 CheckArchivedProximity(container, distances);
-                if (container is ArchivedSpaceObject)
+                if (container is ArchivedSpaceObject { nativeParentRepresentation: false })
                     RequestColdRetirement(container);
                 return;
             }
@@ -478,9 +478,8 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// NativeParent POI 的 vanilla 移除语义（map 跟随原版镜像，替换制例外）。
-        /// SnapshotPocket marker 无图（map==null 直接返回）；普通容器归档走
-        /// <see cref="ArchiveContainer"/>。
+        /// NativeParent POI 与普通口袋容器共用精确归档；原生 MapParent 保留为同一
+        /// world tile 身份，恢复时重新挂回该 parent。SnapshotPocket marker 恒无图。
         /// </summary>
         private void TryPack(PoiState poi)
         {
@@ -489,60 +488,7 @@ namespace DeltaV
             if (SpaceMapGovernance.MustStayActive(map, universe)) return;
             MapParent parent = poi.nativeParent;
             if (parent == null || parent.Destroyed) return;
-            if (!parent.ShouldRemoveMapNow(out bool alsoRemoveWorldObject))
-            {
-                Sleep(map, "native removal blocked");
-                return;
-            }
-            poi.map = null;
-            DeinitMap(map, true);
-            if (!parent.Destroyed && (alsoRemoveWorldObject || parent.forceRemoveWorldObjectWhenMapRemoved))
-                parent.Destroy();
-            DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                $"{poi.label}: POI map removed (worldObject={parent.Destroyed})");
-        }
-
-        /// <summary>
-        /// 回收原版战略降落在空轨道 tile 创建的临时 Space/SpaceSettlement worldtile。
-        /// 1.7 的 AddNewHome 产物会永久报告 IsPlayerHome，Settlement.ShouldRemoveMapNow
-        /// 因而不可能放行；这里只对同 tick 新建的降落 Settlement 绕过 Home 条件，仍
-        /// 逐项执行原版建筑、Pawn 与在途运输阻塞检查。旧 Space 锚继续走自身原版复核。
-        /// </summary>
-        internal bool TryRemoveEmptyLandingWorksite(Map map)
-        {
-            if (!SpaceMapGovernance.IsEmptyLandingWorksite(map, universe)
-                || map == Find.CurrentMap
-                || universe.IsResettingScene
-                || universe.Generation?.IsGenerating(map) == true
-                || universe.ShipTransitions.IsAwaitingDockingCleanup(map)
-                || universe.FrameOf(map) is not PoiState poi)
-            {
-                return false;
-            }
-            MapParent parent = poi.nativeParent;
-            if (parent == null || parent.Destroyed) return false;
-            bool alsoRemoveWorldObject;
-            if (SpaceMapGovernance.IsLandingCreatedSettlement(map, parent))
-            {
-                alsoRemoveWorldObject = true;
-                if (map.AnyBuildingBlockingMapRemoval
-                    || map.mapPawns.AnyPawnBlockingMapRemoval
-                    || TransporterUtility.IncomingTransporterPreventingMapRemoval(map))
-                {
-                    return false;
-                }
-            }
-            else if (!parent.ShouldRemoveMapNow(out alsoRemoveWorldObject)
-                || !(alsoRemoveWorldObject || parent.forceRemoveWorldObjectWhenMapRemoved))
-            {
-                return false;
-            }
-            poi.map = null;
-            DeinitMap(map, true);
-            if (!parent.Destroyed) parent.Destroy();
-            DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                $"{poi.label}: empty strategic landing worksite removed with its world object");
-            return true;
+            ArchiveContainer(poi, map);
         }
 
         internal void ReleaseForCapacity(int targetCount, float admissionScore)
@@ -573,7 +519,7 @@ namespace DeltaV
                 }
                 if (obj is PoiState poi)
                 {
-                    // Native sites use the vanilla removal contract and only unload outside activation range.
+                    // Native sites use the same exact archive path and only unload outside activation range.
                     if (MinPlayerDistance(poi, references) > radius) TryPack(poi);
                 }
                 else if (IsDisposableContainer(obj, map)
@@ -615,7 +561,8 @@ namespace DeltaV
                     if ((!force && !beyondDeleteRadius)
                         || SpaceMapGovernance.MustStayActive(map, universe)
                         || container.HasTag(SpaceObjectTag.Projectile) == true
-                        || map.Parent is not ShipPocketParent_DeltaV
+                        || !(map.Parent is ShipPocketParent_DeltaV
+                            || container is PoiState { kind: PoiKind.NativeParent })
                         || !ArchivedMapStore.CanUnloadLosslessly(map))
                     {
                         return;
@@ -678,6 +625,7 @@ namespace DeltaV
 
         private bool IsDisposableContainer(SpaceObject container, Map map)
         {
+            if (container is PoiState { kind: PoiKind.NativeParent }) return false;
             if (container.Ships.Any() || universe.Missions.Protects(container)
                 || map.mapPawns.AllPawnsCount != 0 || map.listerBuildings.allBuildingsColonist.Count != 0)
                 return false;
@@ -723,6 +671,10 @@ namespace DeltaV
             Wake(container.map, "full map archive restored");
             universe.Weapons.RegisterMapWeapons(container.map);
             universe.Controls.RegisterMap(container.map);
+            // MapArchive.TryUnload 已通过原版 Scenario.MapRemoved 清掉按 Map 记录的场景倒计时。
+            // 恢复一张逆重降落图等价于重新进入该落点，复用原版回调重新建立完整倒计时。
+            if (container.map.wasSpawnedViaGravShipLanding)
+                Find.Scenario?.PostGravshipLanded(container.map);
         }
         private bool RestoreBackedOff(int objectId) => restoreBackoff.TryGetValue(objectId, out var backoff)
             && Find.TickManager.TicksGame < backoff.retryAfter;
@@ -774,8 +726,7 @@ namespace DeltaV
                 QueueRestore(archive);
                 return false;
             }
-            PocketMapParent parent = archive.parent;
-            if (parent == null || parent.Destroyed) return false;
+            if (archive.parent is not PocketMapParent parent || parent.Destroyed) return false;
             if (!TryRestoreContainer(archive, out MapSpaceObject obj)) return false;
             Map restored = obj.map;
             if (SpaceMapGovernance.MustStayActive(restored, universe))

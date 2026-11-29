@@ -36,6 +36,8 @@ namespace DeltaV
             {
                 HarmonyInstance = new Harmony("RimExodus.DeltaV");
                 HarmonyInstance.PatchAll(typeof(DeltaVMod).Assembly);
+                ResilientDynamicPatchResult dynamicPatches =
+                    ResilientDynamicPatchInstaller.Install(HarmonyInstance);
                 ShellDrawCapture.Install(HarmonyInstance);
                 int patched = HarmonyInstance.GetPatchedMethods().Count();
                 if (patched == 0)
@@ -46,7 +48,8 @@ namespace DeltaV
                 {
                     Log.Message($"[DeltaV] Harmony patches applied to {patched} method(s): " +
                         string.Join(", ", HarmonyInstance.GetPatchedMethods().Select(m => m.DeclaringType.Name + "." + m.Name).OrderBy(n => n)) +
-                        " (runtime integration patches expected).");
+                        $" (runtime integration patches expected; dynamic hooks " +
+                        $"{dynamicPatches.applied} applied, {dynamicPatches.failed} skipped).");
                 }
             }
             catch (Exception ex)

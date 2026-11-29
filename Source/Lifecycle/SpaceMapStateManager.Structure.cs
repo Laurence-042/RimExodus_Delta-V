@@ -15,7 +15,7 @@ namespace DeltaV
             SpaceObject owner = universe.FrameOf(map);
             // Do not discover members/roles while publishing a structural mutation.
             // The full eligibility query belongs at the coalesced frame boundary.
-            if (!IsOrdinaryStructureMap(owner)) return;
+            if (!UsesStructureRetirement(owner)) return;
             int version = owner.RepresentationVersion;
             if (!TryBeginTransition(owner, MapTransitionKind.StructureReview, map)) return;
             universe.QueueFrameAction(() =>
@@ -24,7 +24,7 @@ namespace DeltaV
                 try
                 {
                     if (universe.ObjectById(owner.objectId) == owner && owner.RepresentationVersion == version
-                        && owner.map == map && IsOrdinaryStructureMap(owner))
+                        && owner.map == map && UsesStructureRetirement(owner))
                     {
                         if (!map.Disposed && universe.Generation?.IsGenerating(map) != true)
                             universe.ShipTransitions.FinishEmptyWorksite(map);
@@ -35,9 +35,15 @@ namespace DeltaV
             });
         }
 
-        private static bool IsOrdinaryStructureMap(SpaceObject owner) => owner is MapSpaceObject
-            && owner.map?.Parent is ShipPocketParent_DeltaV
-            && !UsesSeparateLifecycle(owner);
+        /// <summary>
+        /// 无承载结构回收只认对象表示和玩家明确的地图用途，不再按宿主类型拆成两套流程。
+        /// 原生轨道图只有降落作业图或显式定居点参加，避免误删普通任务图和自然天体。
+        /// </summary>
+        internal static bool UsesStructureRetirement(SpaceObject owner) => owner is MapSpaceObject
+            && !UsesSeparateLifecycle(owner)
+            && (owner.map?.Parent is ShipPocketParent_DeltaV
+                || owner is PoiState { kind: PoiKind.NativeParent }
+                    && (owner.IsWorksite || OrbitalHomePolicy.IsEstablished(owner.map)));
 
         private static bool UsesSeparateLifecycle(SpaceObject owner) => owner.projectileRoleOverride
             || ((owner.baseTag | (owner.Payload?.Role ?? 0))
@@ -55,7 +61,7 @@ namespace DeltaV
         internal bool RecycleUnsupportedMap(Map map)
         {
             SpaceObject owner = universe.FrameOf(map);
-            if (!IsOrdinaryStructureMap(owner) || map.Disposed || !Find.Maps.Contains(map)
+            if (!UsesStructureRetirement(owner) || map.Disposed || !Find.Maps.Contains(map)
                 || universe.IsResettingScene || universe.Generation?.IsGenerating(map) == true
                 || universe.ShipTransitions.IsAwaitingStrategicTakeoff(map)
                 || universe.ShipTransitions.IsAwaitingDockingCleanup(map) || HasMapSupport(owner)) return false;
@@ -69,7 +75,7 @@ namespace DeltaV
                         && candidate.map != null && !candidate.map.Disposed && Find.Maps.Contains(candidate.map)
                         && !IsUniverseHost(candidate.map) && !candidate.HasTag(SpaceObjectTag.Projectile)
                         && universe.Generation?.IsGenerating(candidate.map) != true
-                        && (!IsOrdinaryStructureMap(candidate) || HasMapSupport(candidate)))
+                        && (!UsesStructureRetirement(candidate) || HasMapSupport(candidate)))
                     .OrderByDescending(candidate => candidate.HasFaction(Faction.OfPlayerSilentFail))
                     .ThenBy(candidate => OrbitSphere.ArcCells(owner.pose.position, candidate.pose.position))
                     .ThenBy(candidate => candidate.objectId).FirstOrDefault();
@@ -83,9 +89,21 @@ namespace DeltaV
                 else Current.Game.CurrentMap = null;
             }
 
-            // Cargo now belongs to independent SpaceObjects. Native teardown handles the map and its references.
-            DestroyPocketMap(map);
-            universe.UnregisterObject(owner);
+            // Cargo now belongs to independent SpaceObjects. Only the host teardown differs; eligibility,
+            // frame-boundary review, loose-content handoff and object retirement stay on this one path.
+            if (map.Parent is ShipPocketParent_DeltaV)
+            {
+                DestroyPocketMap(map);
+                if (universe.ObjectById(owner.objectId) == owner) universe.UnregisterObject(owner);
+            }
+            else if (owner is PoiState { kind: PoiKind.NativeParent, nativeParent: MapParent parent } poi)
+            {
+                poi.map = null;
+                DeinitMap(map, notifyPlayer: true);
+                if (!parent.Destroyed) parent.Destroy();
+                if (universe.ObjectById(owner.objectId) == owner) universe.UnregisterObject(owner);
+            }
+            else return false;
             if (wasFocused && fallback == null) Find.World.renderer.wantedMode = WorldRenderMode.Planet;
             return true;
         }

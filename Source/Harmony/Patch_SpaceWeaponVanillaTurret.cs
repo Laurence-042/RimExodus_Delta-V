@@ -111,7 +111,8 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
+    // Dynamic Building_Turret overrides are installed one method at a time by the resilient
+    // installer so an obsolete third-party method cannot abort the assembly-wide PatchAll.
     public static class Patch_BuildingTurretGun_SpaceWeaponAlignment
     {
         public static IEnumerable<MethodBase> TargetMethods() =>
@@ -145,7 +146,6 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
     public static class Patch_BuildingTurretGun_AutoSpaceTick
     {
         public static IEnumerable<MethodBase> TargetMethods() =>
@@ -158,7 +158,6 @@ namespace DeltaV
             AutoSpaceWeaponTurretBridge.RestoreAuthorizedTraverse(__instance);
     }
 
-    [HarmonyPatch]
     internal static class Patch_BuildingTurretGun_AutoSpaceSelectionOverlay
     {
         public static IEnumerable<MethodBase> TargetMethods() =>
@@ -178,7 +177,6 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
     public static class Patch_BuildingTurretGun_AutoSpaceTargetSearch
     {
         public static IEnumerable<MethodBase> TargetMethods() =>
@@ -193,7 +191,6 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
     public static class Patch_BuildingTurretGun_AutoSpaceForcedTarget
     {
         public static IEnumerable<MethodBase> TargetMethods() =>
@@ -206,7 +203,6 @@ namespace DeltaV
                 .NativeCastAuthorized(__instance.AttackVerb) == true;
     }
 
-    [HarmonyPatch]
     public static class Patch_BuildingTurretGun_AutoSpaceCanForceTarget
     {
         public static IEnumerable<MethodBase> TargetMethods() =>
@@ -220,7 +216,6 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
     public static class Patch_BuildingTurretGun_AutoSpaceHideForceTarget
     {
         public static IEnumerable<MethodBase> TargetMethods() =>
@@ -232,7 +227,6 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch]
     public static class Patch_BuildingTurretGun_AutoSpaceGizmos
     {
         public static IEnumerable<MethodBase> TargetMethods() =>

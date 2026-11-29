@@ -63,7 +63,7 @@ namespace DeltaV
                 if (interior == null || interior.Disposed) return 0;
                 int revision = ShipStructureIndex.ReadRevision(interior, ShipStructureAspect.Foundation
                     | ShipStructureAspect.Membership | ShipStructureAspect.Footprint | ShipStructureAspect.Terrain
-                    | ShipStructureAspect.Primary | ShipStructureAspect.Representation);
+                    | ShipStructureAspect.Primary | ShipStructureAspect.Representation | ShipStructureAspect.Anchor);
                 if (rolesVersion != revision)
                 {
                     memberTags = 0;
@@ -73,6 +73,8 @@ namespace DeltaV
                         memberTags |= ship.RolesIn(this);
                         if (ship is ShuttleShip shuttle && shuttle.CanDriveIn(this)) independentShuttle = true;
                     }
+                    if (ShipStructureIndex.Read(interior)?.HasGravAnchor == true)
+                        memberTags |= SpaceObjectTag.Anchored;
                     rolesVersion = revision;
                 }
                 return memberTags;
@@ -185,7 +187,9 @@ namespace DeltaV
             archived.ambientLabel = label;
             archived.mapData = data; archived.mapId = interior.uniqueID;
             archived.mapArea = interior.Size.x * interior.Size.z;
-            archived.parent = (PocketMapParent)interior.Parent;
+            archived.parent = interior.Parent;
+            archived.nativeParentRepresentation = this is PoiState { kind: PoiKind.NativeParent };
+            archived.dormantNativeParent = (this as PoiState)?.dormantNativeParent;
             archived.memberFactions = ShipFactions.ToList();
             archived.globe = Current.Game.GetComponent<UniverseManager>().GlobeDisplay.Capture(this);
             DriveSubject subject = PrimaryDriver;
@@ -210,7 +214,9 @@ namespace DeltaV
         public string mapData;
         public int mapId;
         internal int mapArea;
-        public PocketMapParent parent;
+        public MapParent parent;
+        public bool nativeParentRepresentation;
+        public MapParent dormantNativeParent;
         public DriveSnapshot dynamics;
         public GlobeDisplaySummary globe;
         internal List<Faction> memberFactions = new List<Faction>();
@@ -275,7 +281,21 @@ namespace DeltaV
         }
         internal MapSpaceObject RestoreRepresentation(Map restored)
         {
-            var result = new MapSpaceObject(objectId, restored, pose);
+            MapSpaceObject result;
+            if (nativeParentRepresentation && parent != null)
+            {
+                result = new PoiState
+                {
+                    objectId = objectId,
+                    kind = PoiKind.NativeParent,
+                    nativeParent = parent,
+                    dormantNativeParent = this.dormantNativeParent,
+                    map = restored,
+                    envLabel = ambientLabel.NullOrEmpty() ? parent.LabelCap : ambientLabel,
+                    pose = pose
+                };
+            }
+            else result = new MapSpaceObject(objectId, restored, pose);
             CopyFactsTo(result);
             return result;
         }
@@ -285,6 +305,8 @@ namespace DeltaV
             Scribe_Values.Look(ref mapData, "mapData"); Scribe_Values.Look(ref mapId, "mapId");
             Scribe_Values.Look(ref mapArea, "mapArea");
             Scribe_References.Look(ref parent, "parent"); Scribe_Deep.Look(ref dynamics, "dynamics");
+            Scribe_Values.Look(ref nativeParentRepresentation, "nativeParentRepresentation", false);
+            Scribe_Deep.Look(ref dormantNativeParent, "dormantNativeParent");
             Scribe_Deep.Look(ref globe, "globe");
             Scribe_Collections.Look(ref memberFactions, "shipFactions", LookMode.Reference);
             if (memberFactions == null) memberFactions = new List<Faction>();

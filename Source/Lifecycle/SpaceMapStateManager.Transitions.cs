@@ -294,7 +294,7 @@ namespace DeltaV
                     }
                     restoreBackoff.Remove(objectId);
                     map = restored;
-                    parent = archive.parent;
+                    parent = archive.parent as PocketMapParent;
                 }
                 else if (map?.Parent is PocketMapParent pocket) parent = pocket;
 

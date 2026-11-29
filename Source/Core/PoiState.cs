@@ -20,7 +20,8 @@ namespace DeltaV
     ///
     /// - NativeParent = 例外：原版/第三方轨道 MapParent 的镜像（含空画布锚对象），
     ///   map 字段跟随 vanilla 生命周期（SynchronizeNative/UpdateFromParent），物化态
-    ///   保留原版图标与名称；不参与 marker↔容器替换制。
+    ///   保留原版图标与名称；远距时与普通容器一样替换为精确 ArchivedSpaceObject，
+    ///   恢复后仍回到同一个 MapParent 的 NativeParent 表示。
     /// - SnapshotPocket = marker：携结构快照（玩家改动可恢复）或模板 seed；
     ///   物化时消费进图。
     ///
@@ -38,6 +39,12 @@ namespace DeltaV
 
         /// <summary>原版或第三方轨道 POI 的事实源；定制 POI 为 null。</summary>
         public MapParent nativeParent;
+
+        /// <summary>
+        /// 显式轨道定居期间暂存的原生 parent。它已从 WorldObjectsHolder 移除，
+        /// 因此由本对象独占深存档；取消定居时把同一实例重新交回原版 holder。
+        /// </summary>
+        public MapParent dormantNativeParent;
 
         /// <summary>模板种子兼容访问；权威事实存于 SpaceObject，表示替换时自动继承。</summary>
         public int seed { get => sourcePrefabSeed; set => sourcePrefabSeed = value; }
@@ -89,6 +96,7 @@ namespace DeltaV
             base.ExposeData();
             Scribe_Values.Look(ref kind, "kind", PoiKind.SnapshotPocket);
             Scribe_References.Look(ref nativeParent, "nativeParent");
+            Scribe_Deep.Look(ref dormantNativeParent, "dormantNativeParent");
             Scribe_Deep.Look(ref snapshot, "snapshot");
             Scribe_Values.Look(ref envLabel, "label", null);
         }

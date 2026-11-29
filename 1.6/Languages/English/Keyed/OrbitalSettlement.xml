@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_OrbitalSettlementSet>Establish settlement</DeltaV_OrbitalSettlementSet>
+  <DeltaV_OrbitalSettlementSetDesc>Use the grav anchor to stabilize this orbital location, making it a player settlement eligible for normal home-map incidents.</DeltaV_OrbitalSettlementSetDesc>
+  <DeltaV_OrbitalSettlementUnset>End settlement</DeltaV_OrbitalSettlementUnset>
+  <DeltaV_OrbitalSettlementUnsetDesc>End this location's settlement status and restore its native site. Its grav anchor will continue to protect the location and keep it active.</DeltaV_OrbitalSettlementUnsetDesc>
+  <DeltaV_OrbitalSettlementUnsetConfirm>Stop treating this location as a settlement? It will restore the native site's icon and incident rules and will no longer count as a player home. It remains active while its grav anchor is present.</DeltaV_OrbitalSettlementUnsetConfirm>
+  <DeltaV_OrbitalSettlementUnsetDone>{0} is no longer considered a settlement.</DeltaV_OrbitalSettlementUnsetDone>
+  <DeltaV_OrbitalSettlementRequiresWorldTile>This area lacks a stable gravity reference and cannot be settled. Settlements can only be established at locations directly reachable by gravship flight.</DeltaV_OrbitalSettlementRequiresWorldTile>
+  <DeltaV_OrbitalSettlementCompletedLabel>Orbital anchoring complete</DeltaV_OrbitalSettlementCompletedLabel>
+  <DeltaV_OrbitalSettlementCompletedText>{0} has been anchored and can now serve as a stable settlement. It is eligible for normal home-map incidents.</DeltaV_OrbitalSettlementCompletedText>
+  <DeltaV_OrbitalSettlementAnchorLostLabel>Settlement grav anchor lost</DeltaV_OrbitalSettlementAnchorLostLabel>
+  <DeltaV_OrbitalSettlementAnchorLostText>The last grav anchor at {0} has been removed. This location remains a stable settlement for now, but it will be destroyed if a hard-docked gravship starts its grav engine here. Rebuilding a grav anchor is recommended to prevent an accident.</DeltaV_OrbitalSettlementAnchorLostText>
+  <DeltaV_DeleteOrbitalSiteEmergency>Emergency delete orbital site</DeltaV_DeleteOrbitalSiteEmergency>
+  <DeltaV_DeleteOrbitalSiteEmergencyDesc>Permanently delete this orbital site and all of its contents. This is an emergency compatibility measure for third-party mods that keep scheduling events on the map when archive timer resets do not solve the problem; it should not be used normally.</DeltaV_DeleteOrbitalSiteEmergencyDesc>
+  <DeltaV_DeleteOrbitalSiteEmergencyConfirm>Permanently delete {0}? This cannot be undone and will delete the map and all of its contents. This command is a compatibility fallback for third-party mods that keep scheduling events when archive timer resets fail; it should not be used normally.</DeltaV_DeleteOrbitalSiteEmergencyConfirm>
+  <DeltaV_GravAnchorBlocksFlight>This ship carries a grav anchor and cannot fly until the anchor is removed.</DeltaV_GravAnchorBlocksFlight>
+</LanguageData>

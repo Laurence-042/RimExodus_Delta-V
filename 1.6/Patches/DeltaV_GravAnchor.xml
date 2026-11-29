@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+
+  <Operation Class="PatchOperationRemove">
+    <xpath>/Defs/ThingDef[defName="GravAnchor"]/placeWorkers/li[text()="PlaceWorker_InvalidOverSubstructure"]</xpath>
+  </Operation>
+
+  <Operation Class="PatchOperationAdd">
+    <xpath>/Defs/ThingDef[defName="GravAnchor"]</xpath>
+    <value>
+      <comps>
+        <li Class="DeltaV.CompProperties_GravAnchorSettlement" />
+      </comps>
+    </value>
+  </Operation>
+
+  <Operation Class="PatchOperationReplace">
+    <xpath>/Defs/ThingDef[defName="GravAnchor"]/description</xpath>
+    <value>
+      <description>Prevents the local area from being destroyed when a hard-docked gravship starts its grav engine. It can also establish an orbital location directly reachable by gravship as a permanent settlement.
+
+Grav anchors passively reduce unstable gravitation shear in a large area. They may be constructed on gravships, but a ship carrying a grav anchor cannot fly until the anchor is removed.</description>
+    </value>
+  </Operation>
+
+</Patch>

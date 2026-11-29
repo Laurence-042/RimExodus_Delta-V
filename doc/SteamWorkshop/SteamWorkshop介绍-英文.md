@@ -28,6 +28,8 @@ A ship map becomes a “SpaceObject”, a container for structures that move tog
 
 [b]Before playing, read “开局、靠港与星区设置 / Getting Started, Docking, and Sector Settings” in Discussions. Some features can be hard to understand if you skip the tutorial.[/b]
 
+For a player-facing explanation of which vanilla Odyssey behaviors Delta-V changes and why, see “原版机制调整 / Changes to Vanilla Mechanics” in Discussions.
+
 [list]
 [*][b]Ships without grav engines[/b]: A pilot console and connected gravship substructure are enough to define a ship. Add thrusters and it can fly freely in space. Be warned that the small vanilla Odyssey ship with only two rear-facing thrusters will handle terribly here. Ship mass, center of mass, thruster placement, and cargo carried in Delta-V containers all affect handling.
 

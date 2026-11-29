@@ -61,24 +61,6 @@ internal static partial class Program
         return false;
     }
 
-    static bool EmptyLandingWorksiteHasNoBlockingBuilding(ref bool __result)
-    {
-        __result = false;
-        return false;
-    }
-
-    static bool EmptyLandingWorksiteHasNoBlockingPawn(ref bool __result)
-    {
-        __result = false;
-        return false;
-    }
-
-    static bool EmptyLandingWorksiteHasNoIncomingTransport(ref bool __result)
-    {
-        __result = false;
-        return false;
-    }
-
     static void CheckMapStateManager(UniverseManager universe)
     {
         int previousTick = Find.TickManager.TicksGame;
@@ -200,25 +182,19 @@ internal static partial class Program
         DeltaVPocketMapMetadata.MarkWorksite(map);
         try
         {
-            Check(SpaceMapGovernance.IsEmptyLandingWorksite(map, universe),
-                "empty landing-created SpaceSettlement is eligible for retirement despite its home origin");
-            harmony.Patch(HarmonyLib.AccessTools.PropertyGetter(typeof(Map), nameof(Map.AnyBuildingBlockingMapRemoval)),
-                prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(EmptyLandingWorksiteHasNoBlockingBuilding)));
-            harmony.Patch(HarmonyLib.AccessTools.PropertyGetter(typeof(MapPawns), nameof(MapPawns.AnyPawnBlockingMapRemoval)),
-                prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(EmptyLandingWorksiteHasNoBlockingPawn)));
-            harmony.Patch(HarmonyLib.AccessTools.Method(typeof(TransporterUtility),
-                    nameof(TransporterUtility.IncomingTransporterPreventingMapRemoval)),
-                prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(EmptyLandingWorksiteHasNoIncomingTransport)));
+            Check(SpaceMapStateManager.UsesStructureRetirement(native)
+                && !SpaceMapStateManager.HasMapSupport(native),
+                "empty native landing worksite enters the shared structure-retirement path");
             harmony.Patch(HarmonyLib.AccessTools.Method(typeof(Game), nameof(Game.DeinitAndRemoveMap),
                     new[] { typeof(Map), typeof(bool) }),
                 prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(RemoveLandingWorksiteMap)));
             harmony.Patch(HarmonyLib.AccessTools.Method(typeof(MapParent), nameof(MapParent.Destroy)),
                 prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(DestroyLandingWorksiteParent)));
-            Check(universe.MapStates.TryRemoveEmptyLandingWorksite(map)
+            Check(universe.MapStates.RecycleUnsupportedMap(map)
                 && retiredLandingWorksiteMap == map && retiredLandingWorksiteParent == parent
                 && !Find.Maps.Contains(map) && universe.ObjectById(native.objectId) == null
                 && parent.removalProbeCalls == 0,
-                "retiring an empty landing Home bypasses only Settlement's permanent home veto and removes all mirrors");
+                "shared structure retirement removes an empty native worksite and all of its mirrors");
         }
         finally
         {

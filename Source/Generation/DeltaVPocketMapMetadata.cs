@@ -2,12 +2,20 @@ using Verse;
 
 namespace DeltaV
 {
+    public enum OrbitalHomeState
+    {
+        Vanilla,
+        Suppressed,
+        Established
+    }
+
     /// <summary>
     /// 持久记录真实口袋图的舱外作业用途。
     /// </summary>
     public sealed class DeltaVPocketMapMetadata : CustomMapComponent
     {
         public bool worksite;
+        public OrbitalHomeState orbitalHomeState;
 
         public DeltaVPocketMapMetadata(Map map) : base(map)
         {
@@ -28,18 +36,13 @@ namespace DeltaV
             return metadata;
         }
 
-        internal static bool MarkWorksite(Map map)
-        {
-            DeltaVPocketMapMetadata metadata = Ensure(map);
-            if (metadata == null) return false;
-            metadata.worksite = true;
-            return true;
-        }
+        internal static bool MarkWorksite(Map map) => OrbitalHomePolicy.MarkWorksite(map);
 
         public override void ExposeData()
         {
             base.ExposeData();
             Scribe_Values.Look(ref worksite, "worksite", false);
+            Scribe_Values.Look(ref orbitalHomeState, "orbitalHomeState", OrbitalHomeState.Vanilla);
         }
     }
 }

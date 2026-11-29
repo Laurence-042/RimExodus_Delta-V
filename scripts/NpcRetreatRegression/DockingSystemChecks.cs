@@ -296,20 +296,25 @@ internal static partial class Program
             ShipStructureIndex.Read(landingMap).UpdateTerrain(strippedCell);
             Check(landingMap.wasSpawnedViaGravShipLanding,
                 "strategic landing retirement fixture records vanilla Gravship generation");
-            Check(landingParent is Settlement && landingParent.creationGameTicks == landingMap.generationTick,
-                "strategic landing retirement fixture records a same-tick landing Settlement");
-            Check(SpaceMapGovernance.IsLandingCreatedSettlement(landingMap, landingParent),
-                "same-tick Gravship Settlement is classified as landing-created");
-            Check(SpaceMapGovernance.IsEmptyLandingWorksite(landingMap, universe),
-                "an emptied landing-created SpaceSettlement is a native worksite retirement candidate");
+            Check(SpaceMapStateManager.UsesStructureRetirement(native),
+                "a native landing worksite uses the same structure-retirement path as a pocket map");
             Check(ShipFlightTransitionService.StrategicDepartureWorldtileSource(landingMap) == landingMap
                 && ShipFlightTransitionService.StrategicDepartureWorldtileSource(ordinaryMap) == null
                 && universe.FrameOf(landingMap) == native && universe.FrameOf(ordinaryMap) == pocketSource,
                 "strategic departure selects only the actual worldtile source, never a same-sector POI for a pocket source");
-            landingParent.creationGameTicks--;
-            Check(!SpaceMapGovernance.IsEmptyLandingWorksite(landingMap, universe),
-                "a pre-existing orbital Settlement is not retired as a temporary landing Home");
-            landingParent.creationGameTicks++;
+            Check(SpaceMapStateManager.UsesStructureRetirement(native),
+                "native worksite retirement does not depend on a duplicate same-tick Settlement classifier");
+            DeltaVPocketMapMetadata metadata = landingMap.GetComponent<DeltaVPocketMapMetadata>();
+            metadata.worksite = false;
+            native.dormantNativeParent = new MapParent { ID = 49816 };
+            metadata.orbitalHomeState = OrbitalHomeState.Established;
+            Check(SpaceMapStateManager.UsesStructureRetirement(native),
+                "an established native settlement enters the shared structure-retirement path");
+            native.dormantNativeParent = null;
+            metadata.orbitalHomeState = OrbitalHomeState.Vanilla;
+            Check(!SpaceMapStateManager.UsesStructureRetirement(native),
+                "an ordinary native POI is not retired merely because it lacks gravship foundations");
+            metadata.worksite = true;
             Check(!universe.ShipTransitions.MarkStrategicLandingWorksite(ordinaryMap)
                 && ordinaryMap.GetComponent<DeltaVPocketMapMetadata>() == null,
                 "landing settlement does not mark an unrelated map as a worksite");

@@ -38,7 +38,10 @@ namespace DeltaV
         Personnel = 128,
 
         /// <summary>基架飞船类别，由基架船体提供；自动选敌的目标类别之一，不作为点防目标。</summary>
-        Foundation = 256
+        Foundation = 256,
+
+        /// <summary>当前有图表示含至少一座逆重锚；由结构索引派生，不单独序列化。</summary>
+        Anchored = 512
     }
 
     /// <summary>
@@ -151,6 +154,7 @@ namespace DeltaV
         public bool HasTag(SpaceObjectTag tag) => (Tag & tag) == tag;
         public bool IsScattered => HasTag(SpaceObjectTag.Scattered);
         public bool IsWorksite => map?.GetComponent<DeltaVPocketMapMetadata>()?.worksite == true;
+        public bool IsAnchored => HasTag(SpaceObjectTag.Anchored);
         public bool HasGravityRegion => HasTag(SpaceObjectTag.GravityRegion);
         public bool CanRelocateMap => map != null && !HasGravityRegion && !IsScattered
             && !HasTag(SpaceObjectTag.Projectile);

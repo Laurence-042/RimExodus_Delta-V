@@ -67,6 +67,7 @@ namespace DeltaV
                 return true;
             }
             SpaceObject container = universe?.FrameOf(map);
+            if (container?.IsAnchored == true) return true;
             return container?.HasTag(SpaceObjectTag.Ship) == true
                 && container.HasFaction(Faction.OfPlayerSilentFail);
         }
@@ -84,6 +85,7 @@ namespace DeltaV
             if (map == Find.CurrentMap) return "current map";
             if (HasPlayerPawn(map)) return "player pawn or prisoner";
             if (map.IsPlayerHome) return "player home";
+            if (universe?.FrameOf(map)?.IsAnchored == true) return "grav anchor";
             if (HasPlayerBuildings(map)) return "player building";
             SpaceObject container = universe?.FrameOf(map);
             if (container?.HasTag(SpaceObjectTag.Ship) == true
@@ -105,50 +107,7 @@ namespace DeltaV
             return parent.def.overrideMapSize ?? Find.World.info.initialMapSize;
         }
 
-        /// <summary>
-        /// 旧空画布锚对象：原版通用降落目的地（Space def）或 Delta-V 历史遗留的
-        /// DeltaV_SpaceHostParent 站。1.7 空轨道层实际走 AddNewHome，另由
-        /// <see cref="IsLandingCreatedSettlement"/> 识别本次降落新建的 SpaceSettlement。
-        /// </summary>
-        public static bool IsBlankCanvasAnchor(MapParent parent)
-        {
-            if (parent == null) return false;
-            return parent is SpaceHostParent_DeltaV || parent.def?.defName == "Space";
-        }
-
-        /// <summary>
-        /// 1.7 GravshipUtility.ArriveNewMap 在空轨道层调用 SettleUtility.AddNewHome，生成
-        /// 玩家 SpaceSettlement，而非 SpaceMapParent。只有 WorldObject 与 Map 在同一游戏
-        /// tick 新建，才能证明它是本次降落产生的临时 Home；较早存在的真实 Settlement
-        /// 即使后来由逆重飞船首次生成地图，也不能按临时宿主回收。
-        /// </summary>
-        public static bool IsLandingCreatedSettlement(Map map, MapParent parent)
-        {
-            return map != null && parent is Settlement && map.wasSpawnedViaGravShipLanding
-                && parent.creationGameTicks == map.generationTick;
-        }
-
         public static bool IsBlankLandingCanvas(Map map) => ShipStructureIndex.Read(map)?.IsBlankCanvas ?? true;
-
-        /// <summary>
-        /// 原版向空轨道 tile 战略降落时创建的 Space/SpaceSettlement worldtile 只是临时作业宿主。
-        /// 最后一艘船脱离后，仅在结构和散落内容均已交接完毕时允许回收；真实站点、
-        /// 小行星、任务图以及仍承载其他船的 worldtile 均不进入该路径。
-        /// </summary>
-        public static bool IsEmptyLandingWorksite(Map map, UniverseManager universe)
-        {
-            if (map == null || map.Disposed || !map.Tile.Valid || universe == null
-                || universe.FrameOf(map) is not PoiState poi
-                || poi.kind != PoiKind.NativeParent || poi.map != map
-                || poi.nativeParent is not MapParent parent || parent.Map != map
-                || !poi.IsWorksite || !map.wasSpawnedViaGravShipLanding
-                || !(IsBlankCanvasAnchor(parent) || IsLandingCreatedSettlement(map, parent)))
-            {
-                return false;
-            }
-            return !poi.Ships.Any(ship => ship.IsValid)
-                && IsBlankLandingCanvas(map) && !ShipRegistry.HasLooseContents(map);
-        }
     }
 
     /// <summary>把所有轨道 POI WorldObject 投影进持久化 Universe State。</summary>
@@ -164,8 +123,9 @@ namespace DeltaV
         private static PoiState EnsureForParent(UniverseManager universe, MapParent parent)
         {
             if (universe == null || !SpaceMapGovernance.IsGoverned(parent, universe)) return null;
-            PoiState poi = universe.objects.OfType<PoiState>()
-                .FirstOrDefault(p => p.kind == PoiKind.NativeParent && p.nativeParent == parent);
+            SpaceObject representation = universe.objects.FirstOrDefault(obj => NativeParentOf(obj) == parent);
+            if (representation is ArchivedSpaceObject) return null;
+            PoiState poi = representation as PoiState;
             if (poi == null)
             {
                 poi = new PoiState(universe.AllocateOwnerId(), parent);
@@ -191,11 +151,11 @@ namespace DeltaV
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             universe?.Generation?.CancelQueuedForParent(parent);
             if (universe == null || parent == null) return;
-            foreach (PoiState poi in universe.objects.OfType<PoiState>()
-                .Where(p => p.kind == PoiKind.NativeParent && p.nativeParent == parent).ToList())
+            foreach (SpaceObject obj in universe.objects.Where(o => NativeParentOf(o) == parent).ToList())
             {
-                universe.MapStates.Forget(poi.map);
-                universe.UnregisterObject(poi);
+                ReleaseDormantParent(obj);
+                universe.MapStates.Forget(obj.map);
+                universe.UnregisterObject(obj);
             }
         }
 
@@ -210,13 +170,50 @@ namespace DeltaV
             }
 
             HashSet<MapParent> live = new HashSet<MapParent>(parents);
-            foreach (PoiState stale in universe.objects.OfType<PoiState>()
-                .Where(p => p.kind == PoiKind.NativeParent
-                    && (p.nativeParent == null || p.nativeParent.Destroyed || !live.Contains(p.nativeParent))).ToList())
+            foreach (SpaceObject stale in universe.objects
+                .Where(obj => IsNativeRepresentation(obj)
+                    && (NativeParentOf(obj) is not MapParent parent
+                        || parent.Destroyed || !live.Contains(parent))).ToList())
             {
+                ReleaseDormantParent(stale);
                 universe.MapStates.Forget(stale.map);
                 universe.UnregisterObject(stale);
             }
+        }
+
+        internal static bool HasArchivedRepresentation(UniverseManager universe, MapParent parent)
+            => universe != null && parent != null && universe.objects.Any(obj =>
+                obj is ArchivedSpaceObject { nativeParentRepresentation: true } archive
+                && archive.parent == parent);
+
+        internal static bool TryGetRepresentation(UniverseManager universe, MapParent parent,
+            out SpaceObject representation)
+        {
+            representation = universe?.objects.FirstOrDefault(obj => NativeParentOf(obj) == parent);
+            return representation != null;
+        }
+
+        private static MapParent NativeParentOf(SpaceObject obj) => obj switch
+        {
+            PoiState { kind: PoiKind.NativeParent } poi => poi.nativeParent,
+            ArchivedSpaceObject { nativeParentRepresentation: true } archive => archive.parent,
+            _ => null
+        };
+
+        private static bool IsNativeRepresentation(SpaceObject obj) => obj is PoiState { kind: PoiKind.NativeParent }
+            || obj is ArchivedSpaceObject { nativeParentRepresentation: true };
+
+        private static void ReleaseDormantParent(SpaceObject obj)
+        {
+            if (obj is PoiState poi)
+            {
+                OrbitalHomePolicy.ReleaseDormantParent(poi);
+                return;
+            }
+            if (obj is not ArchivedSpaceObject { dormantNativeParent: not null } archive) return;
+            MapParent dormant = archive.dormantNativeParent;
+            archive.dormantNativeParent = null;
+            if (!dormant.Destroyed) dormant.Destroy();
         }
     }
 }
