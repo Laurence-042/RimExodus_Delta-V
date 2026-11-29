@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using RimWorld;
 using RimWorld.Planet;
@@ -18,6 +19,59 @@ namespace DeltaV
         internal ShipFlightTransitionService(UniverseManager universe)
         {
             this.universe = universe;
+        }
+
+        /// <summary>
+        /// 新口袋图的目标容器事务。容器必须在任何内容落位及 PostSwapMap 之前注册；
+        /// 成功路径显式提交，失败路径在源内容恢复后由 Dispose 注销对象并销毁空图。
+        /// 回滚本身失败时调用 Retain，保留现场并由调用方维持存档门禁供排障。
+        /// </summary>
+        internal sealed class RegisteredPocketDestination : IDisposable
+        {
+            private readonly UniverseManager universe;
+            private bool committed;
+            private bool retained;
+
+            internal readonly Map map;
+            internal readonly MapSpaceObject container;
+
+            internal RegisteredPocketDestination(UniverseManager universe, Map map,
+                MapSpaceObject container)
+            {
+                this.universe = universe;
+                this.map = map;
+                this.container = container;
+            }
+
+            internal void Commit() => committed = true;
+            internal void Retain() => retained = true;
+
+            public void Dispose()
+            {
+                if (committed || retained) return;
+                universe.UnregisterObject(container);
+                universe.MapStates.DestroyPocketMap(map);
+            }
+        }
+
+        /// <summary>
+        /// 把已经生成的 Delta-V 口袋图发布为普通宇宙容器。调用成功后，后续落位回调
+        /// 必须能通过 FrameOf(map) 解析同一容器；调用方负责在成功后 Commit。
+        /// </summary>
+        internal RegisteredPocketDestination RegisterPocketDestination(Map map, SpacePose pose,
+            Faction faction)
+        {
+            if (map == null || map.Disposed) return null;
+            var container = new MapSpaceObject(universe.AllocateOwnerId(), map, pose)
+            {
+                faction = faction,
+            };
+            if (!universe.RegisterObject(container))
+            {
+                universe.MapStates.DestroyPocketMap(map);
+                return null;
+            }
+            return new RegisteredPocketDestination(universe, map, container);
         }
 
         internal readonly struct TransitionRevision

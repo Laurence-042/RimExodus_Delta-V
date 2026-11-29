@@ -52,6 +52,56 @@ internal static partial class Program
             map.info.parent, RimWorld.Planet.PlanetTile.Invalid);
     }
 
+    static void CheckRegisteredPocketTransferOrder(UniverseManager universe, Faction faction)
+    {
+        var transfer = AccessTools.Method(typeof(ShipFlightTransitionService),
+            "TransferDomainToNewPocket");
+        var calls = CollisionCalls(transfer).ToList();
+        int register = calls.FindIndex(method => method.DeclaringType == typeof(ShipFlightTransitionService)
+            && method.Name == "RegisterPocketDestination");
+        int capture = calls.FindIndex(method => method.DeclaringType == typeof(GravshipInterop)
+            && method.Name == "CaptureDomain");
+        int place = calls.FindIndex(method => method.DeclaringType == typeof(GravshipInterop)
+            && method.Name == "PlaceIntoMap");
+        Check(register >= 0 && register < capture && capture < place,
+            "all new-pocket separations register the destination before capture, placement and PostSwapMap");
+
+        var moveCalls = CollisionCalls(AccessTools.Method(typeof(ShipFlightTransitionService),
+            "MoveForceDomain")).ToList();
+        Check(moveCalls.Any(method => method.Name == "TransferShipToPocket")
+            && moveCalls.Any(method => method.Name == "TransferForceDomain")
+            && CollisionCalls(AccessTools.Method(typeof(ShipFlightTransitionService),
+                "TransferShipToPocket")).Any(method => method.Name == "TransferDomainToNewPocket")
+            && CollisionCalls(AccessTools.Method(typeof(ShipFlightTransitionService),
+                "TransferForceDomain")).Any(method => method.Name == "TransferDomainToNewPocket"),
+            "ship extraction and residual separation converge on one registered-pocket transfer core");
+
+        Map map = TestMap(49890);
+        InitializeScalePocketTile(map);
+        ShipFlightTransitionService.RegisteredPocketDestination destination = null;
+        try
+        {
+            destination = universe.ShipTransitions.RegisterPocketDestination(map,
+                new SpacePose(Vector3.forward, 0f), faction);
+            Check(destination != null && universe.FrameOf(map) == destination.container,
+                "a new pocket destination is published before any map-swap callback can run");
+            var console = AddTestConsole(map, faction, 49891);
+            console.operationalMode = ShipOperationalMode.Space;
+            console.PostSwapMap();
+            Check(console.operationalMode == ShipOperationalMode.Space,
+                "PostSwapMap observes the registered zero-gravity frame and does not switch weapons to Ground");
+        }
+        finally
+        {
+            if (destination != null)
+            {
+                destination.Commit();
+                universe.UnregisterObject(destination.container);
+            }
+            Find.Maps.Remove(map);
+        }
+    }
+
     static void CheckSeparationScale(UniverseManager universe, Faction faction)
     {
         var harmony = new Harmony("DeltaV.Regression.SeparationScale");
@@ -365,6 +415,7 @@ internal static partial class Program
 
     static void CheckSeparationRules(UniverseManager universe, Faction faction)
     {
+        CheckRegisteredPocketTransferOrder(universe, faction);
         ThingDef oldEngine = ThingDefOf.GravEngine;
         ThingDefOf.GravEngine ??= TestBuildingDef("separationEngine");
         var harmony = new Harmony("DeltaV.Regression.Separation");
@@ -450,8 +501,10 @@ internal static partial class Program
             SubstructureOwnership.For(map).Assign(IntVec3.Zero, 999);
             Current.Game.GetComponent<UniverseManager>().ShipStructure.InvalidateAll();
             Check(!ShipRegistry.RequiresOwnPocket(main.Ship), "foreign wreck ownership does not force extraction either");
-            Check(DeltaVPocketMapMetadata.MarkWorksite(map)
-                && ShipRegistry.RequiresOwnPocket(main.Ship),
+            // This separation fixture models an already-established worksite. Strategic landing
+            // policy and player-faction lookup are covered by DockingSystemChecks.
+            metadata.worksite = true;
+            Check(ShipRegistry.RequiresOwnPocket(main.Ship),
                 "worksite marking forces extraction to a compact map before thrust");
             metadata.worksite = false;
             int far = map.cellIndices.CellToIndex(new IntVec3(4, 0, 4));

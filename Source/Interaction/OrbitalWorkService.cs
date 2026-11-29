@@ -190,8 +190,10 @@ namespace DeltaV
             DeltaVPocketMapMetadata.MarkWorksite(workmap);
             Vector2 newOriginInBasis = SpaceTransform.ShipLocalOrigin(workmap) - new Vector2(shift.x, shift.z);
             SpacePose pose = SpaceTransform.RigidPointPose(basis.pose, SpaceTransform.MapToShipLocal(basis.map, newOriginInBasis), 0f);
-            var work = new MapSpaceObject(universe.AllocateOwnerId(), workmap, pose) { faction = own.faction };
-            universe.RegisterObject(work);
+            using ShipFlightTransitionService.RegisteredPocketDestination destination =
+                universe.ShipTransitions.RegisterPocketDestination(workmap, pose, own.faction);
+            if (destination == null) return;
+            MapSpaceObject work = destination.container;
             var handoff = universe.ShipTransitions.CaptureDockingFocusHandoff(universe, Find.CurrentMap, workmap);
             using var structureChanges = universe.ShipStructure.BeginChanges();
             StopControls(moves.SelectMany(m => m.ships));
@@ -233,15 +235,16 @@ namespace DeltaV
                     failedTransfers = null;
                     foreach (ContentMove move in moves) universe.ShipTransitions.FinishDockingCleanup(move.source.map);
                     universe.ShipTransitions.FinishDockingCleanup(workmap);
-                    universe.ShipTransitions.HandleDepartedSourceMap(universe, workmap);
                 }
                 catch (Exception restoreError)
                 {
+                    destination.Retain();
                     Log.Error($"[DeltaV] EVA rollback failed; captured objects retained and saving blocked. Reload the last save: {restoreError}");
                 }
                 Reject("DeltaV_EVATransferFailed");
                 return;
             }
+            destination.Commit();
             universe.ShipTransitions.FinishDockingCleanup(workmap);
             foreach (ContentMove move in moves) universe.ShipTransitions.FinishDockingCleanup(move.source.map);
             universe.ShipTransitions.ApplyDockingFocusHandoff(universe, handoff);

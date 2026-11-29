@@ -432,33 +432,66 @@ namespace DeltaV
                 ? ShipOrientation.PlacementRotation(anchor.Rotation, targetConsoleFacing) : Rot4.North;
             preview.Rotation = rotation;
             if (!ShipPocketMapFactory.TryGenerateForGravship(preview, universe, out Map pocketMap, out IntVec3 pocketRoot, mapMargin, reserveRotations)) return null;
+            SpacePose launchPose = SpaceTransform.PoseAfterPlacement(sourceFrame.pose, sourceMap,
+                preview.originalPosition, pocketMap, pocketRoot, rotation);
+            using RegisteredPocketDestination destination = RegisterPocketDestination(pocketMap,
+                launchPose, sourceOwners == null ? faction : faction ?? sourceFrame.faction);
+            if (destination == null) return null;
             using var structureChanges = universe.ShipStructure.BeginChanges();
             // Generation and geometry preflight precede the consuming CaptureDomain call.
             Gravship gravship = GravshipInterop.CaptureDomain(sourceMap, cells, mainConsole, faction, includeTerrain, includeItems, buildings);
-            if (gravship == null)
+            if (gravship == null) return null;
+            gravship.Rotation = rotation;
+            Dictionary<IntVec3, int> originalOwners = sourceOwners
+                ?? cells.ToDictionary(cell => cell,
+                    cell => SubstructureOwnership.TryGet(sourceMap)?.OwnerAt(cell)
+                        ?? SubstructureOwnership.Unassigned);
+            var placedCells = new HashSet<IntVec3>(cells.Select(cell => pocketRoot
+                + PrefabUtility.GetAdjustedLocalPosition(cell - gravship.originalPosition, rotation)));
+            bool stripped = false;
+            try
             {
-                universe.MapStates.DestroyPocketMap(pocketMap);
+                using (GravshipInterop.TravelScope.Begin(gravship))
+                {
+                    GravshipInterop.StripDomain(gravship, sourceMap, cells, includeTerrain);
+                    stripped = true;
+                    // Tractor component extraction preserves each live ship identity; rotation is unchanged.
+                    Dictionary<IntVec3, int> placedOwners = sourceOwners?.ToDictionary(
+                        pair => pocketRoot + PrefabUtility.GetAdjustedLocalPosition(
+                            pair.Key - gravship.originalPosition, rotation), pair => pair.Value);
+                    GravshipInterop.PlaceIntoMap(gravship, pocketRoot, pocketMap, retainedOwnerId, placedOwners);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"[DeltaV] Pocket transfer interrupted; restoring source domain: {ex}");
+                if (stripped)
+                {
+                    try
+                    {
+                        using (GravshipInterop.TravelScope.Begin(gravship))
+                        {
+                            GravshipInterop.StripDomain(gravship, pocketMap, placedCells, includeTerrain);
+                            gravship.Rotation = Rot4.North;
+                            GravshipInterop.PlaceIntoMap(gravship, gravship.originalPosition,
+                                sourceMap, 0, originalOwners);
+                        }
+                    }
+                    catch (Exception restoreError)
+                    {
+                        destination.Retain();
+                        RegisterDockingCleanup(sourceMap);
+                        RegisterDockingCleanup(pocketMap);
+                        Log.Error("[DeltaV] Pocket transfer rollback failed; both maps were retained "
+                            + $"and saving was blocked. Reload the last save: {restoreError}");
+                    }
+                }
                 return null;
             }
-            gravship.Rotation = rotation;
-            SpacePose launchPose = SpaceTransform.PoseAfterPlacement(sourceFrame.pose, sourceMap, gravship.originalPosition,
-                pocketMap, pocketRoot, rotation);
-            using (GravshipInterop.TravelScope.Begin(gravship))
-            {
-                GravshipInterop.StripDomain(gravship, sourceMap, cells, includeTerrain);
-                // Tractor component extraction preserves each live ship identity; rotation is unchanged.
-                Dictionary<IntVec3, int> placedOwners = sourceOwners?.ToDictionary(
-                    pair => pair.Key - gravship.originalPosition + pocketRoot, pair => pair.Value);
-                GravshipInterop.PlaceIntoMap(gravship, pocketRoot, pocketMap, retainedOwnerId, placedOwners);
-            }
-            var container = new MapSpaceObject(universe.AllocateOwnerId(), pocketMap, launchPose)
-            {
-                faction = sourceOwners == null ? faction : faction ?? sourceFrame.faction,
-            };
-            universe.RegisterObject(container);
+            destination.Commit();
             focus?.selection.Transferred(cells, pocketMap, retainedOwnerId, buildings);
             HostColonistBarVisibility.NotifyDockingStateChanged();
-            return container;
+            return destination.container;
         }
 
         /// <summary>

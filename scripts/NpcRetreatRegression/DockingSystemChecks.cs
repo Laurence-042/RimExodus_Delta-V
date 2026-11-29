@@ -34,6 +34,17 @@ internal static partial class Program
 
     static void CheckDockingSystem(UniverseManager universe, bool dockingOnly = false)
     {
+        var worksiteCalls = CollisionCalls(AccessTools.Method(typeof(OrbitalWorkService),
+            "CreateWorksite")).ToList();
+        int destination = worksiteCalls.FindIndex(method => method.DeclaringType
+            == typeof(ShipFlightTransitionService) && method.Name == "RegisterPocketDestination");
+        int capture = worksiteCalls.FindIndex(method => method.DeclaringType
+            == typeof(GravshipInterop) && method.Name == "CaptureDomain");
+        Check(destination >= 0 && destination < capture
+            && !worksiteCalls.Any(method => method.DeclaringType == typeof(UniverseManager)
+                && method.Name == nameof(UniverseManager.RegisterObject)),
+            "multi-source worksites use the shared registered destination before their first capture");
+
         var dock = new CompSoftDocking();
         Set(dock, "active", true);
         for (int i = 0; i < 179; i++) dock.Advance(true);

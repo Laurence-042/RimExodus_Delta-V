@@ -245,6 +245,8 @@ ShipController（共同基类，统一驾驶契约）
 
 2026-11-04 玩家显式驾驶入口更新：停靠／作业状态点击“驾驶此船”先经 `ShipFlightTransitionService.CanDepart` 检查，再提示是否直接起飞。确认后统一排队到帧边界，核对船身份、源 Map／容器表示版本和控制权，并重跑同一门禁；取消保持原状态。基架船要求可用推进器且无天然岩顶，shuttle／EVA 另由 `ShipBase.CheckDeparture` 的覆盖实现读取原版 `CompLaunchable.CanLaunch`，并补全多格艇脚印的屋顶检查（月池沿用通行规则）。通过后复用既有船体搬运与相机交接并进入手动驾驶。原有真实出力拆分入口继续服务自动驾驶和已处于驾驶中的船。
 
+所有会把一个控制域搬进新口袋图的脱离——包括作业图／小行星起飞、同图船体提取、断连残骸、牵引目标及 shuttle——统一进入 `MoveForceDomain → TransferDomainToNewPocket`。目标事务的顺序固定为“生成 Map → 创建并注册 `MapSpaceObject` → `CaptureDomain → StripDomain → PlaceIntoMap → PostSwapMap` → 提交”；因此任何落图回调都能从目标 Map 解析到真实 SpaceObject 与 Space 模式，不能先搬运、再补注册容器。搬运失败时先把已剥离内容放回源图，再注销目标对象并销毁空口袋图；若回滚也失败，则保留两侧表示并登记清理门禁，禁止带着半完成事务存档。共同作业是多源合入同一图，不属于脱离，但其目标图同样使用这套“先注册、后搬运”的事务与回滚纪律。
+
 `ShipBase.MoveColocatedItems` 是地面物品随船转移的唯一差异接口：基架船默认 true，`ShuttleShip` 及其子类默认 false。Gravship 预览、起飞、方向旋转和停靠捕获均消费同一值，已装入建筑内部库存的货物／乘员不受地面物品过滤影响。
 
 以 A、B 共处 b，A 主动分离为例：

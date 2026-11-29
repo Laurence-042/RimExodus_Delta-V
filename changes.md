@@ -48,6 +48,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@Laure：从小行星进行手动驾驶常规飞行后，火炮会错误切成地面模式；从地面到太空、太空图之间以及太空到小行星都正常。
+- 新口袋图现在会先创建并注册 SpaceObject，再搬运船体并触发落图回调，火炮因此保持太空模式。小行星／作业图起飞、同图船体提取、断连残骸、牵引目标和 shuttle 共用同一脱离事务；共同作业图也沿用相同的目标注册与失败回滚。2026-11-29 用户实测无误。
+  A new pocket map now creates and registers its SpaceObject before ship transfer and post-placement callbacks, so weapons remain in space mode. Asteroid/worksite departure, same-map ship extraction, disconnected wreckage, tractor targets and shuttles share one departure transaction; shared worksites use the same destination registration and rollback. Confirmed in game by the user on 2026-11-29.
+
 @未知者-RX（bilibili）：新问题，我去一次太空拿逆重核心，之后这个太空据点就跟激活了一样一直在刷事件[热]还没法遗弃这个据点
 - 太空降落不再自动把轨道图变成玩家家园；预设轨道殖民地仍保留原版身份，逆重锚可把 world-tile 地点建立为真实原版 Settlement。口袋图与 world-tile 图共用休眠及精确归档，WorkSite 保留原版 `Map_PlayerHome` 事件标签；归档时清除场景 Map 倒计时，恢复时经原版落地回调重新开始。受治理地点在世界地图另有带永久删除警告的应急入口，供第三方 Mod 持续安排事件且重置失效时使用。逆重锚按结构增量缓存保护地点并阻止所在船体飞行；无锚定居点仍存在，但硬对接的逆重飞船启动逆重引擎会摧毁整个地点。完整的玩家说明见 Workshop 讨论区《原版机制调整》。
   Space landings no longer automatically turn orbital maps into player homes, while preset orbital colonies retain their vanilla identity and a grav anchor can establish a world-tile location as a real vanilla Settlement. Pocket and world-tile maps share dormancy and exact archiving; WorkSites retain the vanilla `Map_PlayerHome` incident tag, while archiving clears scenario timers for that Map and restoration restarts them through the vanilla landing callback. Governed locations also expose a clearly warned emergency permanent-delete action on the world map for third-party mods that keep scheduling events despite timer reset. Grav anchors use the incremental structure cache to protect a location and ground their ship; an unanchored settlement remains, but starting the grav engine of a hard-docked gravship destroys the entire location. See “Changes to Vanilla Mechanics” in the Workshop Discussions for the complete player-facing explanation.
@@ -69,6 +73,9 @@ This file records player-visible changes in released versions and the near-term 
   Fixed EVA boarding oscillating around the selected cell without entering.
 
 #### 自发常规机制打磨
+
+- 「手动集火」新增常规／精确打击下拉模式。精确打击把炮口到鼠标瞄点的真实距离写入本发定时引信：已有碰撞始终优先按常规规则处理；到达设定距离且落在空间对象的非太空地形上时，可直接命中没有碰撞箱的小行星地表位置；设定点为空间时引信失效并继续飞行。激光在常规交点更远且设定点可命中时改命中设定点，同距离仍由常规碰撞优先。舰载武器伤害同时保留稳定的发射船来源，含原生延迟爆炸，供后续舱外敌人／无人机反击使用。
+  Manual fire now has a Standard / Precision Strike dropdown. Precision Strike stores the real muzzle-to-cursor distance on each shot as a timed fuse: ordinary collisions always retain their normal behavior; at the programmed distance it can strike non-space terrain on a space object even when that asteroid surface has no collision box; if the programmed point is still space, the fuse expires and the shot continues normally. A laser uses the programmed terrain point when its ordinary hit lies farther away, while an exact-distance ordinary collision still wins. Ship-weapon damage also retains a stable firing-ship source, including native delayed explosions, for future EVA-enemy and drone counterattacks.
 
 - 经调研 Milira（AncotLibrary）、联合重工（SRALib）等结构各异的自建炮塔实现，进一步优化了自动炮塔的通用适配，尽可能以同一套通用逻辑覆盖更多 Mod 的炮塔。经此优化，Milira 与联合重工的炮塔（含三联涡轮激光炮）及 Dead man switch 类武器的跟随瞄准、开火与朝向均表现相对正常。全部判定纯通用，不含按 Mod 特判。
   Generic auto-turret adaptation was refined by surveying structurally different self-built turret implementations (Milira / AncotLibrary, UF Heavy Industrie / SRALib and similar), so that one generic pipeline covers as many mod turrets as possible. After this pass, Milira and UF Heavy Industrie turrets (including the triplet turbolaser) plus Dead-man-switch-style weapons track, fire and aim relatively normally. All gates are purely generic with no per-mod checks.
