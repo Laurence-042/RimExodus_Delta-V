@@ -21,10 +21,6 @@ This file records player-visible changes in released versions and the near-term 
 @Alexquiet：could you please increase the quantity of goods available at stations?
 - 这个功能现在其实有点占位的感觉……目前其核心机制其实是直接调用原版商人库存生成器，所以原版商人卖多少它就在补货时使用多少货物替换供货的锁定货柜的内容（会强制预留1/3的空间用来放玩家卖出的货物，所以总是不会满）。实际数量我还没有做好平衡。贸易系统仍是一个占位符，仅在此处用于演示。除了这个空间站，其他所有贸易站都有自动生成的布局和货柜接线，不保证能正常工作。我们还计划在“空间站自给自足”开发目标完成后，对贸易系统进行大幅重构，替换掉目前这种实际上只是原版商人的机制
 
-@瓦斯气体（bilibili）：问下左边的操作菜单能不能移动，会跟角色日志和装备按钮形成干涉
-- 暂时不行，可以在0.1.4加
-- 已在未发布版本实现（0.1.4）：面板顶部新增标题条，支持拖动移动（不限位置，可在模组设置中重置）、折叠成一条（顶部位置保持不变）与恢复默认位置大小；右下角新增原版样式的缩放手柄，可自由调整面板宽高（最小 240×370）；面板默认锚定屏幕左上，缩放只向下扩展，布局跨存档记忆
-
 @jeff_steveng之前报告的归档空间站无法还原的问题已在未发布版本修复。但还有个遗留计划：空间站自维持尚未实现，在那之前玩家离开后 NPC 船员仍可能饿死。
 
 @C鼬柠檬茶（bilibili）：空间站仓库里的东西免费拿真的没问题吗，我前期就靠这个苟着
@@ -46,31 +42,25 @@ This file records player-visible changes in released versions and the near-term 
 
 ### 未发布 / Unreleased
 
+### 0.1.4 — 2026-11-29
+
 #### 用户反馈解决 / User feedback resolved
 
-@Laure：分配炮手的时候有没有可能选中拉布拉多？
-- 炮手预留菜单与自动派遣现在共用同一资格判定。候选人必须具备操作、射击、暴力和移动能力，并能预约及到达真实炮位；动物、不能射击／暴力、失去操作或移动能力的 Pawn 不再进入候选池。
-  The reserved-gunner menu and automatic dispatch now share one eligibility check. Candidates must be able to operate, shoot, perform violent work, move, reserve and reach the real station; animals and pawns lacking any of those capabilities are excluded.
-
-@Laure：从小行星进行手动驾驶常规飞行后，火炮会错误切成地面模式；从地面到太空、太空图之间以及太空到小行星都正常。
-- 新口袋图现在会先创建并注册 SpaceObject，再搬运船体并触发落图回调，火炮因此保持太空模式。小行星／作业图起飞、同图船体提取、断连残骸、牵引目标和 shuttle 共用同一脱离事务；共同作业图也沿用相同的目标注册与失败回滚。2026-11-29 用户实测无误。
-  A new pocket map now creates and registers its SpaceObject before ship transfer and post-placement callbacks, so weapons remain in space mode. Asteroid/worksite departure, same-map ship extraction, disconnected wreckage, tractor targets and shuttles share one departure transaction; shared worksites use the same destination registration and rollback. Confirmed in game by the user on 2026-11-29.
+@瓦斯气体（bilibili）：问下左边的操作菜单能不能移动，会跟角色日志和装备按钮形成干涉
+- 左侧操作面板现在可以拖动、缩放和折叠，并可在模组设置中恢复默认布局。调整后的布局会自动保留。
+  The left control panel can now be moved, resized and collapsed, with an option in Mod Settings to restore its default layout. Layout changes are saved automatically.
 
 @未知者-RX（bilibili）：新问题，我去一次太空拿逆重核心，之后这个太空据点就跟激活了一样一直在刷事件[热]还没法遗弃这个据点
-- 太空降落不再自动把轨道图变成玩家家园；预设轨道殖民地仍保留原版身份，逆重锚可把 world-tile 地点建立为真实原版 Settlement。口袋图与 world-tile 图共用休眠及精确归档，WorkSite 保留原版 `Map_PlayerHome` 事件标签；归档时清除场景 Map 倒计时，恢复时经原版落地回调重新开始。受治理地点在世界地图另有带永久删除警告的应急入口，供第三方 Mod 持续安排事件且重置失效时使用。逆重锚按结构增量缓存保护地点并阻止所在船体飞行；无锚定居点仍存在，但硬对接的逆重飞船启动逆重引擎会摧毁整个地点。完整的玩家说明见 Workshop 讨论区《原版机制调整》。
-  Space landings no longer automatically turn orbital maps into player homes, while preset orbital colonies retain their vanilla identity and a grav anchor can establish a world-tile location as a real vanilla Settlement. Pocket and world-tile maps share dormancy and exact archiving; WorkSites retain the vanilla `Map_PlayerHome` incident tag, while archiving clears scenario timers for that Map and restoration restarts them through the vanilla landing callback. Governed locations also expose a clearly warned emergency permanent-delete action on the world map for third-party mods that keep scheduling events despite timer reset. Grav anchors use the incremental structure cache to protect a location and ground their ship; an unanchored settlement remains, but starting the grav engine of a hard-docked gravship destroys the entire location. See “Changes to Vanilla Mechanics” in the Workshop Discussions for the complete player-facing explanation.
-
-@Laure：未适配 RimWorld 1.7 的旧武器 Mod 被自动武器兼容扫描命中时，其方法体中的过期游戏签名会让 Harmony 中断 Delta-V 整套补丁初始化。
-- 第三方炮塔、Verb 与弹体的动态 Harmony hook 现在逐方法隔离安装；无法解析旧版 IL 时只跳过对应 hook、记录一次具体兼容性警告并继续安装其余补丁。此保护不会修复旧 Mod 自身的 1.7 不兼容。
-  Dynamic Harmony hooks for third-party turrets, verbs and projectiles are now installed in per-method isolation. Unreadable legacy IL skips only the affected hook, reports one specific compatibility warning and allows all other patches to continue. This safeguard does not make the old mod itself compatible with RimWorld 1.7.
+- 太空降落不再自动把轨道地点变成玩家家园；预设轨道殖民地不受影响。逆重锚可把可到达的轨道地点建立为原版定居点，并阻止地点休眠或归档，但带锚船体不能飞行。拆除最后一座锚不会自动取消定居点；硬对接的逆重飞船在此启动逆重引擎会摧毁整个地点。世界地图另有带警告的永久删除入口，仅供第三方 Mod 持续向地点安排事件时应急使用。完整说明见 Workshop 讨论区《原版机制调整》。
+  Space landings no longer automatically turn orbital locations into player homes; preset orbital colonies are unaffected. A grav anchor can establish a reachable orbital location as a vanilla settlement and prevents that location from becoming dormant or archived, but an anchored ship cannot fly. Removing the last anchor does not automatically abandon the settlement; starting the grav engine of a hard-docked gravship there destroys the entire location. A clearly warned permanent-delete action is also available on the world map as an emergency measure when third-party mods keep scheduling incidents there. See “Changes to Vanilla Mechanics” in the Workshop Discussions for full details.
 
 @45姐的钢板胸甲：经过进一步测试和ai辅助，我在逆重飞船基架上建造完货柜，然后在货柜那个黄色格子的插件槽位上放置温控插件，无法放置蓝图，开发者日志里看不到报错，左上角会弹出“货柜温控插件需要支持的地形：逆重飞船建筑”，“请将插件建在兼容武器的插件槽上”这两个提示，前者只在教程送的飞船原本的货柜上出现，后者会在所有货柜上出现。目前仍不清楚是模组冲突还是bug，ai说可能是货柜附件复用武器附件系统出现了问题。而且货柜会同步地图环境温度，导致建了空调也没用:steamsad:希望速修:steamhappy:
-- 地面基架上的主驾驶台现在会建立 Ground 模式的 Delta-V 飞船身份并认领连通基架，货柜温控和武器附件可以在起飞前正常放置。地面不创建轨道对象、不提供飞行侧栏，仍保留原版逆重引擎建造范围；逆重起飞／降落会在全船落位后切换 Ground／Space，并同步已有双模式武器。货柜继续以地图环境温度为基准，温控插件在此基础上调节货柜内部温度。
-  A primary pilot console on a ground gravship foundation now creates a Ground-mode Delta-V ship identity and claims its connected foundation, allowing cargo temperature modules and weapon attachments to be installed before takeoff. Ground ships create no orbital object, expose no flight sidebar and retain the vanilla grav-engine construction limit; gravship takeoff and landing switch Ground/Space mode after the whole ship is placed and synchronize existing dual-mode weapons. Cargo storage continues to use the map environment as its baseline, with the temperature module adjusting the cargo interior from that baseline.
+- 地面逆重飞船现在可以在起飞前正常安装货柜温控和武器附件；起飞与降落时，已有的地面／太空双模式武器会自动切换模式。货柜仍以地图环境温度为基准，由温控插件调节内部温度。
+  Grounded gravships can now install cargo temperature modules and weapon attachments before takeoff. Existing dual-mode weapons switch automatically between ground and space modes during takeoff and landing. Cargo storage still uses the map temperature as its baseline, with temperature modules adjusting the interior.
 
 @不看路的路人（bilibili）：子弹打护盾的声音有些太刺耳了。考虑到模组中似乎也在真空中做了声音适配，把子弹打到护盾上的声音改成固体传导或稀薄空气下传导的沉闷声音会不会更有代入感。
-- 护盾受击／失效音效补上 1600 Hz 真空低通：盾面与船体空气解耦，自身舰被命中也是闷响。全战斗 one-shot（开火／命中／护盾／引擎启停）同时改为按发声位置到聚焦相机的距离连续闷响，约 20 格起明显、100 格到达最沉闷底线。
-  Shield hit and break sounds now carry a 1600 Hz vacuum low-pass — the shield surface is air-decoupled from the hull, so even hits on your own ship sound muffled. All combat one-shots (fire, impact, shield, engine start/stop) also fade continuously with distance from the focused camera: noticeable past ~20 cells and reaching the muffled floor at 100.
+- 护盾受击和失效音效现在更低沉。开火、命中、护盾和引擎启停等战斗音效也会随距离变得更闷，强化真空中的远近感。
+  Shield hit and break sounds are now less harsh. Weapon fire, impacts, shields and engine sounds also become more muffled with distance, improving the sense of range in vacuum.
 
 @氘镉殆：eva套装要怎么回飞船,选择月池后一直在原地进不去……试了一下,人可以直接进,EVA不行
 - 修复 EVA 登舰时在所选格附近来回移动、无法进入的问题。
@@ -78,26 +68,35 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 自发常规机制打磨
 
-- 「手动集火」新增常规／精确打击下拉模式。精确打击把炮口到鼠标瞄点的真实距离写入本发定时引信：已有碰撞始终优先按常规规则处理；到达设定距离且落在空间对象的非太空地形上时，可直接命中没有碰撞箱的小行星地表位置；设定点为空间时引信失效并继续飞行。激光在常规交点更远且设定点可命中时改命中设定点，同距离仍由常规碰撞优先。舰载武器伤害同时保留稳定的发射船来源，含原生延迟爆炸，供后续舱外敌人／无人机反击使用。
-  Manual fire now has a Standard / Precision Strike dropdown. Precision Strike stores the real muzzle-to-cursor distance on each shot as a timed fuse: ordinary collisions always retain their normal behavior; at the programmed distance it can strike non-space terrain on a space object even when that asteroid surface has no collision box; if the programmed point is still space, the fuse expires and the shot continues normally. A laser uses the programmed terrain point when its ordinary hit lies farther away, while an exact-distance ordinary collision still wins. Ship-weapon damage also retains a stable firing-ship source, including native delayed explosions, for future EVA-enemy and drone counterattacks.
+- 炮手预留与自动派遣不再选择动物、无法射击或无法到达炮位的 Pawn。
+  Reserved and automatically dispatched gunners no longer include animals, pawns unable to shoot, or pawns unable to reach the station.
 
-- 经调研 Milira（AncotLibrary）、联合重工（SRALib）等结构各异的自建炮塔实现，进一步优化了自动炮塔的通用适配，尽可能以同一套通用逻辑覆盖更多 Mod 的炮塔。经此优化，Milira 与联合重工的炮塔（含三联涡轮激光炮）及 Dead man switch 类武器的跟随瞄准、开火与朝向均表现相对正常。全部判定纯通用，不含按 Mod 特判。
-  Generic auto-turret adaptation was refined by surveying structurally different self-built turret implementations (Milira / AncotLibrary, UF Heavy Industrie / SRALib and similar), so that one generic pipeline covers as many mod turrets as possible. After this pass, Milira and UF Heavy Industrie turrets (including the triplet turbolaser) plus Dead-man-switch-style weapons track, fire and aim relatively normally. All gates are purely generic with no per-mod checks.
+- 修复从小行星或太空作业图起飞后，火炮错误切换到地面模式的问题。
+  Fixed weapons incorrectly switching to ground mode after departing an asteroid or orbital worksite.
+
+- 未适配 RimWorld 1.7 的旧武器 Mod 不再阻止 Delta-V 的其他兼容功能加载；相关武器会被跳过并记录兼容性警告。此保护不会修复旧 Mod 自身的不兼容。
+  Outdated weapon mods no longer prevent Delta-V's other compatibility features from loading on RimWorld 1.7; affected weapons are skipped with a compatibility warning. This safeguard does not fix the outdated mod itself.
+
+- 「手动集火」新增“常规／精确打击”模式。精确打击可让炮弹或激光攻击准星所在的小行星地表，玩家可以使用这个机制清扫使用引导开局时落到家园的分离平台上的敌方单位；途中若先撞上护盾或其他目标，仍按正常命中处理。准星落在太空中时，炮弹会继续飞行。
+  Manual fire now offers Standard and Precision Strike modes. Precision Strike lets shells and lasers attack asteroid terrain under the cursor, Players can use this mechanic to clear out enemy units that landed on the detached platforms at their home base during the guided opening sequence.; shields and other targets encountered first are still hit normally. Shells continue flying when the selected point lies in open space.
+
+- 改进第三方炮塔兼容性。Milira、联合重工（含三联涡轮激光炮）及 Dead Man's Switch 类武器现在能更正常地跟踪、瞄准和开火。
+  Improved third-party turret compatibility. Weapons from Milira, UF Heavy Industrie (including the triplet turbolaser), and Dead Man's Switch-style systems now track, aim and fire more reliably.
   
-- 现在小地图和详细地图使用相同机制进行绘制了，而且比例尺和经纬网格会对应，方便进行快速距离估算。
-  The minimap and the detailed map now use the same rendering mechanism; furthermore, their scales and latitude-longitude grids are aligned, facilitating quick distance estimation..
+- 小地图与详细地图的比例尺和经纬网格现在保持一致，方便快速估算距离。
+  The minimap and detailed map now share matching scales and latitude-longitude grids, making distances easier to estimate.
 
-- 聚焦接管补全：没有自动任务的非基架可控飞船（人员、EVA、shuttle）被聚焦时进入手动驾驶，有武器的船同时启用武装并选择手动集火。此前只有人员／EVA 会切换火控、不会启用武装，shuttle 不受影响，并且只有 Delta-V 自己的切图入口会触发；现在任何切入地图的方式都应用该规则。
-  Focusing an idle non-foundation craft (personnel, EVA, shuttle) now enters manual piloting, arms craft that carry weapons and selects manual fire control. Previously only personnel and EVA switched fire control, nothing was armed, shuttles were skipped, and only Delta-V's own map switches triggered the rule; any switch onto the craft's map now applies it.
+- 聚焦没有自动任务的人员、EVA 或穿梭机时，会自动进入手动驾驶；有武器的载具还会自动启用武装和手动集火。
+  Focusing personnel, an EVA or a shuttle without an automatic task now enters manual control. Armed craft also enable their weapons and select manual fire automatically.
 
 - 优化了第三方炮塔的冷却指示，现在其会在太空模式冷却期间和重炮冷却一样冒烟。
   Optimized the cooldown indicator for third-party turrets; they will now emit smoke during their cooldown period in space mode, just like heavy cannons do.
 
-- 原版与第三方穿梭机自动接入 Delta-V：带原版穿梭机组件（含子类）和发射组件的建筑，停在飞船月池或露天甲板上即可用「起飞」进入太空飞行，载荷计入飞行质量。判定纯类型，不含按 Mod 或 Def 特判。
-  Vanilla and third-party shuttles now adapt to Delta-V automatically when their building has a vanilla shuttle component (including subclasses) and a launchable component. From a ship's moon pool or open deck they can launch into space flight, cargo contributes to flight mass.  All checks are type-based with no per-mod or per-Def special cases.
+- 原版及兼容的第三方穿梭机停在月池或露天甲板上时，可以直接起飞进入太空；乘员和货物会计入飞行质量。
+  Vanilla and compatible third-party shuttles can launch directly into space from a moon pool or open deck. Passengers and cargo contribute to flight mass.
 
-- 全量校对两版语言文件：修正英文 Keyed 相对中文原文的漏译、杜撰，并修正中文教程两处笔误。
-  Audited both language trees end to end. English Keyed strings realigned with the Chinese originals — restoring dropped qualifiers, and two Chinese typos were fixed.
+- 修正多处英文翻译缺漏和两处中文教程笔误。
+  Fixed several missing details in the English translation and two typos in the Chinese tutorial.
 
 ### 0.1.3 — 2026-11-27
 
