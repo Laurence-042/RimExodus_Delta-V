@@ -224,7 +224,8 @@ namespace DeltaV
             Vector3 placeholder = target.ToVector3Shifted();
             universe.Projectiles.AuthorizeNativeFire(verb, weapon, turret.Map, direction,
                 Mathf.Max(weapon.EffectiveRange, verb.EffectiveRange),
-                new Vector2(placeholder.x, placeholder.z), verb.EffectiveRange, duration);
+                new Vector2(placeholder.x, placeholder.z), verb.EffectiveRange, duration,
+                shot.timedFuseDistance, shot.damageSource);
 
             MethodInfo orderAttack = turret.GetType().GetMethod(nameof(Building_TurretGun.OrderAttack),
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -272,10 +273,17 @@ namespace DeltaV
                 turret.def.building?.turretBurstWarmupTime.Average ?? 0f) * 60f);
             int duration = Mathf.Max(120, warmup + verb.verbProps.burstShotCount
                 * Mathf.Max(1, verb.verbProps.ticksBetweenBurstShots) + 60);
+            if (!universe.Projectiles.TryGetNativeProgramming(weapon, out float timedFuseDistance,
+                out SpaceDamageSource damageSource))
+            {
+                timedFuseDistance = -1f;
+                damageSource = SpaceDamageSource.From(weapon.OwnerShip, universe.FrameOf(turret.Map));
+            }
             universe.Projectiles.AuthorizeNativeFire(verb, weapon, turret.Map,
                 SpaceTransform.Rotate(Vector2.right, traverse.CurrentAngle),
                 Mathf.Max(weapon.EffectiveRange, verb.EffectiveRange),
-                new Vector2(placeholder.x, placeholder.z), verb.EffectiveRange, duration);
+                new Vector2(placeholder.x, placeholder.z), verb.EffectiveRange, duration,
+                timedFuseDistance, damageSource);
             if (turret is Building_TurretGun gun)
                 universe.Projectiles.SetNativeWarmupDeadline(verb, BurstWarmup(gun));
             return true;

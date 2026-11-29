@@ -88,14 +88,25 @@ namespace DeltaV
             NativeSpaceProjectilePatchTargets.ProjectileMethods("Tick", Type.EmptyTypes);
 
         [HarmonyPriority(Priority.First)]
-        private static bool Prefix(Verse.Projectile __instance)
+        private static bool Prefix(Verse.Projectile __instance,
+            out SpaceDamageAttributionService.Scope __state)
         {
-            if (!SpaceProjectileService.HasPendingNativeProjectiles) return true;
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            __state = SpaceDamageAttributionService.HasTrackedNativeProjectiles && universe != null
+                ? universe.DamageSources.EnterNative(__instance) : default;
+            if (!SpaceProjectileService.HasPendingNativeProjectiles) return true;
             // Thing.DoTick invokes Tick and may then invoke TickInterval in the same call. Do not
             // despawn here: doing so would let the following native TickInterval run with Map=null.
             // Suppress the local Tick body and leave the record for the interval boundary.
             return universe == null || !universe.Projectiles.IsPendingNativeProjectile(__instance);
+        }
+
+        private static void Postfix(Verse.Projectile __instance,
+            SpaceDamageAttributionService.Scope __state)
+        {
+            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            if (universe != null) universe.DamageSources.FinishNativeTick(__instance, __state);
+            else __state.Dispose();
         }
     }
 
@@ -105,11 +116,23 @@ namespace DeltaV
             NativeSpaceProjectilePatchTargets.ProjectileMethods("TickInterval", new[] { typeof(int) });
 
         [HarmonyPriority(Priority.First)]
-        private static bool Prefix(Verse.Projectile __instance)
+        private static bool Prefix(Verse.Projectile __instance,
+            out SpaceDamageAttributionService.Scope __state)
         {
-            if (!SpaceProjectileService.HasPendingNativeProjectiles) return true;
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            __state = SpaceDamageAttributionService.HasTrackedNativeProjectiles && universe != null
+                ? universe.DamageSources.EnterNative(__instance) : default;
+            if (!SpaceProjectileService.HasPendingNativeProjectiles) return true;
             return universe == null || !universe.Projectiles.TryCapturePendingNativeProjectile(__instance);
+        }
+
+
+        private static void Postfix(Verse.Projectile __instance,
+            SpaceDamageAttributionService.Scope __state)
+        {
+            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            if (universe != null) universe.DamageSources.FinishNativeTick(__instance, __state);
+            else __state.Dispose();
         }
     }
 

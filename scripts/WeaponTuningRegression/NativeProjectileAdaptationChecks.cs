@@ -38,6 +38,10 @@ internal static partial class Program
             "Source/Harmony/Patch_SpaceWeaponVanillaTurret.cs"));
         string resilientInstaller = File.ReadAllText(Path.Combine(repo,
             "Source/Harmony/ResilientDynamicPatchInstaller.cs"));
+        string damageSource = File.ReadAllText(Path.Combine(repo,
+            "Source/Core/SpaceDamageSource.cs"));
+        string universeManager = File.ReadAllText(Path.Combine(repo,
+            "Source/Core/UniverseManager.cs"));
 
         Check(resilientInstaller.Contains("foreach (MethodBase target in targets)")
             && resilientInstaller.Contains("harmony.Patch(target, prefix, postfix, null, finalizer)")
@@ -45,6 +49,18 @@ internal static partial class Program
             && resilientInstaller.Contains("other patches will continue")
             && resilientInstaller.Contains("reportedFailures.Add(key)"),
             "third-party Harmony hooks install per method, continue after bad IL and deduplicate compatibility warnings");
+        Check(resilientInstaller.Contains("prefix: \"Prefix\", postfix: \"Postfix\"")
+            && nativePatch.Contains("EnterNative(__instance)")
+            && nativePatch.Contains("FinishNativeTick(__instance, __state)"),
+            "placed native rounds keep a balanced attribution scope through custom Tick and TickInterval bodies");
+        Check(nativeService.Contains("nativeProgramming")
+            && nativeService.Contains("timedFuseDistance = authorization?.timedFuseDistance")
+            && nativeService.Contains("flight.timedFuseRemaining = record.timedFuseDistance")
+            && nativeService.Contains("TrackNative(flight.nativeProjectile, damageSource)")
+            && damageSource.Contains("PlacedNativeDamageSourceRecord")
+            && universeManager.Contains("placedNativeDamageSources")
+            && universeManager.Contains("LookMode.Deep"),
+            "warmup, burst, capture, placed delay and save-load retain fuse programming and firing-ship identity");
         Check(!DynamicPatchClassHasAutomaticAttribute(nativePatch,
                 "Patch_NativeSpaceWeapon_ShotResult")
             && !DynamicPatchClassHasAutomaticAttribute(nativePatch,

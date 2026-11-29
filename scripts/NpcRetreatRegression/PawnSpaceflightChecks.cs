@@ -17,8 +17,13 @@ internal static partial class Program
     sealed class PersonnelImpactProbe : Projectile
     {
         internal Thing hit;
+        internal SpaceDamageSource source;
         protected override void Impact(Thing hitThing, bool blockedByShield = false)
-        { hit = hitThing; Destroy(); }
+        {
+            hit = hitThing;
+            SpaceDamageSource.TryGetCurrent(new DamageInfo(DamageDefOf.Bullet, 1f), out source);
+            Destroy();
+        }
         public override void Destroy(DestroyMode mode = DestroyMode.Vanish) =>
             Set(typeof(Thing), this, "mapIndexOrState", (sbyte)-2);
     }
@@ -34,6 +39,11 @@ internal static partial class Program
         new System.Collections.Generic.List<IntVec3> { center };
     static bool PersonnelExplosionCellBoundary(IntVec3 center, ref System.Collections.Generic.List<IntVec3> __result)
     { __result = PersonnelExplosionCells(center); return false; }
+    static SpaceDamageSource personnelExplosionSource;
+    static void ObservePersonnelExplosionSource()
+    {
+        SpaceDamageSource.TryGetCurrent(new DamageInfo(DamageDefOf.Bomb, 1f), out personnelExplosionSource);
+    }
 
     static void CheckPersonnelImpactCell(UniverseManager universe)
     {
@@ -91,27 +101,34 @@ internal static partial class Program
             Check(nativeOwner?.Payload?.Entity == projectile, "native impact fixture owns its real projectile payload");
             nativeFlight = CollisionFlight(universe, nativeOwner, def, Vector3.forward);
             nativeFlight.GetType().GetField("nativeProjectile").SetValue(nativeFlight, projectile);
+            var expectedSource = new SpaceDamageSource(
+                new DriveSubject(65124, 65125, DriveSubjectKind.Foundation));
+            nativeFlight.GetType().GetField("damageSource").SetValue(nativeFlight, expectedSource);
             patch.Patch(AccessTools.Method(typeof(GenSpawn), nameof(GenSpawn.Spawn),
                 new[] { typeof(Thing), typeof(IntVec3), typeof(Map), typeof(WipeMode) }),
                 prefix: new HarmonyMethod(typeof(Program), nameof(SpawnPersonnelImpactProbe)));
             Call(universe.Projectiles, "QueueNativeImpact", nativeFlight, frame, pawn, damageCell, frame.pose.position, Vector2.right);
             foreach (Action action in Actions(universe).ToArray()) { Actions(universe).Remove(action); action(); }
-            Check(projectile.hit == pawn && projectile.Destroyed,
-                "confirmed personnel contact survives deferred validation and reaches the original virtual Impact with the real Pawn");
+            Check(projectile.hit == pawn && projectile.Destroyed
+                && projectile.source.Attacker == expectedSource.Attacker,
+                "confirmed personnel contact replays native Impact with the real Pawn and firing-ship identity");
             patch.Patch(AccessTools.Method(typeof(GenExplosion), nameof(GenExplosion.DoExplosion)),
                 prefix: new HarmonyMethod(typeof(Program), nameof(CollisionExplosion)));
+            patch.Patch(AccessTools.Method(typeof(GenExplosion), nameof(GenExplosion.DoExplosion)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(ObservePersonnelExplosionSource)));
             patch.Patch(AccessTools.Method(typeof(SpaceImpactEffects), "HighExplosiveCells"),
                 prefix: new HarmonyMethod(typeof(Program), nameof(PersonnelExplosionCellBoundary)));
             var part = new ImpactOutcomePart { damageDef = DamageDefOf.Bomb, highExplosive = new HighExplosiveProfile {
                 damageByMass = new SimpleCurve { new CurvePoint(1, 32) },
                 radiusByMass = new SimpleCurve { new CurvePoint(1, .75f) } } };
             var evt = new SpaceCollision.ImpactEvent { defender = frame, defenderBuilding = pawn,
-                hitCell = damageCell, mass = 1, projectileDef = def };
+                hitCell = damageCell, mass = 1, projectileDef = def, damageSource = expectedSource };
             part.kind = ImpactEffectKind.DamageMap;
             SpaceImpactEffects.ApplyToDefender(evt, part);
             Check(collisionExplosions.Count == explosionsBefore + 1
-                && collisionExplosions.Last().cell == pawn.Position && collisionExplosions.Last().amount == 32,
-                "personnel damage cell reaches the real high-explosive map endpoint with positive damage");
+                && collisionExplosions.Last().cell == pawn.Position && collisionExplosions.Last().amount == 32
+                && personnelExplosionSource.Attacker == expectedSource.Attacker,
+                "personnel damage cell reaches the real high-explosive endpoint with firing-ship attribution");
             ray[1] = new Vector2(-2, 2);
             Check(!(bool)Call(view, "TryRay", ray) && collisionExplosions.Count == explosionsBefore + 1,
                 "a ray missing personnel produces no contact or extra explosion");
@@ -197,8 +214,28 @@ internal static partial class Program
                 .Any(i => i.opcode.FlowControl == System.Reflection.Emit.FlowControl.Cond_Branch);
     }
 
+    static void CheckSpaceDamageAttribution(UniverseManager universe)
+    {
+        var expected = new SpaceDamageSource(new DriveSubject(771, 772, DriveSubjectKind.Foundation));
+        object service = AccessTools.Property(typeof(UniverseManager), "DamageSources").GetValue(universe);
+        IDisposable scope = (IDisposable)Call(service, "Enter", expected);
+        try
+        {
+            var damage = new DamageInfo(DamageDefOf.Bullet, 1f);
+            Check(SpaceDamageSource.TryGetCurrent(damage, out SpaceDamageSource actual)
+                && actual.Attacker == expected.Attacker
+                && actual.CombatTarget.Kind == CombatTargetKind.Ship
+                && actual.CombatTarget.Ship == expected.Attacker,
+                "damage callbacks can retain the firing ship identity as a counterattack target");
+        }
+        finally { scope.Dispose(); }
+        Check(!SpaceDamageSource.TryGetCurrent(new DamageInfo(DamageDefOf.Bullet, 1f), out _),
+            "ship damage attribution is scoped to the real damage call stack");
+    }
+
     static void CheckPawnSpaceflight(UniverseManager universe)
     {
+        CheckSpaceDamageAttribution(universe);
         CheckPersonnelHitChance();
         CheckPersonnelImpactCell(universe);
         var foundation = new DriveSubject(41, 77, DriveSubjectKind.Foundation);

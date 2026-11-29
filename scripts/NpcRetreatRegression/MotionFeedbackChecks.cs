@@ -93,15 +93,16 @@ internal static partial class Program
                 OrbitSphere.GridAngles(ship.pose.position, out double lat, out double lon);
                 Check(OrbitSphere.Offset(ship.pose.position, OrbitSphere.GridPoint(lat, lon)).magnitude < 0.01f,
                     "absolute grid coordinates round-trip through the authoritative orbit sphere");
-                Type grid = typeof(SpaceProjectileService).Assembly.GetType("DeltaV.SpaceCoordinateGrid");
-                double Spacing(double n) => (double)AccessTools.Method(grid, "Step").Invoke(null, new object[] { n });
-                Check(Spacing(4.1) == 8 && Spacing(8) == 8 && Spacing(8.1) == 16,
-                    "zoom density changes retain nested absolute grid lines");
-                double angular = (double)AccessTools.Method(grid, "AngularStep").Invoke(null, new object[] { 0.0123 });
+                double Spacing(double n) => (double)AccessTools.Method(typeof(OrbitSphere), "GridStepCells")
+                    .Invoke(null, new object[] { n });
+                Check(Spacing(1.9) == 1 && Spacing(2) == 2 && Spacing(4.9) == 2
+                    && Spacing(5) == 5 && Spacing(9.9) == 5 && Spacing(10) == 10,
+                    "zoom density changes retain the shared 1-2-5 absolute grid steps");
+                double angular = (double)AccessTools.Method(typeof(OrbitSphere), "GridLongitudeStep")
+                    .Invoke(null, new object[] { 0.0123, 0.41 });
                 double turns = Math.PI * 2 / angular;
-                Check(Math.Abs(turns - Math.Round(turns)) < 1e-8
-                    && Math.Abs(Math.PI / 2 / angular - Math.Round(Math.PI / 2 / angular)) < 1e-8,
-                    "grid spacing joins exactly at longitude seam and latitude poles");
+                Check(Math.Abs(turns - Math.Round(turns)) < 1e-8,
+                    "longitude grid spacing joins exactly at the longitude seam");
             }
             finally { universe.objects.Remove(ship); Find.Maps.Remove(map); }
             Call(service, "ResetMotionFeedback");

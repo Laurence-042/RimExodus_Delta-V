@@ -108,9 +108,11 @@ namespace DeltaV
                 () => NativeSpaceProjectilePatchTargets.ProjectileMethods(nameof(Projectile.Launch),
                     NativeSpaceProjectilePatchTargets.LaunchParameters), postfix: "Postfix");
             yield return Spec("native projectile tick", typeof(Patch_NativeSpaceProjectile_Tick),
-                () => NativeSpaceProjectilePatchTargets.ProjectileMethods("Tick", Type.EmptyTypes), prefix: "Prefix");
+                () => NativeSpaceProjectilePatchTargets.ProjectileMethods("Tick", Type.EmptyTypes),
+                prefix: "Prefix", postfix: "Postfix");
             yield return Spec("native projectile interval tick", typeof(Patch_NativeSpaceProjectile_TickInterval),
-                () => NativeSpaceProjectilePatchTargets.ProjectileMethods("TickInterval", new[] { typeof(int) }), prefix: "Prefix");
+                () => NativeSpaceProjectilePatchTargets.ProjectileMethods("TickInterval", new[] { typeof(int) }),
+                prefix: "Prefix", postfix: "Postfix");
             yield return Spec("native weapon cast gate", typeof(Patch_NativeSpaceWeapon_TryStartCastOn),
                 NativeSpaceProjectilePatchTargets.VerbCastMethods, prefix: "Prefix");
             yield return Spec("native weapon shoot-line exemption", typeof(Patch_Verb_ProtocolCellExemption),

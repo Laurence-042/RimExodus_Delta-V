@@ -35,6 +35,8 @@ namespace DeltaV
             internal int warmupReadyTick = -1;
             internal bool warmupIndicatorActive;
             internal int expiresTick;
+            internal float timedFuseDistance = -1f;
+            internal SpaceDamageSource damageSource;
             // A consumed source shot (TryCastShot returned true) versus any Launch it registered.
             internal bool shotReported;
             internal bool launched;
@@ -61,12 +63,16 @@ namespace DeltaV
             internal float spreadReferenceRange;
             internal float syntheticSpreadAngle;
             internal bool authorized;
+            internal float timedFuseDistance = -1f;
+            internal SpaceDamageSource damageSource;
         }
 
         private readonly Dictionary<Verb, NativeFireAuthorization> nativeVerbAuthorizations =
             new Dictionary<Verb, NativeFireAuthorization>();
         private readonly Dictionary<CompSpaceWeapon, NativeFireAuthorization> nativeWeaponAuthorizations =
             new Dictionary<CompSpaceWeapon, NativeFireAuthorization>();
+        private readonly Dictionary<CompSpaceWeapon, (float fuse, SpaceDamageSource source)> nativeProgramming =
+            new Dictionary<CompSpaceWeapon, (float, SpaceDamageSource)>();
         private readonly Dictionary<Verse.Projectile, NativeLaunchRecord> pendingNativeProjectiles =
             new Dictionary<Verse.Projectile, NativeLaunchRecord>();
 
@@ -94,7 +100,8 @@ namespace DeltaV
 
         internal void AuthorizeNativeFire(Verb verb, CompSpaceWeapon weapon, Map sourceMap,
             Vector2 fallbackDirection, float range, Vector2 placeholderCenter,
-            float spreadReferenceRange, int durationTicks)
+            float spreadReferenceRange, int durationTicks, float timedFuseDistance = -1f,
+            SpaceDamageSource damageSource = default)
         {
             if (verb == null || sourceMap == null) return;
             if (fallbackDirection.sqrMagnitude < 1e-8f) fallbackDirection = Vector2.up;
@@ -109,15 +116,35 @@ namespace DeltaV
                 placeholderCenter = placeholderCenter,
                 spreadReferenceRange = Mathf.Max(1f, spreadReferenceRange),
                 degenerateSpreadAngles = BuildDegenerateSpreadAngles(verb, spreadReferenceRange),
+                timedFuseDistance = timedFuseDistance,
+                damageSource = damageSource,
                 expiresTick = Find.TickManager.TicksGame + Mathf.Max(2, durationTicks)
             };
             if (nativeVerbAuthorizations.TryGetValue(verb, out NativeFireAuthorization previous))
-                RemoveNativeAuthorization(previous);
+                RemoveNativeAuthorization(previous, clearProgramming: false);
             authorization.protocolCell = new IntVec3(Mathf.FloorToInt(placeholderCenter.x), 0,
                 Mathf.FloorToInt(placeholderCenter.y));
             nativeVerbAuthorizations[verb] = authorization;
             nativeAuthorizationCount++;
-            if (weapon != null) nativeWeaponAuthorizations[weapon] = authorization;
+            if (weapon != null)
+            {
+                nativeWeaponAuthorizations[weapon] = authorization;
+                nativeProgramming[weapon] = (timedFuseDistance, damageSource);
+            }
+        }
+
+        internal bool TryGetNativeProgramming(CompSpaceWeapon weapon, out float timedFuseDistance,
+            out SpaceDamageSource damageSource)
+        {
+            if (weapon != null && nativeProgramming.TryGetValue(weapon, out var programming))
+            {
+                timedFuseDistance = programming.fuse;
+                damageSource = programming.source;
+                return true;
+            }
+            timedFuseDistance = -1f;
+            damageSource = default;
+            return false;
         }
 
         internal void CancelNativeFire(Verb verb, CompSpaceWeapon weapon)
@@ -130,7 +157,11 @@ namespace DeltaV
             else
             {
                 if (verb != null) nativeVerbAuthorizations.Remove(verb);
-                if (weapon != null) nativeWeaponAuthorizations.Remove(weapon);
+                if (weapon != null)
+                {
+                    nativeWeaponAuthorizations.Remove(weapon);
+                    nativeProgramming.Remove(weapon);
+                }
             }
         }
 
@@ -139,7 +170,7 @@ namespace DeltaV
             if (verb == null || !nativeVerbAuthorizations.TryGetValue(verb, out NativeFireAuthorization authorization))
                 return false;
             if (authorization.Valid(Find.TickManager.TicksGame)) return true;
-            RemoveNativeAuthorization(authorization);
+            RemoveNativeAuthorization(authorization, clearProgramming: false);
             return false;
         }
 
@@ -256,12 +287,17 @@ namespace DeltaV
             if (nativeWarmupIndicatorCount == 0) nativeWarmupIndicatorDeadline = -1;
         }
 
-        private void RemoveNativeAuthorization(NativeFireAuthorization authorization)
+        private void RemoveNativeAuthorization(NativeFireAuthorization authorization,
+            bool clearProgramming = true)
         {
             if (authorization == null) return;
             if (authorization.verb != null && nativeVerbAuthorizations.Remove(authorization.verb))
                 nativeAuthorizationCount--;
-            if (authorization.weapon != null) nativeWeaponAuthorizations.Remove(authorization.weapon);
+            if (authorization.weapon != null)
+            {
+                nativeWeaponAuthorizations.Remove(authorization.weapon);
+                if (clearProgramming) nativeProgramming.Remove(authorization.weapon);
+            }
             RetireNativeWarmupIndicator(authorization);
         }
 
@@ -326,7 +362,9 @@ namespace DeltaV
                 placeholderCenter = authorization?.placeholderCenter ?? Vector2.zero,
                 spreadReferenceRange = authorization?.spreadReferenceRange ?? 1f,
                 syntheticSpreadAngle = syntheticSpreadAngle,
-                authorized = authorization != null
+                authorized = authorization != null,
+                timedFuseDistance = authorization?.timedFuseDistance ?? -1f,
+                damageSource = authorization?.damageSource ?? default
             };
             nativePendingCount++;
             pendingNativeProjectiles.Add(projectile, record);
@@ -475,6 +513,8 @@ namespace DeltaV
             flight.damageScale = Mathf.Max(0f, projectile.DamageAmount);
             flight.energyFraction = flight.armorPenetrationScale = 1f;
             flight.mass = flight.beamEnergyScale = 1f;
+            flight.timedFuseRemaining = record.timedFuseDistance;
+            flight.damageSource = record.damageSource;
             projectiles.Add(flight);
             if (AutoSpaceWeaponDefGenerator.HasCustomFlight(projectile.GetType()))
                 AutoSpaceWeaponTurretBridge.NotifyNativeCustomFlight(record.weapon, projectile);
@@ -521,10 +561,13 @@ namespace DeltaV
                     {
                         Thing currentHit = hitThing?.Spawned == true && hitThing.Map == targetMap
                             && hitThing.OccupiedRect().Contains(hitCell) ? hitThing : null;
+                        SpaceDamageSource damageSource = flight.damageSource;
                         TransientHandoffResult result = payload.HandoffTransient(thing =>
                             ReplayNativeImpact((Verse.Projectile)thing, targetMap, hitCell,
-                                currentHit, localDirection));
+                                currentHit, localDirection, damageSource, universe));
                         continueFlight = result == TransientHandoffResult.Returned;
+                        if (result == TransientHandoffResult.Placed)
+                            universe.DamageSources.TrackNative(flight.nativeProjectile, damageSource);
                         if (result == TransientHandoffResult.Rejected)
                             Log.Error($"[DeltaV] Native projectile #{expectedId} could not be handed to its impact map.");
                     }
@@ -563,8 +606,10 @@ namespace DeltaV
         }
 
         private static TransientHandoffDisposition ReplayNativeImpact(Verse.Projectile projectile,
-            Map map, IntVec3 cell, Thing hitThing, Vector2 localDirection)
+            Map map, IntVec3 cell, Thing hitThing, Vector2 localDirection,
+            SpaceDamageSource damageSource, UniverseManager universe)
         {
+            using var attribution = universe.DamageSources.Enter(damageSource);
             if (localDirection.sqrMagnitude < 1e-8f) localDirection = Vector2.up;
             localDirection.Normalize();
             Vector3 destination = cell.ToVector3Shifted();
@@ -617,6 +662,7 @@ namespace DeltaV
             pendingNativeProjectiles.Clear();
             nativeVerbAuthorizations.Clear();
             nativeWeaponAuthorizations.Clear();
+            nativeProgramming.Clear();
             nativeAuthorizationCount = 0;
             nativeWarmupIndicatorCount = 0;
             nativeWarmupIndicatorDeadline = -1;

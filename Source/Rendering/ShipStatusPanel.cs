@@ -604,9 +604,28 @@ namespace DeltaV
                             ShipFireControlMode mode = modes[i];
                             var modeRect = new Rect(i * (modeWidth + 4f), lineY, modeWidth, 27f);
                             bool supported = selected.SupportsFireControlMode(mode);
-                            if (DeltaVPanelStyle.Button(modeRect, ("DeltaV_FireControl" + mode).Translate(),
+                            bool manualDropdown = mode == ShipFireControlMode.Manual && !selected.IsPersonnel;
+                            ShipManualFireMode manualMode = universe.Controls.ManualFireModeFor(selected);
+                            string label = manualDropdown
+                                ? ("DeltaV_ManualFire" + manualMode).Translate() + "  ▾"
+                                : ("DeltaV_FireControl" + mode).Translate();
+                            if (DeltaVPanelStyle.Button(modeRect, label,
                                 selected: mode == currentMode, enabled: supported, font: GameFont.Small))
-                                universe.Controls.SetFireControlMode(selected, mode);
+                            {
+                                if (!manualDropdown)
+                                    universe.Controls.SetFireControlMode(selected, mode);
+                                else
+                                {
+                                    var options = new List<FloatMenuOption>();
+                                    foreach (ShipManualFireMode choice in System.Enum.GetValues(typeof(ShipManualFireMode)))
+                                    {
+                                        ShipManualFireMode selectedMode = choice;
+                                        options.Add(new FloatMenuOption(("DeltaV_ManualFire" + choice).Translate(),
+                                            () => universe.Controls.SetManualFireMode(selected, selectedMode)));
+                                    }
+                                    Find.WindowStack.Add(new FloatMenu(options));
+                                }
+                            }
                             TooltipHandler.TipRegion(modeRect, "DeltaV_PanelFireControlTip".Translate());
                         }
                         lineY += 33f;

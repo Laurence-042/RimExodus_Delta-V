@@ -416,6 +416,14 @@ namespace DeltaV
         public static float ApplyToDefender(SpaceCollision.ImpactEvent evt, ImpactOutcomePart part,
             float durabilityScale = 1f)
         {
+            using var attribution = Current.Game?.GetComponent<UniverseManager>()?.DamageSources
+                .Enter(evt?.damageSource ?? default) ?? default;
+            return ApplyToDefenderCore(evt, part, durabilityScale);
+        }
+
+        private static float ApplyToDefenderCore(SpaceCollision.ImpactEvent evt, ImpactOutcomePart part,
+            float durabilityScale)
+        {
             if (part == null || evt.defender == null) return 0f;
             var target = evt.Target;
             if (!target.Valid) return 0f;

@@ -391,7 +391,9 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_PanelFireControl>Fire control: {0}</DeltaV_PanelFireControl>
   <DeltaV_FireControlAutomatic>Automatic</DeltaV_FireControlAutomatic>
   <DeltaV_FireControlManual>Manual focus fire</DeltaV_FireControlManual>
-  <DeltaV_PanelFireControlTip>Once weapons are armed, choose automatic, manual focus fire, or hold fire. Manual uses LMB for active main groups and RMB for active secondary groups. Hold fire keeps weapons armed, powered, and staffed but stops all weapons, including point defense and continuous tools. Weapon groups stay unchanged. EVA supports manual and hold fire only.</DeltaV_PanelFireControlTip>
+  <DeltaV_ManualFireStandard>Standard</DeltaV_ManualFireStandard>
+  <DeltaV_ManualFirePrecisionStrike>Precision strike</DeltaV_ManualFirePrecisionStrike>
+  <DeltaV_PanelFireControlTip>Once weapons are armed, choose automatic, manual focus fire, or hold fire. The manual dropdown selects standard fire or precision strike; precision strike attempts to hit non-space terrain at the mouse-designated distance. Manual uses LMB for active main groups and RMB for active secondary groups. Hold fire keeps weapons armed, powered, and staffed but stops all weapons, including point defense and continuous tools. Weapon groups stay unchanged. EVA supports manual and hold fire only.</DeltaV_PanelFireControlTip>
   <DeltaV_PanelAutoManeuver>Auto combat maneuver: {0}</DeltaV_PanelAutoManeuver>
   <DeltaV_PanelAutoManeuverTip>Orbit a hostile ship using automatic combat positioning. Enabling replaces the current autopilot task, including docking or waypoint guidance, but keeps the docking plan. A flight key takes manual control. This setting resets after loading.</DeltaV_PanelAutoManeuverTip>
   <DeltaV_PanelWeaponGroupTip>{0} set, group {1}. Click to toggle whether this group is active. Only active groups fire, and they receive gunner priority when crew is short.</DeltaV_PanelWeaponGroupTip>

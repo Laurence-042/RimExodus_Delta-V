@@ -358,6 +358,10 @@ namespace DeltaV
         public ShipFireControlMode FireControlModeFor(ShipBase ship) => ship.IsValid
             ? ship.EffectiveFireControlMode : ShipFireControlMode.Automatic;
 
+        public ShipManualFireMode ManualFireModeFor(ShipBase ship) => ship.IsValid
+            ? ship.Combat?.manualFireMode ?? ShipManualFireMode.Standard
+            : ShipManualFireMode.Standard;
+
         public bool AimSessionOnFocusedMap
         {
             get
@@ -421,6 +425,14 @@ namespace DeltaV
             SyncManualAimSelection();
             if (ship.Combat.fireControlMode == ShipFireControlMode.Automatic)
                 player.DecideAutoCombat(ship);
+        }
+
+        public void SetManualFireMode(ShipBase ship, ShipManualFireMode mode)
+        {
+            if (!ship.IsValid || ship.Combat == null || !WeaponsArmed(ship)
+                || !ship.SupportsFireControlMode(ShipFireControlMode.Manual)) return;
+            ship.Combat.manualFireMode = mode;
+            SetFireControlMode(ship, ShipFireControlMode.Manual);
         }
 
         public void ToggleFireControl(ShipBase ship)

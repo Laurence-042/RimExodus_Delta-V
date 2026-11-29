@@ -55,6 +55,8 @@ namespace DeltaV
         public float coldLaunchSpeed;
         public float damageScale = 1f;
         public float armorPenetrationScale = 1f;
+        public float timedFuseDistance = -1f;
+        public SpaceDamageSource damageSource;
         public int skill;
         private SpaceWeaponParameters parameters;
         private bool hasParameters;
@@ -135,7 +137,8 @@ namespace DeltaV
             OrbitSphere.Basis(muzzleUniverse, out Vector3 east, out Vector3 north);
             Vector3 directionWorld = east * tangent.x + north * tangent.y;
             var spec = new SpaceProjectileLaunchSpec(speed, ignitionDelayTicks,
-                coldLaunchSpeed, damageScale, armorPenetrationScale, parameters.mass, parameters.power);
+                coldLaunchSpeed, damageScale, armorPenetrationScale, parameters.mass, parameters.power,
+                timedFuseDistance: timedFuseDistance, damageSource: damageSource);
             bool traceCannon = DeltaVLog.Enabled(DeltaVLogModule.Development)
                 && weapon.WeaponProps.projectileDef == DeltaVDefOf.DeltaV_Projectile_Cannon
                 && guidanceTarget.Kind == CombatTargetKind.Ship;
@@ -185,6 +188,10 @@ namespace DeltaV
 
             muzzleMap = parameters.aim.MuzzleMap;
             muzzleUniverse = parameters.aim.Muzzle;
+            ShipBase owner = weapon.OwnerShip;
+            damageSource = SpaceDamageSource.From(owner, container);
+            timedFuseDistance = manualFire && owner?.Combat?.manualFireMode == ShipManualFireMode.PrecisionStrike
+                ? OrbitSphere.ArcCells(muzzleUniverse, aimPoint) : -1f;
             float baseAngle = ShipOrientation.AngleFromRot4(weapon.parent.Rotation);
             if (!manualFire || weapon.coverage.range > 0f)
             {
@@ -253,7 +260,7 @@ namespace DeltaV
                 ? weapon.OwnerShip.Identity.InContainer(container.objectId) : default;
             var spec = new SpaceProjectileLaunchSpec(speed, 0, speed, damageScale,
                 armorPenetrationScale, parameters.mass / weapon.WeaponProps.projectilesPerShot,
-                parameters.power, selfFire);
+                parameters.power, selfFire, timedFuseDistance, damageSource);
             OrbitSphere.Basis(muzzleUniverse, out Vector3 east, out Vector3 north);
             for (int i = 0; i < weapon.WeaponProps.projectilesPerShot; i++)
             {

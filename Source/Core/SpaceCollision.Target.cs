@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RimWorld;
 using UnityEngine;
 using Verse;
 
@@ -127,6 +128,34 @@ namespace DeltaV
                 return kind != SpaceCellKind.Empty;
             }
 
+            internal bool TryTimedTerrain(Vector3 universePoint, Vector2 universeDirection,
+                out RayContact contact, out Vector2 localDirection)
+            {
+                contact = default;
+                localDirection = default;
+                if (!HasRigidStructure) return false;
+                Vector2 local = FromUniverse(universePoint);
+                Vector2 backend = ToBackend(local);
+                IntVec3 cell = new IntVec3(Mathf.FloorToInt(backend.x), 0,
+                    Mathf.FloorToInt(backend.y));
+                if (!cell.InBounds(map)
+                    || !SubstructureOwnership.IsSupportTerrain(map.terrainGrid.TerrainAt(cell))) return false;
+
+                Thing occupant = null;
+                List<Thing> things = map.thingGrid.ThingsListAtFast(cell);
+                for (int i = 0; i < things.Count; i++)
+                {
+                    if (things[i] is not Pawn pawn || pawn.Destroyed || !pawn.Spawned || pawn.Dead) continue;
+                    if (occupant == null || pawn.thingIDNumber < occupant.thingIDNumber) occupant = pawn;
+                }
+                localDirection = DirectionFromUniverse(universePoint, universeDirection);
+                if (localDirection.sqrMagnitude < 1e-8f) localDirection = Vector2.up;
+                localDirection.Normalize();
+                contact = new RayContact(local, -localDirection, cell,
+                    occupant != null ? SpaceCellKind.Building : SpaceCellKind.Substructure, occupant);
+                return true;
+            }
+
             internal float ApplyDamage(IntVec3 cell, Thing thing, ImpactOutcomePart part, float amount,
                 float penetration, DamageDef damage, Thing instigator, ThingDef projectile, Vector2 local)
             {
@@ -138,7 +167,9 @@ namespace DeltaV
                     penetration, -1f, instigator, null, projectile);
                 if (explosive)
                 {
-                    Current.Game.GetComponent<UniverseManager>().Projectiles.QueueMissileDamage(owner, info, local);
+                    UniverseManager universe = Current.Game.GetComponent<UniverseManager>();
+                    SpaceDamageSource.TryGetCurrent(info, out SpaceDamageSource source);
+                    universe.Projectiles.QueueMissileDamage(owner, info, local, source);
                     return 0f;
                 }
                 float consumed = ApplyResolvedDamage(entity, info);

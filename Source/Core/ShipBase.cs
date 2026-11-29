@@ -313,6 +313,7 @@ namespace DeltaV
 
         public bool weaponsArmed;
         public ShipFireControlMode fireControlMode = ShipFireControlMode.Automatic;
+        public ShipManualFireMode manualFireMode = ShipManualFireMode.Standard;
         public int weaponGroupsMain = AllWeaponGroups, weaponGroupsSecondary = AllWeaponGroups;
         public int WeaponGroupMask(SpaceWeaponSalvoSet set) =>
             set == SpaceWeaponSalvoSet.Main ? weaponGroupsMain : weaponGroupsSecondary;
@@ -325,6 +326,7 @@ namespace DeltaV
         {
             Scribe_Values.Look(ref weaponsArmed, "weaponsArmed", false);
             Scribe_Values.Look(ref fireControlMode, "fireControlMode", ShipFireControlMode.Automatic);
+            Scribe_Values.Look(ref manualFireMode, "manualFireMode", ShipManualFireMode.Standard);
             Scribe_Values.Look(ref weaponGroupsMain, "weaponGroupsMain", AllWeaponGroups);
             Scribe_Values.Look(ref weaponGroupsSecondary, "weaponGroupsSecondary", AllWeaponGroups);
         }

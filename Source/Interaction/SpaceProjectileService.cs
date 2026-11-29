@@ -17,10 +17,13 @@ namespace DeltaV
         public readonly float armorPenetrationScale;
         public readonly float mass, beamEnergyScale;
         public readonly DriveSubject selfFire;
+        public readonly float timedFuseDistance;
+        public readonly SpaceDamageSource damageSource;
 
         public SpaceProjectileLaunchSpec(float speed, int coldLaunchTicks, float coldLaunchSpeed,
             float damageScale = 1f, float armorPenetrationScale = 1f, float mass = 1f, float beamEnergyScale = 1f,
-            DriveSubject selfFire = default)
+            DriveSubject selfFire = default, float timedFuseDistance = -1f,
+            SpaceDamageSource damageSource = default)
         {
             this.speed = speed;
             this.coldLaunchTicks = coldLaunchTicks;
@@ -28,6 +31,8 @@ namespace DeltaV
             this.damageScale = damageScale;
             this.armorPenetrationScale = armorPenetrationScale;
             this.mass = mass; this.beamEnergyScale = beamEnergyScale; this.selfFire = selfFire;
+            this.timedFuseDistance = timedFuseDistance;
+            this.damageSource = damageSource;
         }
 
         public static SpaceProjectileLaunchSpec FromDef(CompProperties_SpaceProjectile props,
@@ -135,6 +140,8 @@ namespace DeltaV
             public float damageScale = 1f, energyFraction = 1f;
             public float armorPenetrationScale = 1f;
             public float mass = 1f, beamEnergyScale = 1f;
+            public float timedFuseRemaining = -1f;
+            public SpaceDamageSource damageSource;
             public CannonShotTrace cannonTrace;
             // Non-persistent certificate that the projectile cannot reach any legal target
             // before this conservative clearance has been consumed by relative motion.
@@ -431,6 +438,8 @@ namespace DeltaV
             projectile.energyFraction = 1f;
             projectile.armorPenetrationScale = launchSpec.armorPenetrationScale;
             projectile.mass = launchSpec.mass; projectile.beamEnergyScale = launchSpec.beamEnergyScale;
+            projectile.timedFuseRemaining = launchSpec.timedFuseDistance;
+            projectile.damageSource = launchSpec.damageSource;
             projectiles.Add(projectile);
             if (diagnosticAim.HasValue && missileTarget.Kind == CombatTargetKind.Ship
                 && CombatTarget.ForShip(missileTarget.Ship).TryResolve(universe, out var aimed)
@@ -692,11 +701,13 @@ namespace DeltaV
         /// 有限加速度、积分随即位移，SpaceCollision 在积分后扫掠——先动后撞，§3.3）。
         /// prevPosition 在此记录（扫掠段起点 = 积分前位姿）。
         /// </summary>
-        private readonly Queue<(int tick, SpaceObject target, int version, DamageInfo damage, Vector2 local)> delayedMissileDamage
-            = new Queue<(int, SpaceObject, int, DamageInfo, Vector2)>();
+        private readonly Queue<(int tick, SpaceObject target, int version, DamageInfo damage,
+            Vector2 local, SpaceDamageSource source)> delayedMissileDamage
+            = new Queue<(int, SpaceObject, int, DamageInfo, Vector2, SpaceDamageSource)>();
 
-        internal void QueueMissileDamage(SpaceObject target, DamageInfo damage, Vector2 local) =>
-            delayedMissileDamage.Enqueue((Find.TickManager.TicksGame + 1, target, target.RepresentationVersion, damage, local));
+        internal void QueueMissileDamage(SpaceObject target, DamageInfo damage, Vector2 local,
+            SpaceDamageSource source) => delayedMissileDamage.Enqueue((Find.TickManager.TicksGame + 1,
+                target, target.RepresentationVersion, damage, local, source));
 
         public void Tick()
         {
@@ -709,7 +720,8 @@ namespace DeltaV
                     || hit.target.RepresentationVersion != hit.version) continue;
                 var target = SpaceCollision.TargetView.Of(hit.target);
                 if (!target.Valid) continue;
-                target.ApplyResolvedDamage(null, hit.damage);
+                using (universe.DamageSources.Enter(hit.source))
+                    target.ApplyResolvedDamage(null, hit.damage);
                 if (!target.Valid)
                     RegisterImpactFx(new SpaceCollision.VisualContact
                     {
@@ -946,6 +958,7 @@ namespace DeltaV
                     continue;
                 }
                 bool forceExact = p.laser || p.hardDockingActive || p.launchSweepStart.HasValue
+                    || FuseCrossesSweep(p)
                     || p.cannonTrace is { reported: false };
                 AddProjectileSweep(p, targetContainer);
                 p.collisionCheckedThisTick = RequiresExactCollision(p, forceExact, ref invalidations);
@@ -957,6 +970,11 @@ namespace DeltaV
                 }
                 else
                 {
+                    if (p.timedFuseRemaining >= 0f)
+                    {
+                        p.timedFuseRemaining -= OrbitSphere.ArcCells(p.body.from, p.body.to);
+                        p.body.timedFuseRemaining = p.timedFuseRemaining;
+                    }
                     p.collisionSkipStreak++;
                     if (p.collisionSkipStreak > maxSkipStreak) maxSkipStreak = p.collisionSkipStreak;
                     skippedChecks++;
@@ -992,6 +1010,7 @@ namespace DeltaV
                 if (p.dead) continue;
                 // 碰撞链已经扣过一次冲击预算；速度与弹药穿甲系数不再重复衰减。
                 p.energyFraction = p.body.energyFraction;
+                p.timedFuseRemaining = p.body.timedFuseActive ? p.body.timedFuseRemaining : -1f;
                 if (p.body.didContinue) p.container.pose.position = p.body.to;
             }
             // 激光当 tick 消费完毕：视觉线段（命中点或全射程）+ 销毁。
@@ -1038,6 +1057,9 @@ namespace DeltaV
             body.ignoreNonHostileProjectiles = !p.reflectedByShield;
             body.launcher = p.launcher;
             body.weapon = p.weapon;
+            body.damageSource = p.damageSource;
+            body.timedFuseActive = p.timedFuseRemaining >= 0f;
+            body.timedFuseRemaining = p.timedFuseRemaining;
             body.dead = false;
             body.resolvedHit = false;
             body.onVisualContact = p.cannonTrace is { reported: false } trace
@@ -1115,6 +1137,15 @@ namespace DeltaV
             };
             sweepScratch.Add(p);
             if (body.attacker != null) collisionBodies[body.attacker] = body;
+        }
+
+        private static bool FuseCrossesSweep(Projectile projectile)
+        {
+            if (projectile.timedFuseRemaining < 0f || projectile.container == null) return false;
+            Vector3 from = projectile.laser ? projectile.laserFrom
+                : projectile.launchSweepStart ?? projectile.prevPosition;
+            Vector3 to = projectile.laser ? projectile.laserTo : projectile.container.pose.position;
+            return projectile.timedFuseRemaining <= OrbitSphere.ArcCells(from, to) + 1e-4f;
         }
 
         private void SampleCannonTrace(Projectile p)
@@ -1339,6 +1370,8 @@ namespace DeltaV
             p.motorThrusting = false;
             p.damageScale = p.energyFraction = 1f;
             p.armorPenetrationScale = p.mass = p.beamEnergyScale = 1f;
+            p.timedFuseRemaining = -1f;
+            p.damageSource = default;
             p.cannonTrace = null;
             p.collisionClearance = 0f;
             p.collisionTargetEpoch = 0;
@@ -1359,6 +1392,9 @@ namespace DeltaV
             p.body.noseForwardOffset = 0f;
             p.body.launcher = null;
             p.body.weapon = null;
+            p.body.damageSource = default;
+            p.body.timedFuseActive = false;
+            p.body.timedFuseRemaining = -1f;
             p.body.onSelfDestruct = null;
             p.body.onStructureImpact = null;
             p.body.onVisualContact = null;

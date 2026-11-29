@@ -391,7 +391,9 @@
   <DeltaV_PanelFireControl>火控：{0}</DeltaV_PanelFireControl>
   <DeltaV_FireControlAutomatic>自动</DeltaV_FireControlAutomatic>
   <DeltaV_FireControlManual>手动集火</DeltaV_FireControlManual>
-  <DeltaV_PanelFireControlTip>武装启用后选择自动、手动集火或停火。手动时左键射击主套激活组，右键射击副套激活组。停火仍保持武装、供电和炮手岗位，但停止所有武器，包括点防和持续工具；武器组设置不变。EVA 仅支持手动与停火。</DeltaV_PanelFireControlTip>
+  <DeltaV_ManualFireStandard>常规</DeltaV_ManualFireStandard>
+  <DeltaV_ManualFirePrecisionStrike>精确打击</DeltaV_ManualFirePrecisionStrike>
+  <DeltaV_PanelFireControlTip>武装启用后选择自动、手动集火或停火。手动集火下拉可选常规或精确打击；精确打击会在鼠标指定距离尝试命中非太空地形。手动时左键射击主套激活组，右键射击副套激活组。停火仍保持武装、供电和炮手岗位，但停止所有武器，包括点防和持续工具；武器组设置不变。EVA 仅支持手动与停火。</DeltaV_PanelFireControlTip>
   <DeltaV_PanelAutoManeuver>自动战斗机动：{0}</DeltaV_PanelAutoManeuver>
   <DeltaV_PanelAutoManeuverTip>自动围绕敌对飞船选择战斗站位。开启时替换现有自动驾驶任务（包括对接或航点制导），但保留对接计划；驾驶键可接管手操。读档后此开关复位。</DeltaV_PanelAutoManeuverTip>
   <DeltaV_PanelWeaponGroupTip>{0}套 第 {1} 组。点击切换该组是否激活；只有激活组会被射击，人手不足时也会优先分配炮手。</DeltaV_PanelWeaponGroupTip>

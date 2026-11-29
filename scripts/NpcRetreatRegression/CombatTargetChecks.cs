@@ -28,6 +28,16 @@ internal static partial class Program
 
     static void CheckCombatTargets(UniverseManager universe, Faction player, Faction enemy)
     {
+        var manualState = new ShipCombatState();
+        Check(manualState.manualFireMode == ShipManualFireMode.Standard,
+            "new ships preserve standard manual focus fire by default");
+        manualState.manualFireMode = ShipManualFireMode.PrecisionStrike;
+        Check(manualState.manualFireMode == ShipManualFireMode.PrecisionStrike
+            && Enum.GetValues(typeof(ShipManualFireMode)).Length == 2,
+            "precision strike is a distinct persisted manual-fire submode");
+        var savedManual = RoundTripConsole(new CompDeltaVPilotConsole { combat = manualState });
+        Check(savedManual.combat.manualFireMode == ShipManualFireMode.PrecisionStrike,
+            "real Scribe roundtrip preserves the selected manual-fire submode");
         var sourceMap = TestMap(1900);
         var own = new MapSpaceObject(1900, sourceMap, new SpacePose(Vector3.forward, 0f));
         var attacker = new CombatHull(AddTestConsole(sourceMap, player, 1901).Ship);

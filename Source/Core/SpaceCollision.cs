@@ -58,6 +58,9 @@ namespace DeltaV
             /// <summary>伤害归因（TakeDamage/GenExplosion 的 instigator；敌意与战斗日志走原版链路）。</summary>
             public Thing launcher;
             public CompSpaceWeapon weapon;
+            public SpaceDamageSource damageSource;
+            public bool timedFuseActive;
+            public float timedFuseRemaining;
             /// <summary>「自毁」后效执行回调（弹体服务闭包：标记死亡 + 帧边界销毁/归池）。</summary>
             public System.Action onSelfDestruct;
             /// <summary>
@@ -143,6 +146,7 @@ namespace DeltaV
             public ThingDef projectileDef;
             public Thing launcher;
             public CompSpaceWeapon weapon;
+            public SpaceDamageSource damageSource;
             public SpaceObject defender;
             public Thing defenderBuilding;
             public bool defenderIsSubstructure;
@@ -456,9 +460,23 @@ namespace DeltaV
                 SweepContact? sameCell = null;
                 for (int bounce = 0; bounce < 128 && !body.dead; bounce++)
                 {
+                    Vector3 segmentFrom = body.from;
                     SweepContact contact;
                     if (sameCell.HasValue) contact = sameCell.Value;
-                    else if (!TryFindFirstContact(universe, objects, body, ref passed, out contact)) break;
+                    else if (!TryFindFirstContact(universe, objects, body, ref passed, out contact))
+                    {
+                        if (body.timedFuseActive)
+                            body.timedFuseRemaining -= OrbitSphere.ArcCells(segmentFrom, body.to);
+                        break;
+                    }
+
+                    if (contact.timedFuse)
+                    {
+                        body.timedFuseActive = false;
+                        body.timedFuseRemaining = -1f;
+                    }
+                    else if (body.timedFuseActive)
+                        body.timedFuseRemaining -= OrbitSphere.ArcCells(segmentFrom, contact.universePoint);
 
                     body.redirected = false;
                     body.continued = false;
@@ -487,6 +505,7 @@ namespace DeltaV
         {
             if (body.dead) { first = default; return false; }
             SpaceObject source = body.selfFire.key > 0 ? body.excludeContainer : null;
+            bool hasTimedFuse = TryFindTimedFuseContact(universe, objects, body, out SweepContact timedFuse);
             while (true)
             {
                 first = default;
@@ -521,15 +540,30 @@ namespace DeltaV
                     nearest = distance;
                     first = candidate;
                 }
-                if (first.defender == null) return false;
+                if (first.defender == null)
+                {
+                    if (hasTimedFuse) { first = timedFuse; return true; }
+                    return false;
+                }
+
+                // A real collider at the same distance wins. The fuse only replaces a contact
+                // that would otherwise happen strictly farther along the path.
+                if (hasTimedFuse && timedFuse.fraction < nearest)
+                {
+                    first = timedFuse;
+                    return true;
+                }
 
                 RayContact ray = first.ray;
-                if (ray.kind == SpaceCellKind.Empty
+                if (first.timedFuse || ray.kind == SpaceCellKind.Empty
                     || SpaceImpactEffects.HitTest(body.projectileDef, ray.kind, ray.building, first.effect))
                 {
-                    first.ray = ConfirmedStructureContact(first.target.map, ray);
-                    if (first.ray.building != ray.building)
-                        first.effect = SpaceImpactEffects.Resolve(body.projectileDef, first.ray.building.def);
+                    if (!first.timedFuse)
+                    {
+                        first.ray = ConfirmedStructureContact(first.target.map, ray);
+                        if (first.ray.building != ray.building)
+                            first.effect = SpaceImpactEffects.Resolve(body.projectileDef, first.ray.building.def);
+                    }
                     return true;
                 }
 
@@ -546,6 +580,57 @@ namespace DeltaV
                 else
                     (rejected.foundations ??= new HashSet<IntVec3>()).Add(ray.cell);
             }
+        }
+
+        private static bool TryFindTimedFuseContact(UniverseManager universe, List<SpaceObject> objects,
+            SweptBody body, out SweepContact contact)
+        {
+            contact = default;
+            if (!body.timedFuseActive || body.timedFuseRemaining < 0f) return false;
+            Vector2 segment = OrbitSphere.Offset(body.from, body.to);
+            float length = segment.magnitude;
+            if (float.IsNaN(length) || float.IsInfinity(length))
+            {
+                segment = Vector2.zero;
+                length = 0f;
+            }
+            if (body.timedFuseRemaining > length + 1e-4f) return false;
+            Vector2 direction = length > 1e-6f ? segment / length
+                : new Vector2(Mathf.Cos(body.attacker.pose.angle), Mathf.Sin(body.attacker.pose.angle));
+            float along = Mathf.Clamp(body.timedFuseRemaining, 0f, length);
+            Vector3 point = OrbitSphere.Move(body.from, direction * along);
+            float fraction = Mathf.Lerp(body.sweepStartFraction, 1f,
+                length > 1e-6f ? along / length : 0f);
+            bool found = false;
+            for (int i = 0; i < objects.Count; i++)
+            {
+                SpaceObject defender = objects[i];
+                if (defender == null || defender == body.attacker || defender == body.excludeContainer
+                    || defender.IsScattered || universe.Projectiles.CollisionRetired(defender)
+                    || defender.map == null || universe.Generation?.IsGenerating(defender.map) == true) continue;
+                TargetView target = TargetView.Of(defender);
+                if (body.defenderStart?.Invoke(defender, fraction) is SpacePose pose)
+                    target = target.AtPose(pose);
+                if (!target.TryTimedTerrain(point, direction, out RayContact ray,
+                    out Vector2 localDirection)) continue;
+                if (found && defender.objectId >= contact.defender.objectId) continue;
+                found = true;
+                contact = new SweepContact
+                {
+                    target = target,
+                    defender = defender,
+                    ray = ray,
+                    universePoint = point,
+                    direction = localDirection,
+                    fraction = fraction,
+                    remainingLength = Mathf.Max(0f, length - along),
+                    effect = SpaceImpactEffects.Resolve(body.projectileDef, ray.building?.def),
+                    props = body.projectileDef?.GetCompProperties<CompProperties_SpaceProjectile>(),
+                    timedFuse = true
+                };
+            }
+            if (!found) body.timedFuseActive = false;
+            return found;
         }
 
         private static bool AreHostile(Faction first, Faction second)
@@ -571,6 +656,7 @@ namespace DeltaV
             internal float fraction;
             internal SpaceImpactEffectDef effect;
             internal CompProperties_SpaceProjectile props;
+            internal bool timedFuse;
         }
 
         private static bool TrySweepEntity(SweptBody body, TargetView target, HashSet<Thing> passed,
@@ -768,10 +854,11 @@ namespace DeltaV
                 evt.projectileDef = body.projectileDef;
                 evt.launcher = body.launcher;
                 evt.weapon = body.weapon;
+                evt.damageSource = body.damageSource;
                 evt.defender = defender;
                 evt.target = target;
                 evt.defenderBuilding = bestThing;
-                evt.defenderIsSubstructure = bestKind == SpaceCellKind.Substructure;
+                evt.defenderIsSubstructure = !contact.timedFuse && bestKind == SpaceCellKind.Substructure;
                 evt.hitDefenderLocal = target.ToBackend(p);
                 evt.hitCell = bestCell;
                 evt.hitUniverse = contact.universePoint;
@@ -951,6 +1038,7 @@ namespace DeltaV
                 evt.projectileDef = body.projectileDef;
                 evt.launcher = body.launcher;
                 evt.weapon = body.weapon;
+                evt.damageSource = body.damageSource;
                 evt.defender = defender;
                 evt.target = target;
                 evt.hullSource = null;

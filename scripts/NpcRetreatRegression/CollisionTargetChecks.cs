@@ -64,6 +64,14 @@ internal static partial class Program
             "the contact layer enters the common outcome once and uses the map/entity damage adapter");
         Check(Calls(typeof(SpaceImpactEffects), "ApplyStructureDamage", target, "ApplyResolvedDamage"),
             "native map direct damage and entity direct damage share the resolved-damage endpoint");
+        MethodInfo fuseGate = AccessTools.Method(typeof(SpaceProjectileService), "FuseCrossesSweep");
+        var fuseFields = PatchProcessor.GetOriginalInstructions(fuseGate)
+            .Select(instruction => instruction.operand).OfType<FieldInfo>().Select(field => field.Name).ToHashSet();
+        Check(Calls(typeof(SpaceProjectileService), "ResolveCollisionWork", typeof(SpaceProjectileService),
+                "FuseCrossesSweep")
+            && fuseFields.Contains("laserFrom") && fuseFields.Contains("laserTo")
+            && fuseFields.Contains("timedFuseRemaining"),
+            "instant and continuous laser pulses enter the same programmed-distance collision ordering");
     }
     static object CollisionFlight(UniverseManager universe, SpaceObject owner, ThingDef def, Vector3 from, Thing launcher = null)
     {
@@ -227,12 +235,90 @@ internal static partial class Program
             universe.RegisterObject(interceptor);
             object interceptorFlight = CollisionFlight(universe, interceptor, bulletDef, from);
             interceptorFlight.GetType().GetField("reflectedByShield").SetValue(interceptorFlight, true);
-            universe.Projectiles.ResolveCollisions();
+            // This assertion exercises passive-target scheduling, not audio. The reverse-patched
+            // camera endpoint cannot represent a mapless defender after prior fixture maps were
+            // removed, so keep this isolated contact on the production audio-off fast path.
+            bool impactSound = DeltaVMod.CurrentSettings.spaceImpactSound;
+            DeltaVMod.CurrentSettings.spaceImpactSound = false;
+            try { universe.Projectiles.ResolveCollisions(); }
+            finally { DeltaVMod.CurrentSettings.spaceImpactSound = impactSound; }
             Check(!(bool)passiveFlight.GetType().GetField("collisionCheckedThisTick").GetValue(passiveFlight)
                 && passiveEntity.HitPoints == 15,
                 "a missile that skips its active sweep remains a live defender for an exact projectile");
         }
         finally { f.Clear(); }
+    }
+
+    static void CheckTimedFuseTerrain(UniverseManager universe, Faction faction,
+        HullRoundFixture fixture, ThingDef projectileDef)
+    {
+        var target = fixture.Craft(faction, 0f, 0f, Vector2.zero, true);
+        try
+        {
+            Vector3 from = SpaceTransform.ShipLocalToUniverse(target.body, new Vector2(-4f, 0f));
+            Vector3 to = SpaceTransform.ShipLocalToUniverse(target.body, new Vector2(4f, 0f));
+            var attacker = new SpaceObject(60990, new SpacePose(from, 0f))
+                { baseTag = SpaceObjectTag.Projectile };
+            var body = new SpaceCollision.SweptBody
+            {
+                attacker = attacker,
+                projectileDef = projectileDef,
+                from = from,
+                to = to,
+                sweepRadius = 0f,
+                timedFuseActive = true,
+                timedFuseRemaining = 2f
+            };
+            MethodInfo fuse = AccessTools.Method(typeof(SpaceCollision), "TryFindTimedFuseContact");
+            object[] args = { universe, universe.objects, body, null };
+            Check((bool)fuse.Invoke(null, args), "a fuse crossed within one tick finds support terrain without a collision surface");
+            object contact = args[3];
+            var ray = AccessTools.Field(contact.GetType(), "ray").GetValue(contact);
+            IntVec3 cell = (IntVec3)AccessTools.Field(ray.GetType(), "cell").GetValue(ray);
+            float fraction = (float)AccessTools.Field(contact.GetType(), "fraction").GetValue(contact);
+            Check(cell.IsValid && !target.wall.OccupiedRect().Contains(cell)
+                && Math.Abs(fraction - .25f) < .01f,
+                "the fuse resolves the exact crossed terrain point rather than snapping to a hull cell");
+
+            TerrainDef previousSpace = TerrainDefOf.Space;
+            var space = (TerrainDef)Raw(typeof(TerrainDef)); space.defName = "TimedFuseSpace";
+            TerrainDefOf.Space = space;
+            TerrainDef oldTerrain = target.body.map.terrainGrid.topGrid[target.body.map.cellIndices.CellToIndex(cell)];
+            target.body.map.terrainGrid.topGrid[target.body.map.cellIndices.CellToIndex(cell)] = space;
+            try
+            {
+                body.timedFuseActive = true;
+                body.timedFuseRemaining = 2f;
+                args = new object[] { universe, universe.objects, body, null };
+                Check(!(bool)fuse.Invoke(null, args) && !body.timedFuseActive,
+                    "a fuse over space terrain expires once and leaves later collider handling available");
+            }
+            finally
+            {
+                target.body.map.terrainGrid.topGrid[target.body.map.cellIndices.CellToIndex(cell)] = oldTerrain;
+                TerrainDefOf.Space = previousSpace;
+            }
+
+            body.from = body.to = SpaceTransform.ShipLocalToUniverse(target.body, new Vector2(-2f, 0f));
+            body.timedFuseActive = true;
+            body.timedFuseRemaining = 0f;
+            args = new object[] { universe, universe.objects, body, null };
+            Check((bool)fuse.Invoke(null, args),
+                "a stationary segment still tests terrain when its remaining fuse distance is exactly zero");
+
+            MethodInfo firstContact = AccessTools.Method(typeof(SpaceCollision), "TryFindFirstContact");
+            body.from = from; body.to = to; body.timedFuseActive = true; body.timedFuseRemaining = 6f;
+            args = new object[] { universe, universe.objects, body, null, null };
+            Check((bool)firstContact.Invoke(null, args)
+                && !(bool)AccessTools.Field(args[4].GetType(), "timedFuse").GetValue(args[4]),
+                "a normal collision before the programmed point wins over the timed fuse");
+            body.timedFuseActive = true; body.timedFuseRemaining = 2f;
+            args = new object[] { universe, universe.objects, body, null, null };
+            Check((bool)firstContact.Invoke(null, args)
+                && (bool)AccessTools.Field(args[4].GetType(), "timedFuse").GetValue(args[4]),
+                "terrain at the programmed point wins when the next normal collision is farther away");
+        }
+        finally { fixture.Clear(); }
     }
     static void CheckHullMaplessContact(UniverseManager universe,Faction faction,HullRoundFixture f)
     {
@@ -374,6 +460,7 @@ internal static partial class Program
             CheckCollisionViews(universe,faction,f,missileDef);
             CheckPointDefenseFanAdapters(universe,faction,f,missileDef);
             CheckCollisionScheduling(universe,faction,f,bulletDef,missileDef);
+            CheckTimedFuseTerrain(universe,faction,f,bulletDef);
         }
         finally {collisionFailVisual=false;patch.UnpatchAll(patch.Id);collisionExplosions.Clear();DefDatabase<SpaceImpactEffectDef>.AllDefsListForReading.Remove(effect);SpaceImpactEffects.ResetCache();}
     }

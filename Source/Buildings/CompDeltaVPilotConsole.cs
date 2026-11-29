@@ -8,6 +8,7 @@ using Verse;
 namespace DeltaV
 {
     public enum ShipFireControlMode : byte { Automatic, Manual, Disabled }
+    public enum ShipManualFireMode : byte { Standard, PrecisionStrike }
 
     /// <summary>
     /// 飞船所处环境的持久模式。地面模式只保留结构身份，不建立 SpaceObject 或驾驶控制；

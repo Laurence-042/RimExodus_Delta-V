@@ -63,6 +63,13 @@ namespace DeltaV
 
         [NonSerialized] private ShipAutopilot autopilot;
 
+        private List<PlacedNativeDamageSourceRecord> placedNativeDamageSources =
+            new List<PlacedNativeDamageSourceRecord>();
+        [NonSerialized] private SpaceDamageAttributionService damageSources;
+        internal SpaceDamageAttributionService DamageSources => damageSources ??=
+            new SpaceDamageAttributionService(placedNativeDamageSources ??=
+                new List<PlacedNativeDamageSourceRecord>());
+
         public ShipAutopilot Autopilot => autopilot ?? (autopilot = new ShipAutopilot());
 
         [NonSerialized] private NpcShipAiService npcShips;
@@ -821,6 +828,8 @@ namespace DeltaV
                 objectByMap = null;
             }
             Scribe_Collections.Look(ref generatedSectorTiles, "generatedSectorTiles", LookMode.Value);
+            Scribe_Collections.Look(ref placedNativeDamageSources, "placedNativeDamageSources", LookMode.Deep);
+            placedNativeDamageSources ??= new List<PlacedNativeDamageSourceRecord>();
             MapStates.ExposeData();
             Scribe_Deep.Look(ref missionState, "missions");
             missionState ??= new SpaceMissionState();
@@ -867,6 +876,7 @@ namespace DeltaV
             objectById = null;
             objectByMap = null;
             ResetRuntimeServices();
+            DamageSources.Resume();
             pocketHostService?.Reset();
             OrbitSphere.ClearCache();
             // 正常存读档仅重建派生索引，不迁移旧开发存档。
@@ -1524,6 +1534,8 @@ namespace DeltaV
             pilot = null;
             playerInput?.Clear();
             playerInput = null;
+            damageSources?.ResetRuntime();
+            damageSources = null;
             ShipStatusPanel.ClearRuntimeState();
             AimUiRegions.Clear();
             ShellRenderer.ClearRuntimeCaches();
