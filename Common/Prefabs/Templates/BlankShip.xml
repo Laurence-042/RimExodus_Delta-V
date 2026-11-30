@@ -4,13 +4,7 @@
   <prefab>
     <defName>MapPrefab_BlankShip</defName>
     <size>(3, 3)</size>
-    <terrain>
-      <MetalTile>
-        <rects>
-          <li>(0,0,2,2)</li>
-        </rects>
-      </MetalTile>
-    </terrain>
+    <terrain />
   </prefab>
   <thingStates>
     <li>
