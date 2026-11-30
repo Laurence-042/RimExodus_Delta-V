@@ -29,12 +29,12 @@ namespace DeltaV
         internal Action PrepareDockWitness(DriveSubject subject, Map map)
         {
             var expected = Run;
-            if (!Active || expected.stage != TutorialStage.Salvage || map == null || RecoveryTarget?.map != map
+            if (!Active || map == null || RecoveryTarget?.map != map
                 || subject != new DriveSubject(0, expected.trainingShipId)) return null;
             // Both transfer paths invoke this only once their placement has committed.
             return () =>
             {
-                if (Run == expected && Active && expected.stage == TutorialStage.Salvage)
+                if (Run == expected && Active)
                     expected.recoveryDocked = true;
             };
         }

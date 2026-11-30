@@ -46,6 +46,8 @@ internal static partial class Program
             { key = "DeltaV_ConsolePrimarySet", value = "Primary {0}" };
         language.keyedReplacements["DeltaV_ShipDefaultName"] = new LoadedLanguage.KeyedReplacement
             { key = "DeltaV_ShipDefaultName", value = "Ship {0}" };
+        language.keyedReplacements["DeltaV_OwnerUnregistered"] = new LoadedLanguage.KeyedReplacement
+            { key = "DeltaV_OwnerUnregistered", value = "Unregistered structure {0}" };
         LanguageDatabase.activeLanguage = language;
         if (AccessTools.Field(typeof(FactionManager), "ofPlayer").GetValue(game.World.factionManager) == null)
             Set(game.World.factionManager, "ofPlayer", new Faction { def = new FactionDef { isPlayer = true } });

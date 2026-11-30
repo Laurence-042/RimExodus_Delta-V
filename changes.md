@@ -44,6 +44,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@开发测试反馈：若在提交驾驶课程前先与残骸完成舱外作业并取走钢铁，之后提交驾驶课程会闪退。
+- 教程现在会记录指定教练机与指定残骸的真实对接完成事件，即使玩家提前完成回收。原残骸表示被搬空并注销后，提交驾驶课程仍会正常进入回收阶段，不再把已经完成的回收误判为训练设施丢失。
+  The tutorial now records a real completed docking between the designated trainer and recovery wreck even when recovery is performed early. After the emptied wreck representation is retired, completing the flight lesson proceeds to the recovery stage instead of treating the already completed recovery as a missing training asset.
+
 @匿名反馈：同一星区同时存在 worldtile POI 和玩家飞船时，点击原版大地图 POI 会被飞船剪影抢占，无法真正选中 POI；多舰部署后逐舰剪影也会大量重叠。
 - 原版世界地图不再绘制或点击逐舰剪影。玩家舰船改为按真实 worldtile 显示星区外轮廓；选中 POI 或空星区后，底部以逐舰动态剪影 Gizmo 显示舰名和身份编号，并可聚焦对应舰船。POI 现在保持原版真实选择，检查面板、原版命令和永久删除入口均可正常使用。
   The vanilla world map no longer draws or clicks individual ship silhouettes. Player ships now mark their real worldtile with a sector outline; selecting a POI or empty sector adds one dynamic-silhouette gizmo per ship with its name and identity, which can focus that vessel. POIs retain native selection, so their inspect pane, vanilla commands, and permanent-delete action remain available.

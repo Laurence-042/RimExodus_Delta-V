@@ -1111,18 +1111,22 @@ internal static partial class Program
         var recovery = new MapSpaceObject(401, recoveryMap, new SpacePose(Vector3.forward, 0f));
         universe.objects.Add(recovery);
         Set(universe, "objectById", null);
-        run.stage = TutorialStage.Salvage;
+        run.stage = TutorialStage.Flight;
         run.trainingShipId = 400;
         run.salvageObjectId = recovery.objectId;
+        run.recoveryDocked = false;
         var trainer = new DriveSubject(0, run.trainingShipId);
         Check(universe.Missions.BeginDock(trainer, Raw<Map>()) == null
             && universe.Missions.BeginDock(new DriveSubject(0, 399), recoveryMap) == null, "only the designated trainer and wreck qualify");
         var commit = universe.Missions.BeginDock(trainer, recoveryMap);
-        Check(commit != null && !run.recoveryDocked, "preparing an authorized hard dock does not complete it");
+        Check(commit != null, "the designated trainer may prepare recovery before the salvage stage");
+        Check(!run.recoveryDocked, "preparing an authorized early hard dock does not complete it");
         commit();
-        Check(run.recoveryDocked, "the actual successful-dock callback records recovery without a shelf");
+        Check(run.recoveryDocked, "the actual successful-dock callback records recovery before the salvage stage");
         universe.objects.Remove(recovery);
         Set(universe, "objectById", null);
+        Check(run.recoveryDocked && universe.ObjectById(run.salvageObjectId) == null,
+            "early recovery evidence survives retirement of the consumed wreck object");
         universe.Tutorial.Ended(quest);
         Check(run.stage == TutorialStage.Ended && !universe.Tutorial.Active, "cleanup deactivates and releases targets");
         Check(!universe.Tutorial.Targets.Any(), "ended tutorial does not pin maps");
