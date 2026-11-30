@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+
+  <Operation Class="PatchOperationAdd">
+    <xpath>/Defs/WorldObjectDef[defName="Space"]</xpath>
+    <value>
+      <expandingIconTexture>World/WorldObjects/Expanding/DeltaV_EmptySpace</expandingIconTexture>
+    </value>
+  </Operation>
+
+</Patch>

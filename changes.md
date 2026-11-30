@@ -42,6 +42,11 @@ This file records player-visible changes in released versions and the near-term 
 
 ### 未发布 / Unreleased
 
+#### 用户反馈解决 / User feedback resolved
+
+- 修复逆重飞船降落到空轨道格后，空太空地点在星图上显示缺图占位的问题。
+  Fixed empty-space locations displaying a missing-texture placeholder on the star map after a gravship landed on an unoccupied orbit tile.
+
 ### 0.1.4 — 2026-11-29
 
 #### 用户反馈解决 / User feedback resolved
