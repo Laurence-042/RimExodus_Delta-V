@@ -6,6 +6,49 @@ namespace DeltaV
     /// <summary>Freshly generated humanlike crew receive Odyssey's complete vacuum outfit.</summary>
     public static class SpacePawnEquipment
     {
+        public static void EnsureFactionWeapon(Pawn pawn, Faction faction)
+        {
+            if (pawn?.equipment == null || !pawn.RaceProps.Humanlike)
+                return;
+
+            string defName = WeaponDefNameFor(faction?.def.techLevel ?? TechLevel.Undefined);
+            if (defName == null)
+            {
+                Log.Warning($"[DeltaV] Could not select a prefab crew weapon for "
+                    + $"{pawn.LabelShortCap} (faction={faction?.def.defName ?? "none"}, "
+                    + $"techLevel={faction?.def.techLevel.ToString() ?? "undefined"}).");
+                return;
+            }
+
+            ThingDef def = DefDatabase<ThingDef>.GetNamedSilentFail(defName);
+            if (def == null || ThingMaker.MakeThing(def) is not ThingWithComps weapon)
+            {
+                Log.Warning($"[DeltaV] Could not create {defName} for generated prefab crew "
+                    + $"{pawn.LabelShortCap}; keeping generated equipment.");
+                return;
+            }
+
+            ThingWithComps previous = pawn.equipment.Primary;
+            try
+            {
+                if (previous != null)
+                    pawn.equipment.Remove(previous);
+                pawn.equipment.AddEquipment(weapon);
+                previous?.Destroy(DestroyMode.Vanish);
+            }
+            catch (System.Exception exception)
+            {
+                if (weapon.holdingOwner != null)
+                    pawn.equipment.Remove(weapon);
+                if (!weapon.Destroyed)
+                    weapon.Destroy(DestroyMode.Vanish);
+                if (previous != null && previous.holdingOwner == null && !previous.Destroyed)
+                    pawn.equipment.AddEquipment(previous);
+                Log.Warning($"[DeltaV] Could not equip {defName} on generated prefab crew "
+                    + $"{pawn.LabelShortCap}; keeping generated equipment. {exception}");
+            }
+        }
+
         public static void EnsureVacuumSuit(Pawn pawn)
         {
             if (pawn?.apparel == null || !pawn.RaceProps.Humanlike)
@@ -20,6 +63,18 @@ namespace DeltaV
                 Log.Warning($"[DeltaV] Could not equip complete vacsuit for generated crew "
                     + $"{pawn.LabelShortCap} (suit={suit}, helmet={helmet}).");
             }
+        }
+
+        private static string WeaponDefNameFor(TechLevel techLevel)
+        {
+            return techLevel switch
+            {
+                TechLevel.Neolithic => "Gun_ShortBow",
+                TechLevel.Medieval => "Gun_RecurveBow",
+                TechLevel.Industrial => "Gun_AssaultRifle",
+                TechLevel.Spacer or TechLevel.Ultra or TechLevel.Archotech => "Gun_ChargeRifle",
+                _ => null
+            };
         }
 
         private static bool TryWear(Pawn pawn, string defName)

@@ -44,6 +44,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 人员 prefab 标记生成的 Pawn 现在会按所属派系的科技等级配发武器：原始时代使用短弓，中世纪使用反曲弓，工业时代使用突击步枪，太空及更高科技使用电荷步枪。
+  Pawns generated from personnel prefab markers now receive weapons matching their faction's tech level: short bows for neolithic factions, recurve bows for medieval factions, assault rifles for industrial factions, and charge rifles for spacer or higher factions.
+
 @开发测试反馈：若在提交驾驶课程前先与残骸完成舱外作业并取走钢铁，之后提交驾驶课程会闪退。
 - 教程现在会记录指定教练机与指定残骸的真实对接完成事件，即使玩家提前完成回收。原残骸表示被搬空并注销后，提交驾驶课程仍会正常进入回收阶段，不再把已经完成的回收误判为训练设施丢失。
   The tutorial now records a real completed docking between the designated trainer and recovery wreck even when recovery is performed early. After the emptied wreck representation is retired, completing the flight lesson proceeds to the recovery stage instead of treating the already completed recovery as a missing training asset.

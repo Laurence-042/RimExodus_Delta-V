@@ -92,6 +92,7 @@ namespace DeltaV
             // procedural ship crew generation.
             Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kind, context.Faction));
             SpacePawnEquipment.EnsureVacuumSuit(pawn);
+            SpacePawnEquipment.EnsureFactionWeapon(pawn, context.Faction);
             if (GenSpawn.Spawn(pawn, spawnCell, context.Map, WipeMode.Vanish) != pawn || !pawn.Spawned)
             {
                 Log.Warning($"[DeltaV] Pawn prefab marker at {parent.Position} failed to spawn {kind.defName} at {spawnCell}.");
