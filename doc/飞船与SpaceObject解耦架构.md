@@ -44,7 +44,7 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 
 **共同飞船基类（2026-10-17）**：`FoundationShip` 与 `ShuttleShip` 并列继承 `ShipBase`，提供有效性、Map、带种类的 `DriveSubject` 身份、船体脚印与锚、朝向、派系、名称、驾驶资格和 `ShipCombatState`。原 `Ship` 结构仅保留为基架控制域查询快照，由 `FoundationShip` 包装，不再承担通用飞船契约。`ShipRegistry.AllShipsOnMap` 唯一枚举成员，`FoundationShipsOnMap` 只是结构操作视图；默认选择、点击物归属和跨图身份分别走 `DefaultVesselOnMap`、`ShipOf`、`ShipByIdentity`。身份包含来源种类，Thing ID 与结构归属 ID 数值相同也不相等。
 
-驾驶、火控、武器组、完整 NPC 战术 AI、侧边栏、世界标记和星球仪都消费基类，不按船型排除。两类船共用 `ShipControlService` 的 controller 注册表及 `ShipCombatState`，状态由各自身份锚保存；shuttle 内置武器归于自身，不归于脚下宿主；武器必须完整落在本船脚印内，开火安全检查同样读取共同脚印，不以有无基架拒绝。`PilotTarget` 委托基类读取事实；共同转移不再提取具体船型，侵入服务通过船体能力选择实际艇体适配。停靠 shuttle 仍是船成员，起飞仍服从原版装载／燃料／冷却门禁，形成自己的容器后才可驾驶，不能用虚拟推进器推动宿主。一般船只操作不得读取结构专用视图来排除 shuttle。
+驾驶、火控、武器组、完整 NPC 战术 AI、侧边栏、世界星区入口和星球仪都消费基类，不按船型排除。两类船共用 `ShipControlService` 的 controller 注册表及 `ShipCombatState`，状态由各自身份锚保存；shuttle 内置武器归于自身，不归于脚下宿主；武器必须完整落在本船脚印内，开火安全检查同样读取共同脚印，不以有无基架拒绝。`PilotTarget` 委托基类读取事实；共同转移不再提取具体船型，侵入服务通过船体能力选择实际艇体适配。停靠 shuttle 仍是船成员，起飞仍服从原版装载／燃料／冷却门禁，形成自己的容器后才可驾驶，不能用虚拟推进器推动宿主。一般船只操作不得读取结构专用视图来排除 shuttle。
 
 **船体能力的数据入口**：`ShipBase.BuildThrusters / Weapons / CollisionCells / CanDriveIn / RolesIn` 是各实现向容器提供能力的共同接口。`FoundationShip` 按控制域提供实际建造的推进器和武器；实体推进器的出力上限、方向与工作状态仍由 `ShipPhysics.BuildInstalledThruster` 和 `ThrusterPower` 唯一适配。`ShuttleShip` 从既有 XML 配置生成数值推进器，默认 Def 无武器；追加到艇体上的武器 Comp 直接进入共同武器事务，扩展也可覆写船体能力。`CompSpaceShuttle.Vessel` 与 `CompDeltaVPilotConsole.Vessel` 可覆写，默认复用运行时船体实例；基架船跨图或变更身份时重建查询快照，不保存该查询对象。扩展武器数据源覆写 `CollectWeapons`，调用方统一读取带缓存的 `Weapons`。
 
@@ -62,7 +62,7 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 
 **搬运能力**：`ShipBase.Transfer` 提供同一份 `ShipTransferSpec`（驾驶台、单体预览锚、结构盖章 ID、地形搬运策略、可选口袋尺寸），预览、捕获及 `TransferShipToPocket` 均消费它。落地只调用 `ShipBase.NotifyLanded`，shuttle 子类在此启动现有原版冷却；`CanBoard` 表达侵入资格。`DockingCompletion` 不再按船型选择子类，统一处置源图、交接聚焦并通知。选点保存 `PilotTarget`；已完成转移的源图登记到同一待收尾集合，普通对接与并发侵入都逐图登记／释放，不依赖转移后已经失效的旧船快照。存档、尺度调整与 prefab 替换共用此门禁；待收尾源图暂不休眠或归档。战略到达的归属只读取本次 Gravship，不借用其他战术对接的状态。
 
-作业命令只持有一个 `PilotTarget`，两类船共用命令内 `DockingPlan` 整数落点、捕获预览和合法性复核，确认后直接搬运；起飞／分离／地图朝向调整均经 `TransferShipToPocket` 完成转移与相机、驾驶交接。共同显示入口读取 `HullCells` 和 `ShipPose`；世界标记及星球仪缓存以带种类的身份区分，结构版本／换图／艇体生成与移除使缓存失效。归档同时保存驾驶身份种类和逐台动力摘要，恢复后从地图重建船体与公共 controller。
+作业命令只持有一个 `PilotTarget`，两类船共用命令内 `DockingPlan` 整数落点、捕获预览和合法性复核，确认后直接搬运；起飞／分离／地图朝向调整均经 `TransferShipToPocket` 完成转移与相机、驾驶交接。共同显示入口读取 `HullCells` 和 `ShipPose`；世界星区成员 Gizmo 及星球仪缓存以带种类的身份区分，结构版本／换图／艇体生成与移除使缓存失效。世界描边只按 `ShipPose` 派生的 worldtile 归组，不保存第二份位置或舰队事实。归档同时保存驾驶身份种类和逐台动力摘要，恢复后从地图重建船体与公共 controller。
 
 **shuttle 流程闭环（2026-10-17）**：
 

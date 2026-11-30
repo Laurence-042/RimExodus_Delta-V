@@ -44,6 +44,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@匿名反馈：同一星区同时存在 worldtile POI 和玩家飞船时，点击原版大地图 POI 会被飞船剪影抢占，无法真正选中 POI；多舰部署后逐舰剪影也会大量重叠。
+- 原版世界地图不再绘制或点击逐舰剪影。玩家舰船改为按真实 worldtile 显示星区外轮廓；选中 POI 或空星区后，底部以逐舰动态剪影 Gizmo 显示舰名和身份编号，并可聚焦对应舰船。POI 现在保持原版真实选择，检查面板、原版命令和永久删除入口均可正常使用。
+  The vanilla world map no longer draws or clicks individual ship silhouettes. Player ships now mark their real worldtile with a sector outline; selecting a POI or empty sector adds one dynamic-silhouette gizmo per ship with its name and identity, which can focus that vessel. POIs retain native selection, so their inspect pane, vanilla commands, and permanent-delete action remain available.
+
 - 修复逆重飞船降落到空轨道格后，空太空地点在星图上显示缺图占位的问题。
   Fixed empty-space locations displaying a missing-texture placeholder on the star map after a gravship landed on an unoccupied orbit tile.
 

@@ -151,6 +151,7 @@
   <DeltaV_PanelGlobeZoomIn>星区</DeltaV_PanelGlobeZoomIn>
   <DeltaV_PanelGlobeDistance>{0} 格</DeltaV_PanelGlobeDistance>
   <DeltaV_PanelObjectNotLoaded>尚未进入可视范围：请先接近该对象（未加载的对象无法聚焦）。</DeltaV_PanelObjectNotLoaded>
+  <DeltaV_WorldSectorShipGizmoDesc>聚焦所选星区内的舰船「{0}」。该命令使用舰船当前结构生成的动态剪影。</DeltaV_WorldSectorShipGizmoDesc>
   <!-- 基架归属（2026-09-18） -->
   <DeltaV_OwnerUnassigned>未指派</DeltaV_OwnerUnassigned>
   <DeltaV_OwnerUnregistered>独立结构 #{0}</DeltaV_OwnerUnregistered>

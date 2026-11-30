@@ -72,7 +72,7 @@ $staticAllowFiles = @(
     'Source/Rendering/MapOverlayRenderer.cs', 'Source/Rendering/PlanetGlobeRenderer.cs',
     'Source/Rendering/ShellRenderer.cs', 'Source/Rendering/ShipStatusPanel.cs',
     'Source/Rendering/ThrusterAudio.cs', 'Source/Rendering/ThrusterEffects.cs',
-    'Source/Rendering/WorldShipMarkerRenderer.cs', 'Source/Buildings/ThrusterPower.cs',
+    'Source/Rendering/WorldShipSectorOverlay.cs', 'Source/Buildings/ThrusterPower.cs',
     'Source/Lifecycle/SectorContentService.cs'
 )
 $mutableStatic = & rg -n --pcre2 --glob '*.cs' `

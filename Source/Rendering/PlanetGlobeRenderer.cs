@@ -293,8 +293,8 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// 剪影旋转角（度）：forward 世界方向经 SpaceTransform.MarkerForwardWorld 导出
-        /// （与世界视图剪影同一条旋转链，两处显示不分叉）；RotateAroundPivot 在 GUI
+        /// 剪影旋转角（度）：forward 世界方向经 SpaceTransform.MarkerForwardWorld 导出，
+        /// 与共同球面切空间朝向契约保持一致；RotateAroundPivot 在 GUI
         /// （y 向下）中正角 = 视觉顺时针，故 φ = Atan2(+f.y, f.x)——此前按逆时针推导
         /// 符号写反，产生 2×朝向角的偏差（2026-09-17 实测约 45°）。该公式对
         /// ShipSilhouette 标准朝向基底（北在上、东在右，旋转 0 时 forward=+x 指屏幕

@@ -67,8 +67,8 @@ internal static partial class Program
         universe.objects.Add(publicContainer);
         ShipBase publicShip = ShipRegistry.FoundationShipsOnMap(publicMap).Single();
         Check(universe.PlayerShips().Any(ship => ship.Identity == publicShip.Identity)
-            && universe.PlayerWorldMarkerShips().Single().Identity == singleBuilding.Identity,
-            "public allied ships remain operable without being presented as player-owned world silhouettes");
+            && universe.PlayerWorldSectorShips().Single().Identity == singleBuilding.Identity,
+            "public allied ships remain operable without being presented in player-owned world sectors");
         universe.objects.Remove(publicContainer);
         ShipStatusPanel.SelectShip(singleBuilding);
         Check(ShipStatusPanel.TryGetSelectedShip(map, out ShipBase selected) && selected.Identity == singleBuilding.Identity,

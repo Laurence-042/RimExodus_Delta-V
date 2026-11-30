@@ -77,9 +77,12 @@ internal static partial class Program
             prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(FixtureBuildingMaxHitPoints)));
         DefDatabase<DesignationDef>.Add(new DesignationDef { defName = "OfflineDesignation" });
         var layer = (PlanetLayer)Raw(typeof(PlanetLayer));
+        var grid = (WorldGrid)Raw(typeof(WorldGrid));
+        Set(grid, "planetLayers", new Dictionary<int, PlanetLayer> { [layer.LayerID] = layer });
+        world.grid = grid;
         FieldInfo tiles = typeof(PlanetLayer).GetField("tileIDToNeighbors_offsets", Private | BindingFlags.Public);
         object array = Activator.CreateInstance(tiles.FieldType);
-        Set(array, "m_Length", 1);
+        Set(array, "m_Length", 2);
         tiles.SetValue(layer, array);
         typeof(OrbitSphere).GetField("cachedWorld", Private).SetValue(null, world);
         typeof(OrbitSphere).GetField("cachedLayer", Private).SetValue(null, layer);

@@ -412,7 +412,7 @@ namespace DeltaV
         /// 非聚焦船外壳代理网格的显示旋转。proxy 网格顶点在 ship local（y = 0 平面），
         /// 传入该船的宇宙角度，得到聚焦参考系下的网格旋转四元数。
         /// 必须与 2D 公式成对使用，禁止在渲染代码里另行手写 Euler。
-        /// 轴向约定（前向 = 局部 +X）：地图几何壳、世界剪影（UniverseWorldMarkerRotation/
+        /// 轴向约定（前向 = 局部 +X）：地图几何壳、星象仪剪影（UniverseWorldMarkerRotation/
         /// MarkerForwardWorld 同链）与 X 向拉伸的四边形（激光束）。
         /// </summary>
         public static Quaternion FocusedMeshRotation(SpaceObject focused, float universeAngle)
@@ -435,8 +435,8 @@ namespace DeltaV
         internal static float SpriteMeshAngle(float universeAngle) => universeAngle - Mathf.PI / 2f;
 
         /// <summary>
-        /// 宇宙绝对姿态 → 星球视图球面切平面旋转。局部 X/Z 分别对齐当前位置的
-        /// 东/北基，再叠加与 Map 外壳一致的 SpacePose.angle 手性。世界标记只能
+        /// 宇宙绝对姿态 → 星球球面切平面旋转。局部 X/Z 分别对齐当前位置的
+        /// 东/北基，再叠加与 Map 外壳一致的 SpacePose.angle 手性。球面显示只能
         /// 消费该结果，不能从 tile 朝向或屏幕旋转反推宇宙姿态。
         /// </summary>
         public static Quaternion UniverseWorldMarkerRotation(Vector3 universeDir, float universeAngle)
@@ -448,8 +448,8 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// 船体 forward（局部 +X）的世界方向：与世界视图剪影（UniverseWorldMarkerRotation →
-        /// plane10 局部 X 轴）同一条旋转链导出。星球仪剪影等一切需要“船头朝哪”的显示
+        /// 船体 forward（局部 +X）的世界方向：由 UniverseWorldMarkerRotation 的局部 X 轴
+        /// 导出。星球仪剪影等一切需要“船头朝哪”的显示
         /// 必须经此入口，不得各写一套 east·cosθ+north·sinθ（2026-09-17：星球仪自算角度
         /// 与世界剪影分叉 45° 的事故后统一）。
         /// </summary>

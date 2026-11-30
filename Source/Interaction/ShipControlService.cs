@@ -158,7 +158,7 @@ namespace DeltaV
             if (controller is PlayerShipController player) player.EndAim("ship lost");
             controller.Exit();
             universe.Autopilot.Detach(ownerId, "ship controller released");
-            WorldShipMarkerRenderer.ForgetShip(ownerId);
+            WorldShipSectorOverlay.ForgetShip(ownerId);
             controllers.Remove(ownerId);
 
             if (activeAimOwnerId == ownerId) activeAimOwnerId = default;

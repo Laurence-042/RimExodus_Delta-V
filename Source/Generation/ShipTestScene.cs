@@ -137,7 +137,7 @@ namespace DeltaV
                 universe.Weapons.RebuildWeaponIndex();
                 universe.Controls.Rebuild();
                 Ship playerShip = ShipRegistry.ShipByOwner(playerOwnerId);
-                if (playerShip.IsValid) WorldShipMarkerRenderer.RebuildFor(playerShip);
+                if (playerShip.IsValid) WorldShipSectorOverlay.RebuildFor(playerShip);
                 universe.SetFocused(playerContainer);
                 CameraJumper.TryJump(playerMap.Center, playerMap, CameraJumper.MovementMode.Cut);
             });

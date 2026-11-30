@@ -355,10 +355,10 @@ namespace DeltaV
             .Where(ship => ship.PlayerMayOperate).ToList();
 
         /// <summary>
-        /// 原版世界球面的船体剪影只表达玩家所有权；公共友方设施仍可操作，
-        /// 但不借用玩家标记，避免把权限与归属混为一谈。
+        /// 原版世界球面的星区舰船提示只表达玩家所有权；公共友方设施仍可操作，
+        /// 但不借用玩家星区描边或成员 Gizmo，避免把权限与归属混为一谈。
         /// </summary>
-        internal List<ShipBase> PlayerWorldMarkerShips() => objects.Where(obj => obj.map != null
+        internal List<ShipBase> PlayerWorldSectorShips() => objects.Where(obj => obj.map != null
                 && !obj.HasTag(SpaceObjectTag.Personnel))
             .SelectMany(obj => obj.Ships)
             .Where(ship => ship.PlayerAccessLevel == PlayerAccessLevel.Player).ToList();
@@ -1011,7 +1011,7 @@ namespace DeltaV
             Pilot.UpdateFrameState(this);
             ShellRenderer.DrawNonFocusedShells(this);
             Pilot.DrawNavigationPreview();
-            WorldShipMarkerRenderer.DrawPlayerShips(this);
+            WorldShipSectorOverlay.DrawPlayerShipSectors(this);
             ThrusterEffects.Draw(this);
             // 月池力场（墙壁式连接图；聚焦图每帧绘制，外壳路径在 MapOverlayRenderer）。
             // 推进器/船体范围调试叠加（右下角 PlaySettings 开关控制）。
@@ -1199,100 +1199,10 @@ namespace DeltaV
             ShipStatusPanel.Draw(this);
             Pilot.DrawNavigationHint();
             Designator_ReassignSubstructure.DrawPendingLabels();
-            WorldShipMarkerRenderer.DrawPlayerShipMarkerUi(this);
-            HandleWorldMarkerClick();
         }
 
-        // ---- 世界视图剪影点选（聚焦切图；与地图外壳点选对称的世界视图通道）----
-
-        private DriveSubject[] pendingWorldClickShips = Array.Empty<DriveSubject>();
-        private Vector2 pendingWorldClickScreen;
-
-        /// <summary>
-        /// 星球视图里点击玩家飞船剪影 → 聚焦切图。让位规则与 HandleShellClick 同型：
-        /// 悬停 UI 优先、按下-抬起间拖拽取消、命中才动作——剪影不是 WorldObject，
-        /// 不吞并无命中时的原版世界点击（拾取数学见 WorldShipMarkerRenderer.TryGetScreenPosition）。
-        /// </summary>
-        private void HandleWorldMarkerClick()
-        {
-            if (Find.World?.renderer == null
-                || Find.World.renderer.wantedMode != RimWorld.Planet.WorldRenderMode.Planet)
-            {
-                pendingWorldClickShips = Array.Empty<DriveSubject>();
-                return;
-            }
-            Event ev = Event.current;
-            if (ev.type == EventType.MouseDown && ev.button == 0)
-            {
-                pendingWorldClickShips = Array.Empty<DriveSubject>();
-                if (Find.WindowStack.GetWindowAt(UI.GUIToScreenPoint(ev.mousePosition)) != null) return;
-                WorldShipMarkerRenderer.ScreenMarkerGroup group = PickWorldMarker(ev.mousePosition);
-                if (group == null) return;
-                pendingWorldClickShips = group.Members.Select(member => member.Identity).ToArray();
-                pendingWorldClickScreen = ev.mousePosition;
-            }
-            else if (ev.type == EventType.MouseDrag)
-            {
-                pendingWorldClickShips = Array.Empty<DriveSubject>();
-            }
-            else if (ev.type == EventType.MouseUp && ev.button == 0 && pendingWorldClickShips.Length > 0)
-            {
-                DriveSubject[] target = pendingWorldClickShips;
-                pendingWorldClickShips = Array.Empty<DriveSubject>();
-                bool noDrag = (ev.mousePosition - pendingWorldClickScreen).sqrMagnitude < 100f;
-                WorldShipMarkerRenderer.ScreenMarkerGroup recheck = PickWorldMarker(ev.mousePosition);
-                if (!noDrag || recheck == null
-                    || !target.SequenceEqual(recheck.Members.Select(member => member.Identity)))
-                {
-                    return;
-                }
-
-                // 本入口先于原版 WorldSelector 的 MouseUp。聚焦会立刻退出世界界面，
-                // 因而原版收不到本次抬起；显式结束 dragBox，避免下次进入世界时继承拖拽。
-                Find.WorldSelector.Notify_DialogOpened();
-                ev.Use();
-                if (target.Length == 1)
-                {
-                    FocusWorldMarker(target[0]);
-                    return;
-                }
-
-                DriveSubject representative = recheck.Representative.Identity;
-                List<FloatMenuOption> options = target.Select(identity => ShipRegistry.ShipByIdentity(identity))
-                    .Where(ship => ship.IsValid && ship.PlayerAccessLevel == PlayerAccessLevel.Player)
-                    .OrderByDescending(ship => ship.Identity == representative)
-                    .ThenByDescending(ship => ship.Map == Find.CurrentMap)
-                    .ThenBy(ship => ship.Label)
-                    .ThenBy(ship => ship.Identity.key)
-                    .Select(ship =>
-                    {
-                        DriveSubject identity = ship.Identity;
-                        return new FloatMenuOption(ship.Label + " · #" + identity.key,
-                            () => FocusWorldMarker(identity));
-                    }).ToList();
-                if (options.Count > 0) Find.WindowStack.Add(new FloatMenu(options));
-            }
-        }
-
-        private WorldShipMarkerRenderer.ScreenMarkerGroup PickWorldMarker(Vector2 mousePos)
-        {
-            if (!OrbitSphere.Valid) return null;
-            WorldShipMarkerRenderer.ScreenMarkerGroup best = null;
-            float bestDistance = float.MaxValue;
-            foreach (WorldShipMarkerRenderer.ScreenMarkerGroup group
-                in WorldShipMarkerRenderer.ScreenMarkerGroups(this))
-            {
-                float distance = (mousePos - group.Representative.Position).magnitude;
-                if (distance <= group.Representative.HitRadius && distance < bestDistance)
-                {
-                    bestDistance = distance;
-                    best = group;
-                }
-            }
-            return best;
-        }
-
-        private void FocusWorldMarker(DriveSubject identity)
+        /// <summary>世界星区舰船 Gizmo 的共同聚焦入口；执行时重查身份与表示。</summary>
+        internal void FocusWorldSectorShip(DriveSubject identity)
         {
             ShipBase target = ShipRegistry.ShipByIdentity(identity);
             if (!target.IsValid || target.PlayerAccessLevel != PlayerAccessLevel.Player
@@ -1540,7 +1450,7 @@ namespace DeltaV
             AimUiRegions.Clear();
             ShellRenderer.ClearRuntimeCaches();
             WeaponArcOverlay.ClearRuntimeCaches();
-            WorldShipMarkerRenderer.ClearRuntimeCaches();
+            WorldShipSectorOverlay.ClearRuntimeCaches();
             PlanetGlobeRenderer.ClearRuntimeCaches();
             ThrusterEffects.ClearRuntimeCaches();
             ThrusterAudio.Reset();

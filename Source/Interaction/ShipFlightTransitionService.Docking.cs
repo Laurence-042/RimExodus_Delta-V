@@ -808,7 +808,7 @@ namespace DeltaV
             if (container == null) return null;
             ShipBase resolved = ShipRegistry.ShipByIdentity(identity);
             if (!resolved.AllowsAngularMotion) container.pose.angularVelocity = 0f;
-            WorldShipMarkerRenderer.RebuildFor(resolved);
+            WorldShipSectorOverlay.RebuildFor(resolved);
             focus?.Complete(universe);
             if (Find.CurrentMap == container.map && resolved.IsValid && universe.Pilot.CanPlayerControl(resolved)
                 && (wasPiloted || identity.shuttle))

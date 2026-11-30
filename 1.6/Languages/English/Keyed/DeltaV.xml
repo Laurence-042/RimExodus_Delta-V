@@ -151,6 +151,7 @@
   <DeltaV_PanelGlobeZoomIn>Sector</DeltaV_PanelGlobeZoomIn>
   <DeltaV_PanelGlobeDistance>{0} cells</DeltaV_PanelGlobeDistance>
   <DeltaV_PanelObjectNotLoaded>Not in visual range yet: approach the object first (unloaded objects cannot be focused).</DeltaV_PanelObjectNotLoaded>
+  <DeltaV_WorldSectorShipGizmoDesc>Focus the ship “{0}” in the selected sector. This command uses a dynamic silhouette of the ship's current structure.</DeltaV_WorldSectorShipGizmoDesc>
   <!-- Substructure ownership (2026-09-18) -->
   <DeltaV_OwnerUnassigned>unassigned</DeltaV_OwnerUnassigned>
   <DeltaV_OwnerUnregistered>Independent structure #{0}</DeltaV_OwnerUnregistered>
