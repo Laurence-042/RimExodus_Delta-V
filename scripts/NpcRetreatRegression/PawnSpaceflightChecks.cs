@@ -454,12 +454,28 @@ internal static partial class Program
             BindingFlags.Static | BindingFlags.NonPublic);
         MethodInfo handlePersonnelVolley = typeof(PawnSpaceflightShip).GetMethod(
             "HandleVolley", BindingFlags.Instance | BindingFlags.NonPublic);
+        MethodInfo aimAutomaticBody = typeof(PawnSpaceflightShip).GetMethod(
+            "AimAutomaticBody", BindingFlags.Instance | BindingFlags.NonPublic);
         Check(handlePersonnelVolley != null
             && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "TryResolve")
             && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "UniverseToMapPoint")
+            && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "AimAutomaticBody")
             && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "AimPersonalWeapon")
             && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "TryFire"),
-            "personnel coordinated volleys resolve the common target intent, aim the real weapon and fire through its Verb bridge");
+            "personnel coordinated volleys resolve the common target intent, turn the body, aim the real weapon and fire through its Verb bridge");
+        Check(aimAutomaticBody != null
+            && CollisionCalls(aimAutomaticBody).Any(method => method.Name == "SelectMapFacing")
+            && CollisionCalls(aimAutomaticBody).Any(method => method.Name == "ApplyFacing")
+            && CollisionCalls(aimAutomaticBody).Any(method => method.Name == "get_TicksGame"),
+            "automatic personnel aim reuses arcade four-way facing without reading the focused camera");
+        foreach (Rot4 facing in Rot4.AllRotations)
+        {
+            Vector2 direction = SpaceTransform.Rotate(Vector2.right,
+                ShipOrientation.AngleFromRot4(facing));
+            Check(ArcadeShipAimHandler.SelectMapFacing(Rot4.North, direction) == facing
+                    && ArcadeShipAimHandler.SelectMapFacing(facing, direction) == facing,
+                "map-local automatic personnel facing is correct and stable: " + facing.AsInt);
+        }
         Check(new PawnSpaceflightShip(null, null)
                 .SupportsFireControlMode(ShipFireControlMode.Automatic),
             "personnel expose automatic fire control through the common ship contract");
@@ -482,7 +498,7 @@ internal static partial class Program
             && !CollisionCalls(aimPersonalWeapon).Any(method => method.Name == "set_Rotation"),
             "manual aim refreshes the saved personnel weapon direction without overriding arcade body facing");
         Type pawnPatches = typeof(UniverseManager).Assembly.GetType("DeltaV.PawnSpaceflightPatches");
-        MethodInfo manualAimControls = pawnPatches?.GetMethod("ManualAimControls",
+        MethodInfo aimControlsFacing = pawnPatches?.GetMethod("AimControlsFacing",
             BindingFlags.Static | BindingFlags.NonPublic);
         Type rotationPatch = typeof(UniverseManager).Assembly.GetType("DeltaV.Patch_PawnSpaceflight_Rotation");
         MethodInfo rotationPrefix = rotationPatch?.GetMethod("Prefix",
@@ -495,11 +511,19 @@ internal static partial class Program
             "NotifySpaceflightEntered", BindingFlags.Instance | BindingFlags.NonPublic);
         MethodInfo promotePersonnel = typeof(PawnSpaceflightService).GetMethod("Promote",
             BindingFlags.Instance | BindingFlags.NonPublic);
-        Check(manualAimControls != null
-            && CollisionCalls(manualAimControls).Any(method => method.Name == "ManualAimOwner")
+        Check(aimControlsFacing != null
+            && CollisionCalls(aimControlsFacing).Any(method => method.Name == "ManualAimOwner")
+            && CollisionCalls(aimControlsFacing).Any(method => method.Name == "get_AutomaticAimControlsFacing")
             && rotationPrefix != null
-            && CollisionCalls(rotationPrefix).Any(method => method.Name == "ManualAimControls"),
-            "manual personnel aim suppresses only the vanilla drafted-pawn rotation fallback");
+            && CollisionCalls(rotationPrefix).Any(method => method.Name == "AimControlsFacing"),
+            "manual sessions and current-tick automatic aim suppress only the vanilla drafted-pawn rotation fallback");
+        var automaticFacingAuthority = new PawnSpaceflightShip(null, null);
+        Set(automaticFacingAuthority, "automaticAimFacingTick", Find.TickManager.TicksGame);
+        Check(automaticFacingAuthority.AutomaticAimControlsFacing,
+            "automatic personnel aim owns body facing during the consumed command tick");
+        Set(automaticFacingAuthority, "automaticAimFacingTick", Find.TickManager.TicksGame - 1);
+        Check(!automaticFacingAuthority.AutomaticAimControlsFacing,
+            "automatic personnel body-facing authority expires after the command tick");
         Check(autoUndraftPrefix != null
             && CollisionCalls(autoUndraftPrefix).Any(method => method.Name == "Locked")
             && notifySpaceflightEntered != null

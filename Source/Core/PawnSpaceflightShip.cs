@@ -199,6 +199,7 @@ namespace DeltaV
         internal readonly Pawn pawn;
         internal readonly PawnSpaceflightSnapshot snapshot;
         private Vector2 weaponAimDirection = Vector2.right;
+        private int automaticAimFacingTick = int.MinValue;
 
         internal PawnSpaceflightShip(Pawn pawn, PawnSpaceflightSnapshot snapshot)
         {
@@ -265,6 +266,8 @@ namespace DeltaV
         public override ShipAimHandler CreateAimHandler(UniverseManager universe) =>
             new ArcadeShipAimHandler(universe, this);
         internal Vector2 WeaponAimDirection => weaponAimDirection;
+        internal bool AutomaticAimControlsFacing => Find.TickManager != null
+            && automaticAimFacingTick == Find.TickManager.TicksGame;
         internal override void NotifyManualAim(Vector2 mapPoint) => AimPersonalWeapon(mapPoint);
         internal void AimPersonalWeapon(Vector2 mapPoint)
         {
@@ -273,6 +276,13 @@ namespace DeltaV
                 direction = SpaceTransform.Rotate(Vector2.right, FrameAngle);
             if (direction.sqrMagnitude < .0001f) direction = Vector2.right;
             weaponAimDirection = direction.normalized;
+        }
+        internal void AimAutomaticBody(Vector2 mapPoint)
+        {
+            Vector2 direction = mapPoint - HullCenter;
+            Rot4 facing = ArcadeShipAimHandler.SelectMapFacing(pawn.Rotation, direction);
+            ArcadeShipAimHandler.ApplyFacing(pawn, facing);
+            automaticAimFacingTick = Find.TickManager?.TicksGame ?? int.MinValue;
         }
         internal override void HandleVolley(UniverseManager universe, SpaceObject container,
             ShipVolleyIntent intent)
@@ -285,6 +295,7 @@ namespace DeltaV
                     container, Map, resolved.Pose.position);
             else
                 return;
+            AimAutomaticBody(aimPoint);
             AimPersonalWeapon(aimPoint);
             if (!intent.main && !intent.fireAll) return;
             PawnSpaceWeaponBridge.TryFire(universe, this, container, aimPoint, intent.automatic);

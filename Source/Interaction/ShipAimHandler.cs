@@ -46,22 +46,29 @@ namespace DeltaV
                 Vector3 projected = Find.Camera.WorldToScreenPoint(new Vector3(center.x + direction.x, 0f, center.y + direction.y));
                 return new Vector2(projected.x - screenCenter.x, projected.y - screenCenter.y);
             });
-            if (choice != body.Rotation)
-            {
-                foreach (IntVec3 cell in GenAdj.OccupiedRect(body.Position, choice, body.def.size))
-                    if (!cell.InBounds(body.Map))
-                    {
-                        base.Aim(mapPoint);
-                        return;
-                    }
-                body.Rotation = choice;
-                body.Map.mapDrawer.MapMeshDirty(body.Position, MapMeshFlagDefOf.Things);
-                if (body is not Building)
-                    Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.Changed(body.Map, CellRect.SingleCell(body.Position));
-            }
+            ApplyFacing(body, choice);
             // Weapon control reads the same-frame body facing chosen above.
             base.Aim(mapPoint);
         }
+
+        internal static Rot4 SelectMapFacing(Rot4 current, Vector2 mapDirection) =>
+            SelectFacing(current, mapDirection, candidate => SpaceTransform.Rotate(
+                Vector2.right, ShipOrientation.AngleFromRot4(candidate)));
+
+        internal static bool ApplyFacing(Thing body, Rot4 choice)
+        {
+            if (body?.Map == null || body.def == null) return false;
+            if (choice == body.Rotation) return true;
+            foreach (IntVec3 cell in GenAdj.OccupiedRect(body.Position, choice, body.def.size))
+                if (!cell.InBounds(body.Map)) return false;
+            body.Rotation = choice;
+            body.Map.mapDrawer.MapMeshDirty(body.Position, MapMeshFlagDefOf.Things);
+            if (body is not Building)
+                Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.Changed(
+                    body.Map, CellRect.SingleCell(body.Position));
+            return true;
+        }
+
         internal static Rot4 SelectFacing(Rot4 current, Vector2 aim, System.Func<Rot4, Vector2> projection)
         {
             if (aim.sqrMagnitude < .0001f) return current;

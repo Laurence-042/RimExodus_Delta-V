@@ -16,14 +16,15 @@ namespace DeltaV
         // current capacity. Downing or injury queues demotion, but must not open a
         // short equipment-change window before that frame transaction completes.
         internal static bool Locked(Pawn pawn) => Service?.IsActive(pawn) == true;
-        internal static bool ManualAimControls(Pawn pawn)
+        internal static bool AimControlsFacing(Pawn pawn)
         {
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             if (pawn?.Spawned != true || universe?.FrameOf(pawn.Map) is not MapSpaceObject frame
                 || frame.PersonnelPawn != pawn || frame.PersonnelShip?.IsValid != true) return false;
             PawnSpaceflightShip ship = frame.PersonnelShip;
-            return ship.EffectiveFireControlMode == ShipFireControlMode.Manual
-                && universe.Controls.ManualAimOwner(ship.Identity);
+            return ship.AutomaticAimControlsFacing
+                || (ship.EffectiveFireControlMode == ShipFireControlMode.Manual
+                    && universe.Controls.ManualAimOwner(ship.Identity));
         }
         internal static bool Allow(Pawn pawn)
         {
@@ -39,9 +40,9 @@ namespace DeltaV
     internal static class Patch_PawnSpaceflight_Rotation
     {
         // A drafted idle Pawn is forced south by vanilla after Delta-V has already selected
-        // its camera-projected facing. While the personnel aim session is authoritative,
-        // leave rotation entirely to ArcadeShipAimHandler; all other pawns stay vanilla.
-        private static bool Prefix(Pawn ___pawn) => !PawnSpaceflightPatches.ManualAimControls(___pawn);
+        // its four-way facing. Manual aim owns rotation for its session; automatic aim owns
+        // only the tick in which a valid target direction was consumed. All other pawns stay vanilla.
+        private static bool Prefix(Pawn ___pawn) => !PawnSpaceflightPatches.AimControlsFacing(___pawn);
     }
 
     [HarmonyPatch(typeof(Pawn_DraftController), nameof(Pawn_DraftController.DraftControllerTickInterval))]
