@@ -823,12 +823,12 @@ namespace DeltaV
         /// SpaceObject 地图一律按「距离 = 超删除半径」处理——复用距离生命周期同一条
         /// 收纳/删除路径（TryPack：快照 POI 收快照销毁口袋图、对象保留为 packed 可
         /// 重访；MustStayActive 与滞留 Pawn 守卫照常生效，删不掉的只休眠）。
-        /// 实际 worldtile 源图由 HandleStrategicTravelDeparture 按锚规则另行处理；星区
-        /// 地址对应的 worldtile POI 经 excludeMap 排除本轮强制收纳，待到达后由正常距离
-        /// 生命周期处理。旅行期间 MinPlayerDistance 为 +Infinity 且评估整体跳过，不能
-        /// 依赖自然距离触发——离场时刻必须显式执行。
+        /// 实际源图的销毁决定完全属于原版起飞链及其 Harmony 补丁；仍存活的实际源图
+        /// 与地址对应的 worldtile POI 都排除本轮强制收纳，待之后由正常距离生命周期处理。
+        /// 旅行期间 MinPlayerDistance 为 +Infinity 且评估整体跳过，不能依赖自然距离
+        /// 触发——离场时刻必须显式执行。
         /// </summary>
-        public void PackDepartedSectorPois(PlanetTile sector, Map excludeMap)
+        public void PackDepartedSectorPois(PlanetTile sector, Map sourceMap, Map addressMap)
         {
             if (universe == null || !sector.Valid) return;
             foreach (SpaceObject obj in SectorContentService.ObjectsInSector(universe, sector).ToList())
@@ -840,7 +840,7 @@ namespace DeltaV
                 }
                 Map map = obj.map;
                 if (map == null || map.Disposed || !Find.Maps.Contains(map)) continue;
-                if (map == excludeMap || IsUniverseHost(map)) continue;
+                if (map == sourceMap || map == addressMap || IsUniverseHost(map)) continue;
                 // PoiState 走 NativeParent 原版语义；普通物化容器走 ArchiveContainer
                 //（marker 替换；有船/滞留 Pawn/MustStayActive 在帧上下文复核，删不掉的只休眠）。
                 if (obj is PoiState poi) TryPack(poi);

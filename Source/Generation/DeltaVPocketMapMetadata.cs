@@ -16,6 +16,7 @@ namespace DeltaV
     {
         public bool worksite;
         public OrbitalHomeState orbitalHomeState;
+        public bool strategicDeparturePreserved;
 
         public DeltaVPocketMapMetadata(Map map) : base(map)
         {
@@ -43,6 +44,7 @@ namespace DeltaV
             base.ExposeData();
             Scribe_Values.Look(ref worksite, "worksite", false);
             Scribe_Values.Look(ref orbitalHomeState, "orbitalHomeState", OrbitalHomeState.Vanilla);
+            Scribe_Values.Look(ref strategicDeparturePreserved, "strategicDeparturePreserved", false);
         }
     }
 }

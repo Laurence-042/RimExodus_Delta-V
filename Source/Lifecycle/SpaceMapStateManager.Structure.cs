@@ -41,6 +41,7 @@ namespace DeltaV
         /// </summary>
         internal static bool UsesStructureRetirement(SpaceObject owner) => owner is MapSpaceObject
             && !UsesSeparateLifecycle(owner)
+            && owner.map?.GetComponent<DeltaVPocketMapMetadata>()?.strategicDeparturePreserved != true
             && (owner.map?.Parent is ShipPocketParent_DeltaV
                 || owner is PoiState { kind: PoiKind.NativeParent }
                     && (owner.IsWorksite || OrbitalHomePolicy.IsEstablished(owner.map)));

@@ -382,6 +382,13 @@ internal static partial class Program
                 "structure loss cannot recycle the current source during the strategic takeoff cutscene");
             universe.ShipTransitions.pendingStrategicSourceMap = null;
             Current.Game.currentMapIndex = -1;
+            DeltaVPocketMapMetadata metadata = DeltaVPocketMapMetadata.Ensure(map);
+            metadata.strategicDeparturePreserved = true;
+            Check(!SpaceMapStateManager.UsesStructureRetirement(frame)
+                && !universe.MapStates.RecycleUnsupportedMap(map) && Find.Maps.Contains(map)
+                && universe.ObjectById(frame.objectId) == frame,
+                "a strategic source preserved by vanilla or another mod cannot be deleted by Delta-V retirement");
+            metadata.strategicDeparturePreserved = false;
             harmony.Patch(scatter, prefix: new HarmonyMethod(typeof(Program), nameof(RejectFixtureItem)));
             Check(!universe.MapStates.RecycleUnsupportedMap(map) && item.Spawned && Find.Maps.Contains(map)
                 && universe.ObjectById(frame.objectId) == frame,

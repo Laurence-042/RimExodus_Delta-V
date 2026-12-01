@@ -44,6 +44,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@理性蒸发A+：教程惊艳到我了。然后在试用逆重引擎的时候发现会摧毁原地图。再上天就直接闪退了。bug有点吓人，但是真的很好玩，加油啊！
+- 逆重起飞现在完全沿用原版及其他 Mod 对源图是否销毁的决定：无逆重锚时由原版摧毁实际源图，有锚或外部补丁保留时 Delta-V 不再补删。切换 `CurrentMap` 时不再强制重建目标图全部网格，避免删图后的旧地图索引被第三方 SectionLayer 读取而闪退；1.7 Dev 已实测确认教程直接起飞及再次起飞正常。
+  Gravship launch now fully respects vanilla and other mods' decision to destroy or preserve the source map: vanilla destroys the actual source map without a grav anchor, while Delta-V no longer performs a second deletion when an anchor or external patch preserves it. Switching `CurrentMap` no longer forces a full target-map mesh rebuild, avoiding crashes when third-party section layers read a stale map index after deletion. In-game testing on 1.7 Dev confirms both the tutorial's direct launch and subsequent relaunch work normally.
+
 @开发测试反馈：教程末尾赠送的原型机机头只有驾驶台，缺少通讯台，不便于习惯在船上使用通讯台提交任务的玩家。
 - 教程赠送的原型机机头现在并列设置驾驶台与通讯台，两者的操作格均朝向舱内通道；玩家可以直接使用船上通讯台联系星界边境并提交后续任务。
   The tutorial prototype now places a pilot console and comms console side by side at the bow, with both interaction cells opening onto the interior aisle. Players can contact Starbound Frontier and submit later tutorial objectives directly from the ship.

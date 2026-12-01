@@ -52,5 +52,19 @@ namespace DeltaV
                 return Tile.Valid ? base.WorldCameraPosition : OrbitSphere.SpherePoint(Vector3.right);
             }
         }
+
+        /// <summary>
+        /// 原版 Gravship 离场仍通过 MapParent.Abandon 决定是否销图。口袋 parent 不在
+        /// WorldObjects 中，基类 Destroy 本身不会移除其 Map；在基类确实完成遗弃后，
+        /// 补用原版口袋图删除原语。传 false 只避免为 Invalid tile 生成地表发射标记。
+        /// 若其他 Mod 跳过 GravshipUtility.AbandonMap 或基类 Abandon，地图保持不动。
+        /// </summary>
+        public override void Abandon(bool wasGravshipLaunch)
+        {
+            Map abandonedMap = Map;
+            base.Abandon(wasGravshipLaunch: false);
+            if (Destroyed && abandonedMap != null && !abandonedMap.Disposed)
+                PocketMapUtility.DestroyPocketMap(abandonedMap);
+        }
     }
 }

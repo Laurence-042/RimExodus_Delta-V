@@ -4,7 +4,6 @@ using System.Reflection;
 using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
-using UnityEngine;
 using Verse;
 
 namespace DeltaV
@@ -15,17 +14,12 @@ namespace DeltaV
     /// </summary>
     internal sealed partial class ShipFlightTransitionService
     {
-        private static readonly FieldInfo ControllerMapHasGravAnchor =
-            AccessTools.Field(typeof(WorldComponent_GravshipController), "mapHasGravAnchor");
-
         private static readonly FieldInfo ControllerTakeoffTile =
             AccessTools.Field(typeof(WorldComponent_GravshipController), "takeoffTile");
 
         // 回归夹具直接置入起飞保护窗口以验证地图生命周期门禁；生产写入仍只在本类。
         internal Map pendingStrategicSourceMap;
         private PlanetTile pendingStrategicSourceAddress;
-        private SpacePose? pendingStrategicSourcePose;
-        private int pendingStrategicOwnPocketId;
 
         private sealed class StrategicLandingCapture
         {
@@ -50,13 +44,6 @@ namespace DeltaV
         /// </summary>
         internal bool IsAwaitingStrategicTakeoff(Map map) => map != null
             && pendingStrategicSourceMap == map;
-
-        /// <summary>战略发射源 = 发射船的自有口袋容器（发射后按离场标准流程销毁）。</summary>
-        private SpaceObject PendingStrategicOwnPocket
-        {
-            get => universe?.ObjectById(pendingStrategicOwnPocketId);
-            set => pendingStrategicOwnPocketId = value?.objectId ?? 0;
-        }
 
         /// <summary>
         /// Map 对应的唯一战略起点。真实 worldtile 保留自身 tile；Delta-V 口袋图从承载
@@ -166,8 +153,10 @@ namespace DeltaV
         internal bool MarkStrategicLandingWorksite(Map map)
         {
             if (map == null || (map.Tile.Valid && !map.Tile.LayerDef.isSpace)) return false;
-            return universe?.FrameOf(map) is PoiState { kind: PoiKind.NativeParent }
-                && OrbitalHomePolicy.MarkWorksite(map);
+            if (universe?.FrameOf(map) is not PoiState { kind: PoiKind.NativeParent }
+                || !OrbitalHomePolicy.MarkWorksite(map)) return false;
+            DeltaVPocketMapMetadata.Ensure(map).strategicDeparturePreserved = false;
+            return true;
         }
 
         internal void HandleVanillaTakeoffFromDeltaVSource(Building_GravEngine engine,
@@ -178,10 +167,8 @@ namespace DeltaV
             bool pocketSource = !sourceMap.Tile.Valid;
             if (!pocketSource && !sourceMap.Tile.LayerDef.isSpace) return;
 
-            ControllerMapHasGravAnchor?.SetValue(controller, true);
             pendingStrategicSourceMap = sourceMap;
             pendingStrategicSourceAddress = StrategicSourceAddress(sourceMap);
-            pendingStrategicSourcePose = universe.FrameOf(sourceMap)?.pose;
             if (pocketSource && pendingStrategicSourceAddress.Valid)
                 ControllerTakeoffTile?.SetValue(controller, pendingStrategicSourceAddress);
 
@@ -189,12 +176,6 @@ namespace DeltaV
             int engineOwner = ownership?.OwnerAt(engine.Position) ?? SubstructureOwnership.Unassigned;
             List<Ship> shipsOnMap = ShipRegistry.FoundationShipsOnMap(sourceMap);
             Ship launcher = shipsOnMap.FirstOrDefault(s => s.ownerId == engineOwner);
-            SpaceObject sourceContainer = universe.SpaceObjectOnMap(sourceMap);
-            PendingStrategicOwnPocket = launcher.IsValid && !ShipRegistry.AllShipsOnMap(sourceMap)
-                .Any(ship => ship.Identity != DriveSubject.Of(launcher) && !ShipRegistry.Contains(launcher, ship.Anchor))
-                && sourceContainer != null && !(sourceContainer is PoiState)
-                ? sourceContainer
-                : null;
             if (launcher.IsValid)
             {
                 universe.Pilot.Exit(universe);
@@ -203,52 +184,34 @@ namespace DeltaV
             }
             DeltaVLog.Message(DeltaVLogModule.Core,
                 $"vanilla strategic takeoff from {(pocketSource ? "pocket" : "tile")} map: " +
-                $"source address sector {pendingStrategicSourceAddress}, own pocket recorded={PendingStrategicOwnPocket != null}");
+                $"source address sector {pendingStrategicSourceAddress}");
         }
 
         internal void HandleStrategicTravelDeparture()
         {
             Map sourceMap = pendingStrategicSourceMap;
             PlanetTile address = pendingStrategicSourceAddress;
-            SpacePose? pose = pendingStrategicSourcePose;
-            int ownPocketId = PendingStrategicOwnPocket?.objectId ?? 0;
-            int ownPocketVersion = PendingStrategicOwnPocket?.RepresentationVersion ?? -1;
-            ClearPendingStrategicTakeoff();
             if (sourceMap == null) return;
 
             universe.QueueFrameAction(delegate
             {
-                if (universe == null || sourceMap.Disposed || !Find.Maps.Contains(sourceMap)) return;
-                SpaceObject ownPocket = universe.ObjectById(ownPocketId);
-                if (ownPocketId != 0 && ownPocket?.RepresentationVersion != ownPocketVersion) return;
-                if (ownPocket != null && ownPocket.map == sourceMap && !sourceMap.Disposed)
+                try
                 {
-                    if (sourceMap == Find.CurrentMap) Current.Game.CurrentMap = null;
-                    AbandonPawnsOn(sourceMap);
-                    ConvertLeftoverSubstructureToWreck(universe, sourceMap,
-                        pose ?? new SpacePose(Vector3.right, 0f));
-                    MapOverlayRenderer.Release(sourceMap);
-                    universe.MapStates.DestroyPocketMap(sourceMap);
-                    universe.UnregisterObject(ownPocket);
-                    ShipPhysics.Forget(sourceMap);
-                    DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                        "flight pocket map removed after strategic takeoff (leftovers converted)");
-                }
+                    if (universe == null) return;
+                    bool sourceSurvived = !sourceMap.Disposed && Find.Maps.Contains(sourceMap);
+                    if (sourceSurvived)
+                        DeltaVPocketMapMetadata.Ensure(sourceMap).strategicDeparturePreserved = true;
 
-                Map sectorAddressMap = address.Valid && address.LayerDef.isSpace
-                    ? Find.WorldObjects.MapParentAt(address)?.Map
-                    : null;
-                Map sourceWorldtileMap = StrategicDepartureWorldtileSource(sourceMap);
-                if (sourceWorldtileMap != null && !sourceWorldtileMap.Disposed
-                    && Find.Maps.Contains(sourceWorldtileMap)
-                    && SourceWorldtileWillBeAbandoned(sourceWorldtileMap))
-                {
-                    if (sourceWorldtileMap == Find.CurrentMap) Current.Game.CurrentMap = null;
-                    AbandonUnanchoredSourceWorldtile(sourceWorldtileMap);
+                    Map sectorAddressMap = address.Valid && address.LayerDef.isSpace
+                        ? Find.WorldObjects.MapParentAt(address)?.Map
+                        : null;
+                    universe.MapStates.PackDepartedSectorPois(address,
+                        sourceSurvived ? sourceMap : null, sectorAddressMap);
                 }
-                if (ownPocket == null && sourceMap != sectorAddressMap && sourceMap == Find.CurrentMap)
-                    Current.Game.CurrentMap = null;
-                universe.MapStates.PackDepartedSectorPois(address, sectorAddressMap);
+                finally
+                {
+                    if (pendingStrategicSourceMap == sourceMap) ClearPendingStrategicTakeoff();
+                }
             });
         }
 
@@ -256,49 +219,10 @@ namespace DeltaV
         {
             pendingStrategicSourceMap = null;
             pendingStrategicSourceAddress = PlanetTile.Invalid;
-            pendingStrategicSourcePose = null;
-            PendingStrategicOwnPocket = null;
         }
 
         internal static Map StrategicDepartureWorldtileSource(Map sourceMap) =>
             sourceMap != null && sourceMap.Tile.Valid ? sourceMap : null;
-
-        internal bool SourceWorldtileWillBeAbandoned(Map sourceMap)
-        {
-            return StrategicDepartureWorldtileSource(sourceMap) == sourceMap
-                && Find.Maps.Contains(sourceMap)
-                && ShipStructureIndex.Read(sourceMap)?.HasGravAnchor != true
-                && universe != null;
-        }
-
-        private void AbandonUnanchoredSourceWorldtile(Map map)
-        {
-            string mapLabel = map.Parent?.Label ?? map.ToString();
-            if (map == Find.CurrentMap)
-            {
-                DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                    $"{mapLabel}: unanchored abandon skipped (currently focused)");
-                return;
-            }
-            if (SpaceMapStateManager.IsUniverseHost(map))
-            {
-                DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                    $"{mapLabel}: unanchored abandon skipped (universe host)");
-                return;
-            }
-            if (ShipStructureIndex.Read(map)?.HasGravAnchor == true)
-            {
-                DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                    $"{mapLabel}: unanchored abandon skipped (grav anchor present)");
-                return;
-            }
-            ConvertLeftoverSubstructureToWreck(universe, map,
-                new SpacePose(OrbitSphere.TileCenterDirection(map.Tile), 0f));
-            GravshipUtility.AbandonMap(map);
-            ShipPhysics.Forget(map);
-            DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                $"{mapLabel}: unanchored source worldtile map abandoned after strategic takeoff");
-        }
 
         private void ResetStrategicGravshipState()
         {

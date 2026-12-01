@@ -105,6 +105,31 @@ internal static partial class Program
 
     static void CheckStrategicGravshipAdapter(UniverseManager universe)
     {
+        Check(AccessTools.Field(typeof(ShipFlightTransitionService), "ControllerMapHasGravAnchor") == null,
+            "the strategic adapter never overwrites vanilla's captured grav-anchor decision");
+        MethodInfo takeoffPostfix = AccessTools.Method(
+            typeof(Patch_GravshipController_InitiateTakeoff_DeltaV), "Postfix");
+        Check(takeoffPostfix.GetParameters().Any(parameter => parameter.Name == "__runOriginal"
+                && parameter.ParameterType == typeof(bool)),
+            "the strategic takeoff postfix can stand down when another mod replaces vanilla takeoff");
+        MethodInfo departure = AccessTools.Method(typeof(ShipFlightTransitionService),
+            "HandleStrategicTravelDeparture");
+        IEnumerable<MethodBase> departureMethods = new MethodBase[] { departure }.Concat(
+            typeof(ShipFlightTransitionService).GetNestedTypes(BindingFlags.NonPublic)
+                .SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Static
+                    | BindingFlags.Public | BindingFlags.NonPublic))
+                .Where(method => method.Name.Contains("<HandleStrategicTravelDeparture>")));
+        List<MethodBase> departureCalls = departureMethods.SelectMany(CollisionCalls).ToList();
+        Check(!departureCalls.Any(method => method.DeclaringType == typeof(GravshipUtility)
+                    && method.Name == nameof(GravshipUtility.AbandonMap))
+                && !departureCalls.Any(method => method.DeclaringType == typeof(PocketMapUtility)
+                    && method.Name == nameof(PocketMapUtility.DestroyPocketMap))
+                && !departureCalls.Any(method => method.DeclaringType == typeof(SpaceMapStateManager)
+                    && method.Name == nameof(SpaceMapStateManager.DestroyPocketMap))
+                && !departureCalls.Any(method => method.DeclaringType == typeof(Game)
+                    && method.Name == "set_CurrentMap"),
+            "post-travel cleanup neither destroys nor unfocuses the actual strategic source map");
+
         var worldtile = TestMap(49806);
         var pocket = TestMap(49807);
         var parent = (Settlement)Raw(typeof(Settlement));
@@ -823,12 +848,17 @@ internal static partial class Program
         Game game = Current.Game;
         Type focusPatch = typeof(UniverseManager).Assembly.GetType("DeltaV.Patch_Game_CurrentMapFocus");
         var postfix = focusPatch.GetMethod("Postfix", Private);
+        var prefix = focusPatch.GetMethod("Prefix", Private);
+        Check(!CollisionCalls(prefix).Any(method => method.DeclaringType == typeof(MapDrawer)
+                    && method.Name == nameof(MapDrawer.RegenerateEverythingNow))
+                && !CollisionCalls(postfix).Any(method => method.DeclaringType == typeof(MapDrawer)
+                    && method.Name == nameof(MapDrawer.RegenerateEverythingNow)),
+            "map focus patches leave dirty-section regeneration to the normal draw pipeline");
         Map target = TestMap(49723);
         Map fallback = TestMap(49724);
         Map wrappedFallback = TestMap(49725);
         Find.Maps.Remove(wrappedFallback);
         Find.Maps.Insert(Find.Maps.IndexOf(target), wrappedFallback);
-        var prefix = focusPatch.GetMethod("Prefix", Private);
         game.currentMapIndex = (sbyte)Find.Maps.Count;
         object[] args = { game, target };
         Check((bool)prefix.Invoke(null, args),

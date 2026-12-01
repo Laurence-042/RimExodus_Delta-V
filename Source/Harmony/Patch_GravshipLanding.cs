@@ -14,8 +14,8 @@ namespace DeltaV
         // 解耦重构（2026-09-24）：脱离不再经原版起飞/旅行管线（无引擎直接搬运），
         // 本 Prefix 的自由飞行拦截退役；TravelTo 只服务原版战略发射。
 
-        // 战略起飞放行后的星区离场善后：此刻相机未必离开源图（战略航行中 CurrentMap
-        // 停在源图，焦点在那里显式处理）。
+        // 原版已经完成其销图决定并登记世界旅行；这里只收纳同星区的其他对象。
+        // 实际源图若仍存在，说明原版或其他 Mod 决定保留，Delta-V 不得再次处理。
         public static void Postfix()
         {
             Current.Game?.GetComponent<UniverseManager>()?.ShipTransitions.HandleStrategicTravelDeparture();
@@ -136,9 +136,9 @@ namespace DeltaV
         }
 
         public static void Postfix(WorldComponent_GravshipController __instance, Building_GravEngine engine,
-            bool __state)
+            bool __state, bool __runOriginal)
         {
-            if (!__state) return;
+            if (!__state || !__runOriginal) return;
             Current.Game?.GetComponent<UniverseManager>()?.ShipTransitions
                 .HandleVanillaTakeoffFromDeltaVSource(engine, __instance);
         }
