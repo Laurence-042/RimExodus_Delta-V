@@ -193,7 +193,7 @@ namespace DeltaV
             PlanetTile address = pendingStrategicSourceAddress;
             if (sourceMap == null) return;
 
-            universe.QueueFrameAction(delegate
+            universe.QueueMapTransition(delegate
             {
                 try
                 {

@@ -105,7 +105,7 @@ namespace DeltaV
             if (!pendingExternalForceSplits.Add(target)) return false;
             int version = target.RepresentationVersion, sourceVersion = source.RepresentationVersion;
             IntVec3 sourceCell = launcher.Position;
-            universe.QueueFrameAction(() =>
+            universe.QueueMapTransition(() =>
             {
                 if (!pendingExternalForceSplits.Remove(target) || target.map != map || map.Disposed
                     || target.RepresentationVersion != version || universe.FrameOf(map) != target

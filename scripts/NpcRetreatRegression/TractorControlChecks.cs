@@ -342,7 +342,7 @@ internal static partial class Program
                 Check(splitShot.resolvedHit && splitShot.resolvedHitCell == hitCell,
                     kind + " hits the small block while grazing a larger block on the same map");
                 Check(target.pose.velocity == beforeSplit, kind + " never applies force to the old multi-block map");
-                Call(universe, "RunFrameActions");
+                Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
                 Check(tractorTransferred?.SetEquals(new[] { hitCell }) == true
                     && tractorTransferredOwners[hitCell] > 0, kind + " extracts only the hit engine-free block");
             }
@@ -351,7 +351,7 @@ internal static partial class Program
             targetMap.terrainGrid.foundationGrid[targetMap.cellIndices.CellToIndex(hitCell)] = null;
             universe.NotifyFoundationChanged(targetMap, hitCell);
             Current.Game.GetComponent<UniverseManager>().ShipStructure.InvalidateAll();
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(tractorTransferred == null, "frame action rejects a component destroyed after targeting");
             var shuttle = AddTestHull(targetMap, enemy, 51032);
             var hull = (Building)shuttle.parent;
@@ -383,7 +383,7 @@ internal static partial class Program
                 IntVec3 cell = struck == null ? firstContact : hull.Position;
                 Check(!transitions.PrepareExternalForceTarget(target, cell, a.weapon, struck),
                     "attached hull and base both defer force to the same separation transaction");
-                Call(universe, "RunFrameActions");
+                Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
                 Check(tractorTransferred?.SetEquals(new[] { firstContact, secondContact }) == true
                     && tractorTransferredBuildings.SetEquals(new[] { hull }) && tractorTransferredTerrain,
                     "center outside the domain still moves the hull with its two foundation cells");
@@ -420,17 +420,20 @@ internal static partial class Program
             SetDeck(overlap, deck);
             tractorTransferred = null;
             transitions.PrepareExternalForceTarget(target, firstContact, a.weapon);
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(tractorTransferred?.SetEquals(new[] { firstContact, secondContact }) == true
                 && !tractorTransferredBuildings.Contains(hull), "cross-domain hull stays on the source map");
             tractorTransferred = null;
             transitions.PrepareExternalForceTarget(target, hull.Position, a.weapon, hull);
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(tractorTransferred?.SetEquals(hull.OccupiedRect()) == true && !tractorTransferredTerrain
                 && tractorTransferredBuildings.SetEquals(new[] { hull }), "beam on the shared hull moves only the hull");
 
             tractorTransferred = null;
-            Check(transitions.LaunchShuttleToPocket(universe, hull) == null
+            SpaceObject launched = null;
+            universe.QueueMapTransition(() => launched = transitions.LaunchShuttleToPocket(universe, hull));
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+            Check(launched == null
                 && tractorTransferredBuildings.SetEquals(new[] { hull }) && !tractorTransferredTerrain,
                 "explicit takeoff uses the same transaction and selects only the hull");
             SetDeck(firstContact, null);
@@ -442,7 +445,7 @@ internal static partial class Program
             SetDeck(overlap, null);
             Check(!transitions.PrepareExternalForceTarget(target, hull.Position, a.weapon, hull),
                 "unsupported hull still needs separation while another domain remains in the source");
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(tractorTransferredBuildings.SetEquals(new[] { hull }) && !tractorTransferredTerrain,
                 "unsupported hull is independently towable");
 

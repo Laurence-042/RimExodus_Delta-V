@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using RimWorld;
@@ -276,7 +277,7 @@ namespace DeltaV
         ///（RigidPointPose，含自旋切向继承）。冷却写原版 lastLaunchTick（字段镜像
         /// 单点）；起飞与停靠回落共用（§7.4「触发原版降落冷却」同入口）。
         /// </summary>
-        public void Launch(Building shuttleBody)
+        public bool Launch(Building shuttleBody, Action<ShipBase> completed = null)
         {
             CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
             CompLaunchable launchable = comp?.Launchable;
@@ -285,25 +286,51 @@ namespace DeltaV
             if (comp == null || launchable == null || host == null || sourceMap == null
                 || comp.Vessel.CanDriveIn(host))
             {
-                return;
+                return false;
             }
             AcceptanceReport gate = universe.ShipTransitions.CanDepart(comp.Vessel);
             if (!gate)
             {
                 Messages.Message("DeltaV_ShuttleLaunchDenied".Translate(gate.Reason),
                     MessageTypeDefOf.RejectInput, false);
-                return;
+                return false;
             }
+            DriveSubject identity = comp.Vessel.Identity;
+            int sourceId = host.objectId;
+            int sourceVersion = host.RepresentationVersion;
+            void Execute()
+            {
+                SpaceObject currentHost = universe.ObjectById(sourceId);
+                ShipBase current = ShipRegistry.ShipByIdentity(identity);
+                if (currentHost?.RepresentationVersion != sourceVersion || currentHost.map != sourceMap
+                    || !current.IsValid || current.Anchor != shuttleBody || current.Map != sourceMap
+                    || current.CanDriveIn(currentHost)) return;
+                if (!universe.ShipTransitions.CanDepart(current)) return;
+                if (LaunchNow((Building)current.Anchor, out ShipBase launched))
+                    completed?.Invoke(launched);
+            }
+            if (universe.MapTransitions.IsActive) Execute();
+            else universe.QueueMapTransition(Execute);
+            return true;
+        }
+
+        private bool LaunchNow(Building shuttleBody, out ShipBase launched)
+        {
+            universe.MapTransitions.RequireActive(nameof(LaunchNow));
+            launched = null;
+            CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
+            CompLaunchable launchable = comp?.Launchable;
+            if (comp == null || launchable == null) return false;
             // 统一起飞核心（§7.2「与船脱离同一套」）：TransferDomainToNewPocket 的舱体
             // 参数化调用——已装入的乘员/货物随舱体进入新口袋，地面物品按船体能力过滤；
-            // 不搬基架（宿主甲板/屋顶原样保留）；聚焦交接在核心内完成
-            //（与船脱离同一段 SetFocusedWithCamera 代码）。
+            // 不搬基架（宿主甲板/屋顶原样保留）；聚焦交接由统一地图事务边界完成。
             SpaceObject container = universe.ShipTransitions.LaunchShuttleToPocket(universe, shuttleBody);
             if (container == null)
             {
                 Log.Error($"[DeltaV] Shuttle '{shuttleBody.LabelCap}': transfer-to-pocket failed.");
-                return;
+                return false;
             }
+            launched = ShipRegistry.ShipByIdentity(comp.Vessel.Identity);
             StartLaunchCooldown(launchable);
             DeltaVLog.Message(DeltaVLogModule.Combat,
                 $"shuttle launched: '{shuttleBody.LabelCap}' -> MiniShip container #{container.objectId} " +
@@ -311,6 +338,7 @@ namespace DeltaV
             Messages.Message("DeltaV_ShuttleLaunched".Translate(shuttleBody.LabelCap),
                 MessageTypeDefOf.PositiveEvent, false);
             // 转移、聚焦与玩家驾驶交接已由 ShipTransitions 的共同船体转移入口完成。
+            return true;
         }
 
         /// <summary>原版 CompLaunchable.lastLaunchTick 字段镜像（起飞与停靠回落共用的冷却单点）。</summary>
@@ -344,8 +372,13 @@ namespace DeltaV
         {
             CompSpaceShuttle craft = BoardingCraftOf(ship);
             if (craft == null) return;
-            if (!craft.Vessel.CanDriveIn(craft.Container)) Launch((Building)craft.parent);
-            if (craft.Vessel.CanDriveIn(craft.Container))
+            if (!craft.Vessel.CanDriveIn(craft.Container))
+            {
+                Launch((Building)craft.parent,
+                    completed: launched => EngageIntrusion((Building)launched.Anchor, enemy,
+                        playerInitiated: false));
+            }
+            else
                 EngageIntrusion((Building)craft.parent, enemy, playerInitiated: false);
         }
 
@@ -380,7 +413,7 @@ namespace DeltaV
             int sourceId = container.objectId, sourceVersion = container.RepresentationVersion;
             int targetId = defender.objectId, targetVersion = defender.RepresentationVersion;
             DriveSubject identity = PilotTarget.Of(hull).Identity;
-            universe.QueueFrameAction(delegate
+            universe.QueueMapTransition(delegate
             {
                 container = universe.ObjectById(sourceId);
                 defender = universe.ObjectById(targetId);
@@ -418,8 +451,7 @@ namespace DeltaV
                 IntVec3 landingRoot = desiredCenter - placement.local;
                 var handoff = Find.CurrentMap == sourceMap
                     ? new ShipFlightTransitionService.DockingFocusHandoff(defender,
-                        new Vector2(entry.x + 0.5f, entry.z + 0.5f),
-                        Find.CameraDriver.RootSize, shuttle.Identity, hasSelection: true)
+                        shuttle.Identity, hasSelection: true)
                     : default(ShipFlightTransitionService.DockingFocusHandoff);
                 SpaceImpactEffects.BreachBoardingCorridor(targetMap, breach, hull);
                 if (!universe.ShipTransitions.CompleteTransferIntoHost(universe, shuttle,
@@ -432,7 +464,7 @@ namespace DeltaV
                 var completion = new DockingCompletion(
                     universe, shuttle.Vessel, targetMap, transferredSource, handoff);
                 completion.OnTransferedIntoHost();
-                universe.QueueFrameAction(completion.Finish);
+                completion.Finish();
             });
         }
 

@@ -549,13 +549,13 @@ internal static partial class Program
             Check(!universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false)
                 && universe.ShipTransitions.pendingSeparationOwnerIds.Count == 1,
                 "repeated requests cannot duplicate a pending separation");
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(separationTransfers == 2 && ShipRegistry.ResidualBlocks(map, ShipRegistry.ControlDomain(main.Ship)).Count == 1,
                 "failed second transfer leaves only the unresolved block in the source");
             separationFailOn = 0;
             Check(!universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "unresolved block continues to block thrust");
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(separationTransfers == 3 && universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "retry moves only the remaining block then releases the thrust gate");
             Check(main.parent.Map == map && universe.FrameOf(map) == frame
@@ -578,7 +578,7 @@ internal static partial class Program
             Check(!ShipRegistry.RequiresOwnPocket(main.Ship)
                 && !universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "loose cargo without fragments uses scatter, not extraction or immediate thrust");
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(!universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "failed scatter keeps loose cargo from moving with the ship");
             universe.ShipTransitions.pendingSeparationOwnerIds.Remove(main.shipId);
@@ -602,11 +602,11 @@ internal static partial class Program
             Check(!universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "foundation change invalidates the previously clean split conclusion");
             Foundation(new IntVec3(4, 0, 4), 1000);
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(separationTransfers == 3, "stale thrust separation does not transfer a reassigned domain");
             Check(!universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "the next thrust request resolves the current domain");
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(separationTransfers == 4 && universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "new residual is transferred once and the clean result is reused");
         }

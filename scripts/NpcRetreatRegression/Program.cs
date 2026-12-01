@@ -53,6 +53,9 @@ internal static partial class Program
     }
     static List<Action> Actions(UniverseManager universe) => (List<Action>)typeof(UniverseManager)
         .GetField("frameActions", Private).GetValue(universe);
+    static List<Action> MapTransitionActions() => (List<Action>)HarmonyLib.AccessTools.Field(
+        typeof(RimExodus.Maps.MapFrameTransitions), "pending").GetValue(
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions);
     static SpaceObject Home(UniverseManager universe, SpaceObject own, Faction faction) =>
         (SpaceObject)Call(universe.NpcShips, "ResolveRetreatHome", own, faction);
 
@@ -97,6 +100,7 @@ internal static partial class Program
         var universe = new UniverseManager(game);
         game.components = new List<GameComponent> { universe, new RimExodus.Maps.MapRuntime(game) };
         game.tickManager = (TickManager)Raw(typeof(TickManager));
+        CheckMapTransitionBoundary();
         // Scene-free lifecycle fixtures still emit ordinary colonist-bar dirtiness notifications.
         aimColonists = (ColonistBar)Raw(typeof(ColonistBar));
         new HarmonyLib.Harmony("DeltaV.Regression.SceneUi").Patch(
@@ -422,18 +426,21 @@ internal static partial class Program
         Advance(30);
         Check(universe.Autopilot.IsActive(ship.PrimaryDriver),
             "mapless ship uses the shared autopilot task table");
+        int retirementTransitions = MapTransitionActions().Count;
         Advance(2000);
         Check(OrbitSphere.ArcCells(ship.pose.position, yard.pose.position) < 5f,
             "shared MPC follows moved shipyard and brakes at destination");
         Advance(60);
-        Check(Actions(universe).Count == 1 && universe.objects.Contains(ship),
-            "arrival queues one retirement and keeps archive until frame boundary");
+        Check(MapTransitionActions().Count == retirementTransitions + 1 && universe.objects.Contains(ship),
+            "arrival queues one retirement and keeps archive until the map transaction boundary");
         yard.faction = other;
-        Call(universe, "RunFrameActions");
+        Action retirement = MapTransitionActions()[retirementTransitions];
+        MapTransitionActions().RemoveAt(retirementTransitions);
+        retirement();
         Check(universe.objects.Contains(ship) && ship.mapData != null,
-            "frame-boundary ownership recheck cancels retirement");
+            "map-transaction ownership recheck cancels retirement");
         Advance(60);
-        Check((Actions(universe)?.Count ?? 0) == 0 && ship.npcHomeObjectId == 0,
+        Check(MapTransitionActions().Count == retirementTransitions && ship.npcHomeObjectId == 0,
             "lost home renews flight instead of retiring at obsolete coordinates");
 
         ship.observedThrust = 0f;
@@ -456,8 +463,10 @@ internal static partial class Program
         ship.npcHomeObjectId = yard.objectId;
         ship.pose.position = yard.pose.position;
         yard.faction = faction;
+        retirementTransitions = MapTransitionActions().Count;
         Call(universe.NpcShips, "NotifyArchivedMovement", ship);
-        Check(Actions(universe).Count == 1, "retirement action exists before representation transition");
+        Check(MapTransitionActions().Count == retirementTransitions + 1,
+            "retirement transaction exists before representation transition");
         int representationBefore = ship.RepresentationVersion;
         var mapped = ship.RestoreRepresentation(null);
         Call(universe, "ReplaceRepresentation", ship, mapped);
@@ -465,8 +474,10 @@ internal static partial class Program
             && mapped.RepresentationVersion == representationBefore + 1 && !universe.Autopilot.IsActive(ship.PrimaryDriver),
             "same-ID representation replacement preserves pose and removes stale task");
         Call(universe, "ReplaceRepresentation", mapped, ship);
-        Call(universe, "RunFrameActions");
-        Check(ship.mapData != null && Actions(universe).Count == 0,
+        retirement = MapTransitionActions()[retirementTransitions];
+        MapTransitionActions().RemoveAt(retirementTransitions);
+        retirement();
+        Check(ship.mapData != null && MapTransitionActions().Count == retirementTransitions,
             "old retirement closure cannot retire a newer representation with the same ID");
         Check(universe.ObjectById(ship.objectId) == ship && ship.RepresentationVersion == representationBefore + 2,
             "representation versions invalidate old queued work");

@@ -200,14 +200,15 @@ internal static partial class Program
         universe.objects.Clear(); universe.objects.Add(replacement); universe.objects.Add(archive);
         replacement.pose.position = Vector3.forward;
         var arrivalBatch = new SpaceMapStateManager.PlayerDistanceBatch(universe);
-        int pending = Actions(universe)?.Count ?? 0;
+        int pending = MapTransitionActions().Count;
         universe.MapStates.CheckArchivedProximity(archive, arrivalBatch);
-        Check((Actions(universe)?.Count ?? 0) == pending, "an archive outside the current radius does not queue an early restore");
+        Check(MapTransitionActions().Count == pending,
+            "an archive outside the current radius does not queue an early restore");
         replacement.pose.position = OrbitSphere.Move(Vector3.forward, new Vector2(20, 0));
         universe.MapStates.CheckArchivedProximity(archive, arrivalBatch);
-        Check(Actions(universe).Count == pending + 1,
+        Check(MapTransitionActions().Count == pending + 1,
             "an integrated player reference crossing the radius queues restoration in the same check");
-        Actions(universe).RemoveAt(pending);
+        MapTransitionActions().RemoveAt(pending);
         Call(universe.MapStates, "CancelTransition", archive.objectId, MapTransitionKind.Restore);
     }
 

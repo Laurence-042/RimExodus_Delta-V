@@ -5,6 +5,9 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+- 修复切换舱内／舱外作业、人员出舱和各类飞船起飞／分离时可能出现的整帧黑屏或镜头位置偏移：建图、销图、跨图搬运、焦点交接和旧图回收现在统一进入 REF 地图帧事务；事务自动保持亚格精度的宇宙视点与缩放，不再由每个调用方保存整数格相机位置。原版或第三方直接切图也复用同一交接边界。待 1.6、1.7 游戏内复测。
+  Fix possible full black frames or camera-position shifts while switching orbital-work maps, sending personnel outside, or launching/separating any vessel type. Map creation, disposal, cross-map transfer, focus handoff, and old-map retirement now share one REF map-frame transaction. The transaction preserves the sub-cell universe viewpoint and zoom automatically instead of requiring each caller to save an integer camera cell; direct vanilla or third-party map switches use the same handoff boundary. Pending in-game verification on 1.6 and 1.7.
+
 
 
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？

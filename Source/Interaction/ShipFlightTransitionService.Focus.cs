@@ -64,15 +64,10 @@ namespace DeltaV
         private sealed class SplitFocus
         {
             internal readonly SplitSelection selection;
-            private readonly Vector3 viewUniverse;
-            private readonly float zoom;
 
             private SplitFocus(SpaceObject source, DriveSubject identity)
             {
                 selection = new SplitSelection(source.map, identity);
-                Vector3 center = Find.CameraDriver.CurrentViewRect.CenterVector3;
-                viewUniverse = SpaceTransform.MapPointToUniverse(source, source.map, new Vector2(center.x, center.z));
-                zoom = Find.CameraDriver.RootSize;
             }
 
             internal static SplitFocus Capture(UniverseManager universe, Map map)
@@ -90,8 +85,7 @@ namespace DeltaV
                 if (frame == null) return;
                 ShipStatusPanel.SelectStructure(winner.map, winner.identity);
                 if (winner.map != selection.source)
-                    universe.SetFocusedWithCamera(frame,
-                        SpaceTransform.UniverseToMapPoint(frame, winner.map, viewUniverse), zoom);
+                    universe.SetFocused(frame);
             }
         }
     }

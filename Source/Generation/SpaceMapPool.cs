@@ -24,7 +24,7 @@ namespace DeltaV
             if (excess <= 0) return true;
             if (slots > LoadedMapLimit || score <= 0f) return false;
             // A request can arrive inside the game tick. Only dispose maps at a frame boundary.
-            if (requestedSlots == 0) universe.QueueFrameAction(ReleaseForCapacity);
+            if (requestedSlots == 0) universe.QueueMapTransition(ReleaseForCapacity);
             if (requestedSlots == 0 || score > admissionScore || (score == admissionScore && slots > requestedSlots))
             {
                 requestedSlots = slots;

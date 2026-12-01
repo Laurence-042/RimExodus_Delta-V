@@ -59,7 +59,7 @@ namespace DeltaV
                 if (identity.shuttle) pendingShuttleSeparations.Remove(identity);
                 else pendingSeparationOwnerIds.Remove(identity.key);
             }
-            void Confirm() => universe.QueueFrameAction(() =>
+            void Confirm() => universe.QueueMapTransition(() =>
             {
                 ClearPending();
                 ShipBase current = ShipRegistry.ShipByIdentity(identity);
@@ -210,7 +210,7 @@ namespace DeltaV
             SpaceObject frame = universe.FrameOf(source);
             var revision = new TransitionRevision(universe, ship);
             var plan = extract ? PlanForceDomain(source, null, ship) : null;
-            void Execute() => universe.QueueFrameAction(() =>
+            void Execute() => universe.QueueMapTransition(() =>
             {
                 if (!pendingShuttleSeparations.Remove(identity)) return;
                 ShipBase current = ShipRegistry.ShipByIdentity(identity);
@@ -251,7 +251,7 @@ namespace DeltaV
             pendingSeparationOwnerIds.Add(ship.ownerId);
             string text = textKey.Translate(summary);
             var revision = new TransitionRevision(universe, ship, movesResidual: !ShipRegistry.RequiresOwnPocket(ship));
-            void Confirm() => universe.QueueFrameAction(() =>
+            void Confirm() => universe.QueueMapTransition(() =>
             {
                 if (revision.Matches(universe, ShipRegistry.ShipByOwner(ship.ownerId)))
                     ExecuteSeparation(universe, ship.ownerId);
@@ -277,10 +277,9 @@ namespace DeltaV
         /// <summary>
         /// 分离执行排队：立即分离（干净脱离）与 NPC 路径不能在出力 gate 的调用栈里执行
         /// ——手操路径位于容器积分 foreach 循环内，分离会注册/注销容器对象（List 迭代中
-        /// 修改即抛异常）。统一经 <see cref="UniverseManager.QueueFrameAction"/> 延迟到
-        /// GameComponentUpdate 帧上下文（与旧按钮流程同上下文，地图生成/销毁、聚焦切换
-        /// 在该上下文执行过）；排队期间由 pendingSeparationOwnerIds 占位防重复入队。
-        /// 确认后同样在帧边界校验源图和结构版本。
+        /// 修改即抛异常）。统一经 <see cref="UniverseManager.QueueMapTransition"/> 延迟到
+        /// REF 收集下一帧渲染计划之前；排队期间由 pendingSeparationOwnerIds 占位防重复
+        /// 入队，确认后仍在该边界校验源图和结构版本。
         /// </summary>
         private void QueueSeparation(UniverseManager universe, int ownerId, bool notifyPlayer = false)
         {
@@ -288,7 +287,7 @@ namespace DeltaV
             Ship ship = ShipRegistry.ShipByOwner(ownerId);
             var revision = new TransitionRevision(universe, ship,
                 movesResidual: ship.IsValid && !ShipRegistry.RequiresOwnPocket(ship));
-            universe.QueueFrameAction(delegate
+            universe.QueueMapTransition(delegate
             {
                 if (!revision.Matches(universe, ShipRegistry.ShipByOwner(ownerId)))
                 {
@@ -382,6 +381,7 @@ namespace DeltaV
         /// </summary>
         public void SplitResiduals(UniverseManager universe, Ship ship)
         {
+            universe.MapTransitions.RequireActive(nameof(SplitResiduals));
             if (!ship.IsValid) return;
             SpaceObject frame = universe.FrameOf(ship.map);
             if (frame == null) return;
@@ -422,6 +422,7 @@ namespace DeltaV
             int mapMargin = ShipPocketMapFactory.StructureMargin, bool reserveRotations = false,
             bool includeItems = true, HashSet<Building> buildings = null)
         {
+            universe.MapTransitions.RequireActive(nameof(TransferDomainToNewPocket));
             buildings ??= includeTerrain ? universe.FoundationTopology.BuildingsIn(sourceMap, cells)
                 : new HashSet<Building> { bodyAnchor };
             Building anchor = mainConsole ?? bodyAnchor;
@@ -497,9 +498,8 @@ namespace DeltaV
         /// <summary>
         /// shuttle 起飞核心（§7.2：**与船脱离同一套搬运核心**——TransferDomainToNewPocket
         /// 的舱体参数化调用；舱内站立的乘员/货物随捕获清单进入新口袋，乘客不再被留在
-        /// 起飞点）。聚焦交接与船脱离同口径（SetFocusedWithCamera 单实现）：玩家注视
-        /// 源图时，视点按宇宙参考系连续换算到新口袋图——「飞船起飞自动聚焦」与
-        /// 「shuttle 起飞自动聚焦」是同一段代码。
+        /// 起飞点）。起飞与船脱离共用地图事务边界：玩家注视源图时，协调器自动把
+        /// 物理相机根对应的宇宙视点连续换算到新口袋图；业务层只声明是否跟随新表示。
         /// </summary>
         internal SpaceObject LaunchShuttleToPocket(UniverseManager universe, Building hull)
         {
@@ -511,34 +511,32 @@ namespace DeltaV
 
         internal readonly struct LaunchFocusHandoff
         {
-            private readonly int sourceId;
-            private readonly Vector3 viewUniverse;
-            private readonly float zoom;
+            private readonly int sourceMapId;
+            private readonly bool valid;
 
             private LaunchFocusHandoff(SpaceObject source)
             {
-                sourceId = source.objectId;
-                Vector3 center = Find.CameraDriver.CurrentViewRect.CenterVector3;
-                viewUniverse = SpaceTransform.MapPointToUniverse(source, source.map,
-                    new Vector2(center.x, center.z));
-                zoom = Find.CameraDriver.RootSize;
+                sourceMapId = source.map.uniqueID;
+                valid = true;
             }
 
-            internal bool Valid => sourceId > 0;
+            internal bool Valid => valid;
 
-            internal static LaunchFocusHandoff Capture(UniverseManager universe, Map sourceMap)
+            internal static LaunchFocusHandoff Capture(UniverseManager universe, Map sourceMap,
+                Thing selected = null)
             {
                 SpaceObject source = sourceMap != null ? universe?.FrameOf(sourceMap) : null;
                 return source != null && Find.CurrentMap == sourceMap
+                    && (selected == null || Find.Selector.IsSelected(selected))
                     ? new LaunchFocusHandoff(source) : default;
             }
 
             internal void Apply(UniverseManager universe, SpaceObject destination, DriveSubject identity)
             {
-                if (!Valid || destination?.map == null) return;
+                if (!Valid || destination?.map == null
+                    || Find.CurrentMap?.uniqueID != sourceMapId) return;
                 ShipStatusPanel.SelectStructure(destination.map, identity);
-                universe.SetFocusedWithCamera(destination,
-                    SpaceTransform.UniverseToMapPoint(destination, destination.map, viewUniverse), zoom);
+                universe.SetFocused(destination);
             }
         }
 
@@ -547,18 +545,13 @@ namespace DeltaV
             internal readonly int hostId;
             public SpaceObject host => Current.Game?.GetComponent<UniverseManager>()?.ObjectById(hostId);
             private readonly int hostVersion;
-            internal readonly Vector2 mapPoint;
-            internal readonly float zoom;
             private readonly DriveSubject selected;
             private readonly bool hasSelection;
 
-            internal DockingFocusHandoff(SpaceObject host, Vector2 mapPoint, float zoom,
-                DriveSubject selected, bool hasSelection)
+            internal DockingFocusHandoff(SpaceObject host, DriveSubject selected, bool hasSelection)
             {
                 this.hostId = host?.objectId ?? 0;
                 hostVersion = host?.RepresentationVersion ?? -1;
-                this.mapPoint = mapPoint;
-                this.zoom = zoom;
                 this.selected = selected;
                 this.hasSelection = hasSelection;
             }
@@ -582,20 +575,15 @@ namespace DeltaV
             SpaceObject source = universe.FrameOf(sourceMap);
             SpaceObject host = universe.FrameOf(targetMap);
             if (source == null || host == null) return default(DockingFocusHandoff);
-            Vector3 center = Find.CameraDriver.CurrentViewRect.CenterVector3;
-            Vector3 direction = SpaceTransform.MapPointToUniverse(source, sourceMap,
-                new Vector2(center.x, center.z));
             bool hasSelection = ShipStatusPanel.TryGetSelectedStructure(sourceMap, out DriveSubject selected);
-            return new DockingFocusHandoff(host,
-                SpaceTransform.UniverseToMapPoint(host, targetMap, direction),
-                Find.CameraDriver.RootSize, selected, hasSelection);
+            return new DockingFocusHandoff(host, selected, hasSelection);
         }
 
         internal void ApplyDockingFocusHandoff(UniverseManager universe, DockingFocusHandoff handoff)
         {
             if (!handoff.IsValid) return;
             handoff.SelectTransferredStructure();
-            universe.SetFocusedWithCamera(handoff.host, handoff.mapPoint, handoff.zoom);
+            universe.SetFocused(handoff.host);
         }
 
         /// <summary>
@@ -629,6 +617,7 @@ namespace DeltaV
             Gravship gravship, HashSet<IntVec3> domain, bool includeTerrain, Map targetMap,
             IntVec3 landingRoot, Rot4 landingRot, int structureId, out Map sourceMap)
         {
+            universe.MapTransitions.RequireActive(nameof(CompleteTransferIntoHost));
             sourceMap = null;
             if (gravship == null || targetMap == null) return false;
             Map pocketMap = target.Map;
@@ -653,9 +642,11 @@ namespace DeltaV
         internal bool TransferPersonnelIntoHost(UniverseManager universe, MapSpaceObject source,
             Map targetMap, IntVec3 landingCell, out Map transferredSource)
         {
+            universe.MapTransitions.RequireActive(nameof(TransferPersonnelIntoHost));
             transferredSource = source?.map;
             Pawn pawn = source?.PersonnelPawn;
             Map sourceMap = transferredSource;
+            bool handoffFocus = Find.CurrentMap == sourceMap;
             if (pawn?.Spawned != true || pawn.Map != sourceMap || targetMap == null
                 || targetMap.Disposed || !landingCell.InBounds(targetMap)
                 || universe.ObjectById(source.objectId) != source) return false;
@@ -673,10 +664,9 @@ namespace DeltaV
             }
             universe.UnregisterObject(source);
             QueueEmptyDepartedMapCleanup(universe, sourceMap);
-            if (pawn.Faction == Faction.OfPlayerSilentFail)
+            if (handoffFocus && pawn.Faction == Faction.OfPlayerSilentFail)
             {
-                universe.SetFocusedWithCamera(universe.FrameOf(targetMap),
-                    new Vector2(landingCell.x + .5f, landingCell.z + .5f), Find.CameraDriver.RootSize);
+                universe.SetFocused(universe.FrameOf(targetMap));
                 Find.Selector.Select(pawn, playSound: false, forceDesignatorDeselect: true);
             }
             universe.PublishPlayerMapActivity(targetMap, PlayerContactKind.Docking, pawn);
@@ -826,6 +816,18 @@ namespace DeltaV
         /// </summary>
         public void RotateShipHeading(UniverseManager universe, ShipBase ship, Rot4 targetFacing)
         {
+            if (!universe.MapTransitions.IsActive)
+            {
+                DriveSubject identity = ship?.Identity ?? default;
+                int version = universe.FrameOf(ship?.Map)?.RepresentationVersion ?? -1;
+                universe.QueueMapTransition(() =>
+                {
+                    ShipBase current = ShipRegistry.ShipByIdentity(identity);
+                    if (current.IsValid && universe.FrameOf(current.Map)?.RepresentationVersion == version)
+                        RotateShipHeading(universe, current, targetFacing);
+                });
+                return;
+            }
             if (!ship.IsValid) return;
             if (universe.Approach.FlowTarget.Identity == ship.Identity)
             {
@@ -857,13 +859,13 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// 延后到帧上下文清点离港地图（QueueFrameAction 统一机制）：此时已完全脱离
-        /// 调用栈，DeinitAndRemoveMap 不会踩到上层仍在使用的引用。
+        /// 延后到下一地图帧事务边界清点离港地图：此时已完全脱离调用栈，且销图发生在
+        /// REF 收集渲染计划之前，DeinitAndRemoveMap 不会踩上层引用或本帧绘制资源。
         /// </summary>
         internal void QueueEmptyDepartedMapCleanup(UniverseManager universe, Map map)
         {
             if (map == null) return;
-            universe.QueueFrameAction(() => HandleDepartedSourceMap(universe, map));
+            universe.QueueMapTransition(() => HandleDepartedSourceMap(universe, map));
         }
 
         /// <summary>
@@ -872,6 +874,7 @@ namespace DeltaV
         /// </summary>
         internal void HandleDepartedSourceMap(UniverseManager universe, Map sourceMap)
         {
+            universe.MapTransitions.RequireActive(nameof(HandleDepartedSourceMap));
             if (universe == null || sourceMap == null || sourceMap.Disposed
                 || !Find.Maps.Contains(sourceMap)) return;
             if (sourceMap.Tile.Valid)

@@ -163,7 +163,7 @@ namespace DeltaV
             int sourceVersion = contact.source.RepresentationVersion;
             int targetId = contact.target.objectId;
             int targetVersion = contact.target.RepresentationVersion;
-            universe.QueueFrameAction(() =>
+            universe.QueueMapTransition(() =>
             {
                 if (universe.ObjectById(sourceId) is not MapSpaceObject current
                     || current.RepresentationVersion != sourceVersion
@@ -186,7 +186,7 @@ namespace DeltaV
                 var completion = new DockingCompletion(universe, vessel,
                     landing.map, sourceMap, default, "DeltaV_PersonnelLandingComplete");
                 completion.OnTransferedIntoHost();
-                universe.QueueFrameAction(completion.Finish);
+                completion.Finish();
             });
         }
 
@@ -216,7 +216,7 @@ namespace DeltaV
             if (!pendingTransition.Add(obj.objectId)) return;
             int id = obj.objectId;
             int version = obj.RepresentationVersion;
-            universe.QueueFrameAction(() =>
+            universe.QueueMapTransition(() =>
             {
                 pendingTransition.Remove(id);
                 SpaceObject current = universe.ObjectById(id);
@@ -331,7 +331,7 @@ namespace DeltaV
             if (obj is not MapSpaceObject { PersonnelPawn: { } } || !pendingTransition.Add(obj.objectId)) return;
             int id = obj.objectId;
             int version = obj.RepresentationVersion;
-            universe.QueueFrameAction(() =>
+            universe.QueueMapTransition(() =>
             {
                 pendingTransition.Remove(id);
                 if (universe.ObjectById(id) is MapSpaceObject current

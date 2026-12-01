@@ -28,8 +28,10 @@ namespace DeltaV
             return null;
         }
 
-        private static bool Prefix(Game __instance, ref Map value)
+        private static bool Prefix(Game __instance, ref Map value,
+            out MapTransitionCoordinator.ExternalSwitchState __state)
         {
+            __state = null;
             // 原版删图时先移除旧图，后调用此 setter。旧索引此时可能越界。
             if (value != null && !__instance.Maps.Contains(value)) return true;
             if (value != null && SpaceMapStateManager.IsUniverseHost(value))
@@ -44,10 +46,11 @@ namespace DeltaV
             }
             // MapUI 会在 setter 内恢复新图记忆的镜头；先按目标图设置上限。
             universe?.ApplyCameraZoomScope(value);
+            __state = universe?.MapTransitions.BeginExternalSwitch(CurrentMapIfValid(__instance), value);
             return true;
         }
 
-        private static void Postfix(Game __instance)
+        private static void Postfix(Game __instance, MapTransitionCoordinator.ExternalSwitchState __state)
         {
             Map focused = CurrentMapIfValid(__instance);
             UniverseManager universe = __instance.GetComponent<UniverseManager>();
@@ -61,6 +64,7 @@ namespace DeltaV
             CameraDriver driver = Find.CameraDriver;
             if (driver?.config != null && driver.RootSize > driver.config.sizeRange.max)
                 driver.SetRootSize(driver.config.sizeRange.max);
+            universe?.MapTransitions.CompleteExternalSwitch(__state, focused);
         }
     }
 

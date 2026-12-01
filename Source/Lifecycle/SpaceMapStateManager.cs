@@ -424,7 +424,7 @@ namespace DeltaV
                 if (universe.ObjectById(container.objectId) == container)
                     universe.ReplaceRepresentation(container, marker);
                 // FinalizeInit may still have queued drawing setup for this map.
-                universe.QueueFrameAction(() =>
+                universe.QueueMapTransition(() =>
                 {
                     if (universe.SpaceObjectOnMap(map) == null) DestroyPocketMap(map);
                 });
@@ -542,7 +542,7 @@ namespace DeltaV
             }
             int objectId = container.objectId, version = container.RepresentationVersion;
             if (!TryBeginTransition(container, MapTransitionKind.Archive, map)) return;
-            universe.QueueFrameAction(delegate
+            universe.QueueMapTransition(delegate
             {
                 try
                 {
@@ -697,7 +697,7 @@ namespace DeltaV
             int id = container.objectId, version = container.RepresentationVersion;
             if (RestoreBackedOff(id)) return;
             if (!TryBeginTransition(container, MapTransitionKind.Restore)) return;
-            universe.QueueFrameAction(() =>
+            universe.QueueMapTransition(() =>
             {
                 try
                 {

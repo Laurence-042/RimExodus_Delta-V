@@ -99,7 +99,7 @@ internal static partial class Program
         Check(controller.Active && controller.target.Vessel == relocated
             && ReferenceEquals(Controllers(universe)[identity], controller),
             "active foundation pilot keeps the same ship through the shared binding entry");
-        Call(universe, "RunFrameActions");
+        Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
         Check(!universe.ShipTransitions.pendingSeparationOwnerIds.Contains(identity.key)
             && primary.parent.Map == destinationMap && universe.objects.Count == 2,
             "queued separation cannot follow a moved ship while its old source container still exists");

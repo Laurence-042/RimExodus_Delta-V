@@ -133,7 +133,7 @@ internal static partial class Program
 
             Check(universe.MapStates.RequestPermanentRetirement(marker, "regression fixture"),
                 "permanent retirement is accepted only through the manager");
-            Call(universe, "RunFrameActions");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(universe.ObjectById(marker.objectId) == null
                 && universe.MapStates.StateOf(marker.objectId) == SpaceMapStateKind.Deleted,
                 "permanent retirement unregisters the object without a second identity or tombstone");

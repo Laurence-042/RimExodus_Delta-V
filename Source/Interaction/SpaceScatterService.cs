@@ -457,7 +457,7 @@ namespace DeltaV
             IntVec3 origin = exit.cell;
             int version = owner.RepresentationVersion;
             var focus = ShipFlightTransitionService.LaunchFocusHandoff.Capture(universe, source);
-            void QueueRelease() => universe.QueueFrameAction(() =>
+            void QueueRelease() => universe.QueueMapTransition(() =>
             {
                 if (source.Disposed || universe.FrameOf(source) != owner
                     || owner.RepresentationVersion != version || !PersonnelAccess.StillValid(pawn, exit)) return;

@@ -164,7 +164,7 @@ namespace DeltaV
             {
                 // FinalizeInit queues mesh/power initialization after the long event.
                 // Both successful handoff and failed-map disposal must wait for it.
-                universe.QueueFrameAction(() => FinishPrefabReplacement(source, replacement, map, path, ready));
+                universe.QueueMapTransition(() => FinishPrefabReplacement(source, replacement, map, path, ready));
             }
         }
 
@@ -180,12 +180,8 @@ namespace DeltaV
                     || universe.ObjectById(source.objectId) != replacement)
                     throw new InvalidOperationException("The source map changed before prefab handoff.");
 
-                Vector3 camera = Find.CameraDriver.CurrentViewRect.CenterVector3;
-                Vector3 cameraUniverse = SpaceTransform.MapPointToUniverse(source, oldMap,
-                    new Vector2(camera.x, camera.z));
                 replacement.pose = source.pose;
-                Vector2 cameraPoint = SpaceTransform.UniverseToMapPoint(replacement, map, cameraUniverse);
-                universe.SetFocusedWithCamera(replacement, cameraPoint, Find.CameraDriver.RootSize);
+                universe.SetFocused(replacement);
                 handedOff = true;
 
                 MapParent oldParent = oldMap.Parent;

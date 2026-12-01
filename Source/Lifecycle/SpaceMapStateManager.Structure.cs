@@ -18,7 +18,7 @@ namespace DeltaV
             if (!UsesStructureRetirement(owner)) return;
             int version = owner.RepresentationVersion;
             if (!TryBeginTransition(owner, MapTransitionKind.StructureReview, map)) return;
-            universe.QueueFrameAction(() =>
+            universe.QueueMapTransition(() =>
             {
                 if (!TransitionStillCurrent(owner.objectId, MapTransitionKind.StructureReview, version, map)) return;
                 try
@@ -82,10 +82,7 @@ namespace DeltaV
                     .ThenBy(candidate => candidate.objectId).FirstOrDefault();
                 if (fallback != null)
                 {
-                    Vector3 center = Find.CameraDriver.CurrentViewRect.CenterVector3;
-                    Vector3 point = SpaceTransform.MapPointToUniverse(owner, map, new Vector2(center.x, center.z));
-                    universe.SetFocusedWithCamera(fallback,
-                        SpaceTransform.UniverseToMapPoint(fallback, fallback.map, point), Find.CameraDriver.RootSize);
+                    universe.SetFocused(fallback);
                 }
                 else Current.Game.CurrentMap = null;
             }

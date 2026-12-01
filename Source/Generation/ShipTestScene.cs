@@ -67,8 +67,9 @@ namespace DeltaV
                     universe.QueueFrameAction(() =>
                     {
                         if (range.platform.map == null || range.platform.map.Disposed) return;
-                        universe.SetFocused(range.platform);
-                        CameraJumper.TryJump(range.platform.map.Center, range.platform.map, CameraJumper.MovementMode.Cut);
+                        Vector3 center = range.platform.map.Center.ToVector3Shifted();
+                        universe.SetFocusedWithCamera(range.platform, new Vector2(center.x, center.z),
+                            Find.CameraDriver.RootSize);
                         if (Find.WindowStack.WindowOfType<Dialog_ModSettings>() == settingsWindow)
                             settingsWindow?.Close();
                     });
@@ -138,8 +139,9 @@ namespace DeltaV
                 universe.Controls.Rebuild();
                 Ship playerShip = ShipRegistry.ShipByOwner(playerOwnerId);
                 if (playerShip.IsValid) WorldShipSectorOverlay.RebuildFor(playerShip);
-                universe.SetFocused(playerContainer);
-                CameraJumper.TryJump(playerMap.Center, playerMap, CameraJumper.MovementMode.Cut);
+                Vector3 center = playerMap.Center.ToVector3Shifted();
+                universe.SetFocusedWithCamera(playerContainer, new Vector2(center.x, center.z),
+                    Find.CameraDriver.RootSize);
             });
         }
 

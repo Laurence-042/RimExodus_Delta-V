@@ -252,20 +252,10 @@ namespace DeltaV
             }
             if (entry?.owner.InteriorMap == null || entry.owner.IsTransient)
             { Messages.Message("DeltaV_PanelObjectNotLoaded".Translate(), MessageTypeDefOf.RejectInput, false); return; }
-            int objectId = entry.owner.objectId, version = entry.owner.RepresentationVersion;
-            // Window and panel callbacks use the same safe frame boundary as other view transitions.
-            universe.QueueFrameAction(() =>
-            {
-                state.Refresh(universe);
-                var current = state.Resolve(key);
-                if (current?.owner.objectId != objectId || current.owner.RepresentationVersion != version
-                    || current.owner.InteriorMap == null || current.owner.IsTransient) return;
-                if (Current.Game?.GetComponent<UniverseManager>() != universe) return;
-                Map map = current.owner.InteriorMap;
-                Vector2 point = current.ship != null ? SpaceTransform.ShipLocalToMap(map, current.ship.localCenter)
-                    : SpaceTransform.ShipLocalToMap(map, current.localCenter);
-                universe.SetFocusedWithCamera(current.owner, point, Find.CameraDriver.RootSize);
-            });
+            Map map = entry.owner.InteriorMap;
+            Vector2 point = entry.ship != null ? SpaceTransform.ShipLocalToMap(map, entry.ship.localCenter)
+                : SpaceTransform.ShipLocalToMap(map, entry.localCenter);
+            universe.SetFocusedWithCamera(entry.owner, point, Find.CameraDriver.RootSize);
             Find.WindowStack.WindowOfType<Window_SectorNavigation>()?.Close();
         }
 

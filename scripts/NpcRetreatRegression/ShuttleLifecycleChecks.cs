@@ -115,8 +115,8 @@ internal static partial class Program
             "already flying shuttle neither exposes nor executes another launch");
         universe.Shuttles.PlaceBoardedShuttle(flight, (Building)hull.parent, host,
             new IntVec3(1, 0, 2), Rot4.North);
-        Call(universe, "RunFrameActions");
-        Check(restoredHull.parent.Map == flightMap && Actions(universe).Count == 0,
+        Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+        Check(restoredHull.parent.Map == flightMap && MapTransitionActions().Count == 0,
             "queued intrusion cannot substitute a restored hull for the original impact body");
         universe.Controls.Reset();
         Check(Controllers(universe).Count == 0, "runtime reset drops ship controllers");

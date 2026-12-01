@@ -149,6 +149,10 @@ namespace DeltaV
 
         [NonSerialized] private ShipControlService controls;
 
+        [NonSerialized] private MapTransitionCoordinator mapTransitions;
+        internal MapTransitionCoordinator MapTransitions =>
+            mapTransitions ??= new MapTransitionCoordinator(this);
+
         [NonSerialized] private ShipStructureIndex shipStructure;
         internal ShipStructureIndex ShipStructure => shipStructure ??= new ShipStructureIndex(
             new FoundationTopologyService(Performance.Start, Performance.RecordStructureBootstrap,
@@ -930,7 +934,7 @@ namespace DeltaV
         {
             // 读档收尾：帧动作队列在加载完成后的首个 GameComponentUpdate 消费
             //（QueueFrameAction 统一机制，不占 ExecuteWhenFinished 内联语义的坑）。
-            QueueFrameAction(delegate
+            QueueMapTransition(delegate
             {
                 foreach (Map map in Find.Maps.ToList())
                 {
@@ -954,10 +958,9 @@ namespace DeltaV
             frameActions ?? (frameActions = new List<Action>());
 
         /// <summary>
-        /// 把动作延迟到 GameComponentUpdate 开头（帧上下文）执行——**本项目唯一**的
-        /// 「离开当前 tick/加载调用栈」延迟机制，供会变更宇宙流程状态（容器注册/注销、
-        /// 图生成/销毁、聚焦切换）的收尾使用：出力 gate 位于容器积分 foreach 内、
-        /// 对接完成位于 Approach.Tick 内，迭代/调用栈安全都要求先离开再执行。
+        /// 把普通动作延迟到 GameComponentUpdate 开头执行，供只需离开当前 tick／加载
+        /// 调用栈、但不改变地图拓扑或焦点的收尾使用。建图、销图、跨图搬运和切焦点必须
+        /// 改用 <see cref="QueueMapTransition"/>，否则已经开始的渲染帧会混用两套地图状态。
         /// 不是帧驱动模拟（不变量 #20）：入队动作源自 tick 触发，此处只做调用栈安全
         /// 延迟。**不得用 LongEventHandler.ExecuteWhenFinished 代替**——无正在执行的
         /// 长事件时它会立即内联执行（2026-09-24 实测事故，见 AGENTS §21）。
@@ -968,6 +971,17 @@ namespace DeltaV
             {
                 FrameActions.Add(action);
             }
+        }
+
+        /// <summary>
+        /// Defers a complete map topology/focus transaction until REF's next pre-render-plan
+        /// boundary. Unlike <see cref="QueueFrameAction"/>, the destination map then participates
+        /// in the normal MapUpdate loop of the same frame and removed maps are never admitted to
+        /// that frame's render plans.
+        /// </summary>
+        internal void QueueMapTransition(Action action)
+        {
+            MapTransitions.Queue(action);
         }
 
         /// <summary>消费帧上下文动作（拷贝后清空：动作内再入队者下一帧执行）。</summary>
@@ -1003,8 +1017,7 @@ namespace DeltaV
                 return;
             }
             long performanceStart = Performance.BeginFrame();
-            // 帧上下文动作消费（分离执行、对接完成收尾、源图善后、战略离场善后等
-            // 「必须离开 tick 调用栈」的收尾唯一出口），先消费再处理渲染/输入。
+            // 普通帧动作先消费再处理渲染/输入；地图拓扑事务已由 REF 在计划收集前消费。
             RunFrameActions();
             if (TargetCamera != null && !WorldRendererUtility.DrawingMap) TargetCamera = null;
             // 驾驶状态维护（自动退出 + Harmony 按键抑制开关）。聚焦跟随由 CurrentMap 天然承载。
@@ -1213,8 +1226,8 @@ namespace DeltaV
             Map targetMap = target.Map;
             SpaceObject frame = FrameOf(targetMap);
             if (targetMap == null || frame == null) return;
-            SetFocused(frame);
-            CameraJumper.TryJump(targetMap.Center, targetMap, CameraJumper.MovementMode.Cut);
+            Vector3 center = targetMap.Center.ToVector3Shifted();
+            SetFocusedWithCamera(frame, new Vector2(center.x, center.z), Find.CameraDriver.RootSize);
         }
 
 
@@ -1314,15 +1327,7 @@ namespace DeltaV
         /// </summary>
         public void SetFocused(SpaceObject obj)
         {
-            Map targetMap = obj?.InteriorMap;
-            if (targetMap == null)
-            {
-                Log.Error($"[DeltaV] SetFocused: object #{obj?.objectId} has no live map.");
-                return;
-            }
-            Current.Game.CurrentMap = targetMap;
-            // 与 PocketMapUtility 一致：确保回到地图视图而不是世界球面。
-            Find.World.renderer.wantedMode = RimWorld.Planet.WorldRenderMode.None;
+            MapTransitions.RequestFocus(obj);
         }
 
         /// <summary>
@@ -1334,15 +1339,7 @@ namespace DeltaV
         /// </summary>
         public void SetFocusedWithCamera(SpaceObject target, Vector2 mapPoint, float rootSize)
         {
-            Map targetMap = target?.InteriorMap;
-            if (targetMap == null) return;
-            SetFocused(target);
-            int x = targetMap.Size.x <= 4 ? targetMap.Size.x / 2
-                : Mathf.Clamp(Mathf.FloorToInt(mapPoint.x), 2, targetMap.Size.x - 3);
-            int z = targetMap.Size.z <= 4 ? targetMap.Size.z / 2
-                : Mathf.Clamp(Mathf.FloorToInt(mapPoint.y), 2, targetMap.Size.z - 3);
-            CameraJumper.TryJump(new IntVec3(x, 0, z), targetMap, CameraJumper.MovementMode.Cut);
-            Find.CameraDriver.SetRootSize(rootSize);
+            MapTransitions.RequestExplicitFocus(target, mapPoint, rootSize);
         }
 
         /// <summary>Drain old frame work before destroying its identities or creating new maps.</summary>

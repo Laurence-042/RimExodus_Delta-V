@@ -860,7 +860,7 @@ internal static partial class Program
         Find.Maps.Remove(wrappedFallback);
         Find.Maps.Insert(Find.Maps.IndexOf(target), wrappedFallback);
         game.currentMapIndex = (sbyte)Find.Maps.Count;
-        object[] args = { game, target };
+        object[] args = { game, target, null };
         Check((bool)prefix.Invoke(null, args),
             "map setter prefix accepts a valid target while old index is out of range");
         Map invalid = (Map)Raw(typeof(Map));
@@ -889,7 +889,7 @@ internal static partial class Program
             "host map resolves to null when no focusable map remains");
         for (int i = 0; i < Find.Maps.Count; i++) Find.Maps[i].info.parent = parents[i];
 
-        postfix.Invoke(null, new object[] { game });
+        postfix.Invoke(null, new object[] { game, null });
         Check(game.currentMapIndex == Find.Maps.Count,
             "map setter postfix tolerates the out-of-range index without reading CurrentMap");
         game.currentMapIndex = -1;

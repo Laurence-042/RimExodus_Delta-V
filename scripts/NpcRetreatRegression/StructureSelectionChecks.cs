@@ -51,6 +51,7 @@ internal static partial class Program
             Deck(2610, main.Concat(debris).ToArray());
             universe.ShipStructure.NotifyCell(map, console.parent.Position, ShipStructureAspect.Foundation, null, foundation, 0, 2610);
             var index = universe.ShipStructure.For(map);
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(!index.MissingPrimaryTargets(enemy).Any(), "installed primary suppresses its owner's console warning");
             console.isMain = false;
             universe.ShipStructure.NotifyConsole(console);
@@ -123,10 +124,11 @@ internal static partial class Program
             filth.def = (ThingDef)Raw(typeof(ThingDef)); filth.def.category = ThingCategory.Filth;
             map.listerThings.AllThings.Add(filth);
             Check(!SpaceMapStateManager.HasMapSupport(frame), "filth cannot keep an unsupported map alive");
-            int queued = Actions(universe).Count;
+            int queued = MapTransitionActions().Count;
             universe.MapStates.QueueStructureCheck(map);
             universe.MapStates.QueueStructureCheck(map);
-            Check(Actions(universe).Count == queued + 1, "structure-loss events coalesce into one frame action");
+            Check(MapTransitionActions().Count == queued + 1,
+                "structure-loss events coalesce into one map transaction");
             map.terrainGrid.topGrid[0] = (TerrainDef)Raw(typeof(TerrainDef));
             Current.Game.GetComponent<UniverseManager>().ShipStructure.Changed(map);
             Check(!SpaceMapStateManager.HasMapSupport(frame),
@@ -134,7 +136,9 @@ internal static partial class Program
             ShipStructureChanges.Notify(map, terrainCell: IntVec3.Zero);
             ShipStructureChanges.Notify(map, terrainCell: IntVec3.Zero);
             Check(SpaceMapStateManager.HasMapSupport(frame), "non-space terrain supports a foundation-less map");
-            Call(universe, "RunFrameActions");
+            Action review = MapTransitionActions()[queued];
+            MapTransitionActions().RemoveAt(queued);
+            review();
             Check(universe.ObjectById(frame.objectId) == frame,
                 "deferred recycling rechecks final terrain and preserves restored support");
             map.terrainGrid.topGrid[0] = space;

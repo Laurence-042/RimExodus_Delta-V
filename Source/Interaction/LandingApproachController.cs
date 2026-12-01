@@ -203,6 +203,8 @@ namespace DeltaV
         {
             if (active == null || !active.Target.IsValid || active.targetMap?.Disposed != false) return false;
             Map original = Find.CurrentMap;
+            using var cameraScope = Current.Game.GetComponent<UniverseManager>()?
+                .MapTransitions.SuppressCameraHandoff();
             try
             {
                 Current.Game.CurrentMap = active.targetMap;

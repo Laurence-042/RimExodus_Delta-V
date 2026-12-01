@@ -113,7 +113,7 @@ namespace DeltaV
             if (RestoreBackedOff(obj.objectId)) return false;
             int version = obj.RepresentationVersion;
             if (!TryBeginTransition(obj, MapTransitionKind.ColdRetire, obj.map)) return false;
-            universe.QueueFrameAction(() => ExecuteColdRetirement(obj.objectId, version, playerRequested));
+            universe.QueueMapTransition(() => ExecuteColdRetirement(obj.objectId, version, playerRequested));
             return true;
         }
 
@@ -264,7 +264,7 @@ namespace DeltaV
             if (RestoreBackedOff(obj.objectId)) return false;
             int version = obj.RepresentationVersion;
             if (!TryBeginTransition(obj, MapTransitionKind.PermanentRetire, obj.map)) return false;
-            universe.QueueFrameAction(() => ExecutePermanentRetirement(
+            universe.QueueMapTransition(() => ExecutePermanentRetirement(
                 obj.objectId, version, reason ?? "retired", playerRequested));
             return true;
         }

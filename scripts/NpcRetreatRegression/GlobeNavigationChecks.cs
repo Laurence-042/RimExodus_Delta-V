@@ -363,7 +363,7 @@ internal static partial class Program
                 universe.Autopilot.NavigateToReference(subject, reference, () => goal.Valid(universe, subject),
                     () => arrived = true, reason => failure = reason, longRange: true);
                 Check(universe.Autopilot.IsFollowing(subject, reference), "navigation is active before POI materialization");
-                int frameActionCount = Actions(universe)?.Count ?? 0;
+                int transitionCount = MapTransitionActions().Count;
                 try
                 {
                     // A snapshot marker carries its own content; the prefab-source arguments stay empty.
@@ -394,14 +394,14 @@ internal static partial class Program
                             && nav.Bookmarks.Any(b => b.objectId == id) && nav.SelectedEntry?.owner == marker
                             && goal.Valid(universe, subject) && universe.Autopilot.IsFollowing(subject, reference),
                             "failed placement restores the unmaterialized marker and keeps selection, bookmark and navigation");
-                        Check(Actions(universe).Count == frameActionCount + 1,
-                            "failed placement queues one partial-map cleanup at the frame boundary");
+                        Check(MapTransitionActions().Count == transitionCount + 1,
+                            "failed placement queues one partial-map cleanup at the map transition boundary");
                         universe.UnregisterObject(marker);
                         universe.Autopilot.Tick();
                         Check(failure == "DeltaV_NavigationTargetLost" && !universe.Autopilot.IsActive(subject),
                             "genuine POI removal still reports target loss");
-                        Action destroy = Actions(universe)[frameActionCount];
-                        Actions(universe).RemoveAt(frameActionCount);
+                        Action destroy = MapTransitionActions()[transitionCount];
+                        MapTransitionActions().RemoveAt(transitionCount);
                         destroy();
                     }
                 }
@@ -409,9 +409,9 @@ internal static partial class Program
                 {
                     universe.Autopilot.Detach(subject);
                     if (universe.ObjectById(id) is SpaceObject current) universe.UnregisterObject(current);
-                    var actions = Actions(universe);
-                    if (actions?.Count > frameActionCount)
-                        actions.RemoveRange(frameActionCount, actions.Count - frameActionCount);
+                    var actions = MapTransitionActions();
+                    if (actions.Count > transitionCount)
+                        actions.RemoveRange(transitionCount, actions.Count - transitionCount);
                     Find.Maps.Remove(map);
                 }
             }
