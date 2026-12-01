@@ -36,6 +36,8 @@
 		size/全套原版 comps（CompShuttle/CompLaunchable/CompTransporter/
 		CompRefuelable）/inspectorTabs/placeWorkers 全部继承，子 def 显式带 Delta-V
 		质量/飞行/战术组件，因此不进入通用穿梭机自动适配。
+		地形承载与科技要求同样继承原版；专属工时和造价仍由子 def 覆盖，作为
+		装甲化跳帮艇的经济差异。
 		graphicData 换成 Delta-V 专属单张俯视图，四向由 Graphic_Single 旋转。
 		**跳帮档位（canBoard/出力）放 modExtensions**——comps li 追加会与原版 patch
 		的 comp 实例重复（TryGetComp 取首个导致 canBoard=false 生效），modExtensions
@@ -53,7 +55,6 @@
 			<shaderType>CutoutComplex</shaderType>
 			<drawSize>(3,5)</drawSize>
 		</graphicData>
-		<terrainAffordanceNeeded>Substructure</terrainAffordanceNeeded>
 		<interactionCellOffset>(0,0,3)</interactionCellOffset>
 		<comps>
 			<li Class="DeltaV.CompProperties_StructureMass" />
@@ -79,7 +80,6 @@
 			<Mass>280</Mass>
 		</statBases>
 		<costList Inherit="False"><Steel>300</Steel><Plasteel>250</Plasteel><ComponentIndustrial>8</ComponentIndustrial><ComponentSpacer>2</ComponentSpacer><ShuttleEngine>1</ShuttleEngine></costList>
-		<researchPrerequisites Inherit="False"><li>Shuttles</li><li>OrbitalTech</li></researchPrerequisites>
 		<modExtensions>
 			<li Class="DeltaV.DefModExtension_BoardingProfile">
 				<canBoard>true</canBoard>

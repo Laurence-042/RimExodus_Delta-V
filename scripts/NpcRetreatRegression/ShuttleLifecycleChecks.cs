@@ -1,13 +1,24 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using DeltaV;
+using HarmonyLib;
 using RimWorld;
+using RimWorld.Planet;
 using UnityEngine;
 using Verse;
 
 internal static partial class Program
 {
+    static PlanetTile strategicAddressFixtureTile;
+
+    static bool ResolveStrategicAddressFixture(ref PlanetTile __result)
+    {
+        __result = strategicAddressFixtureTile;
+        return false;
+    }
+
     static Dictionary<DriveSubject, ShipControlSlot> ControlSlots(UniverseManager universe) =>
         (Dictionary<DriveSubject, ShipControlSlot>)typeof(ShipControlService)
             .GetField("controlSlots", Private).GetValue(universe.Controls);
@@ -60,6 +71,101 @@ internal static partial class Program
         UnspawnFixture(hull, hostMap);
         SpawnFixture(hull, flightMap);
         universe.RegisterObject(flight);
+        MapParent flightParent = flightMap.info.parent;
+        flightMap.info.parent = null;
+        MethodInfo tileFromDirection = AccessTools.Method(typeof(OrbitSphere),
+            nameof(OrbitSphere.TileFromDirection), new[] { typeof(Vector3) });
+        strategicAddressFixtureTile = new PlanetTile(1, OrbitSphere.Layer);
+        var strategicAddressFixture = new Harmony("DeltaV.Regression.StrategicAddressGeometry");
+        strategicAddressFixture.Patch(tileFromDirection,
+            prefix: new HarmonyMethod(typeof(Program), nameof(ResolveStrategicAddressFixture)));
+        try
+        {
+            PlanetTile strategicSource = universe.StrategicAddresses.Resolve(flightMap);
+            var strategicSession = new StrategicAddressService.StrategicTravelSession(
+                universe.StrategicAddresses, flightMap, hull.parent);
+            Check(!flightMap.Tile.Valid && strategicSource.Valid
+                && strategicSession.PreviewTile == strategicSource && strategicSession.TryFreeze(),
+                "flying shuttle resolves a strategic source without changing pocket-map occupancy");
+            PlanetTile frozenSource = strategicSession.FrozenTile;
+            PlanetTile submittedSource = PlanetTile.Invalid;
+            strategicSession.Execute(() => submittedSource = StrategicAddressService.LaunchTile(flightMap));
+            Check(submittedSource == frozenSource,
+                "launch submission consumes the same source address frozen at target confirmation");
+            int departureGroup = 491;
+            int savedTick = Find.TickManager.TicksGame;
+            universe.StrategicAddresses.RegisterDeparture(flightMap, departureGroup, frozenSource);
+            strategicAddressFixtureTile = new PlanetTile(2, OrbitSphere.Layer);
+            Check(universe.StrategicAddresses.TryTakeDeparture(flightMap, departureGroup, out PlanetTile departure)
+                    && departure == frozenSource
+                    && !universe.StrategicAddresses.TryTakeDeparture(
+                        flightMap, departureGroup, out PlanetTile consumed),
+                "delayed shuttle departure consumes its frozen source address exactly once");
+            universe.StrategicAddresses.RegisterDeparture(flightMap, departureGroup, frozenSource);
+            Set(Find.TickManager, "ticksGameInt", savedTick + 2501);
+            Check(!universe.StrategicAddresses.TryTakeDeparture(
+                    flightMap, departureGroup, out PlanetTile expired),
+                "unconsumed departure addresses expire without a periodic scan");
+            Set(Find.TickManager, "ticksGameInt", savedTick);
+            strategicAddressFixtureTile = frozenSource;
+            var staleSession = new StrategicAddressService.StrategicTravelSession(
+                universe.StrategicAddresses, flightMap, hull.parent);
+            int representationVersion = flight.RepresentationVersion;
+            flight.RepresentationVersion++;
+            bool staleAccepted = staleSession.TryFreeze();
+            flight.RepresentationVersion = representationVersion;
+            var repeatedSession = new StrategicAddressService.StrategicTravelSession(
+                universe.StrategicAddresses, flightMap, hull.parent);
+            Check(!staleAccepted && repeatedSession.TryFreeze()
+                && repeatedSession.FrozenTile == universe.StrategicAddresses.Resolve(flightMap),
+                "representation changes cancel stale launch sessions while a repeated selection starts cleanly");
+
+            var wingMap = TestMap(1404);
+            var wing = new MapSpaceObject(1404, wingMap, flight.pose);
+            var wingHull = AddTestHull(wingMap, player, 1405);
+            ShipStructureChanges.Notify(wingMap, building: (Building)wingHull.parent);
+            MapParent wingParent = wingMap.info.parent;
+            wingMap.info.parent = null;
+            universe.RegisterObject(wing);
+            try
+            {
+                List<ShipBase> sectorShips = universe.StrategicAddresses
+                    .PlayerShipsInSector(strategicSource);
+                var expected = new[] { identity, wingHull.Vessel.Identity }
+                    .OrderBy(item => item.key).ToList();
+                Check(sectorShips.Select(item => item.Identity).OrderBy(item => item.key)
+                        .SequenceEqual(expected),
+                    "an empty world sector exposes every loaded player ship as a stable destination");
+            }
+            finally
+            {
+                UnspawnFixture(wingHull, wingMap);
+                universe.UnregisterObject(wing);
+                wingMap.info.parent = wingParent;
+                Find.Maps.Remove(wingMap);
+            }
+        }
+        finally
+        {
+            strategicAddressFixture.Unpatch(tileFromDirection, HarmonyPatchType.Prefix,
+                strategicAddressFixture.Id);
+            flightMap.info.parent = flightParent;
+        }
+        var shipArrival = new TransportersArrivalAction_LandOnShip(
+            identity, flight.objectId, new IntVec3(1, 0, 2), Rot4.North);
+        Check(shipArrival.Target == identity && shipArrival.ResolveTargetMap(PlanetTile.Invalid) == flightMap,
+            "the persisted ship arrival target resolves the live ship map by identity");
+        var deltaVParent = (ShipPocketParent_DeltaV)flightParent;
+        Map savedSourceMap = deltaVParent.sourceMap;
+        deltaVParent.sourceMap = hostMap;
+        Patch_ShipJob_Arrive_DeltaVPocketDestination.Prefix(
+            new ShipJob_Arrive { mapParent = deltaVParent }, out var arrivalState);
+        Check(deltaVParent.sourceMap == null,
+            "transport-ship arrival suppresses vanilla pocket redirection for a Delta-V destination");
+        Patch_ShipJob_Arrive_DeltaVPocketDestination.Finalizer(null, arrivalState);
+        Check(deltaVParent.sourceMap == hostMap,
+            "transport-ship arrival restores the pocket source map after the synchronous job start");
+        deltaVParent.sourceMap = savedSourceMap;
         Check(SubstructureOwnership.For(hostMap).SpawnedBuildingCount == 1
             && SubstructureOwnership.For(flightMap).SpawnedBuildingCount == 1
             && hull.Vessel.CanDriveIn(flight) && flight.PrimaryDriver == identity,

@@ -50,27 +50,11 @@ namespace DeltaV
         /// SpaceObject 的连续宇宙位姿求当前轨道星区。空轨道格无需 POI 或保留降落图。
         /// </summary>
         internal PlanetTile StrategicSourceAddress(Map map)
-        {
-            if (map != null && map.Tile.Valid) return map.Tile;
-            if (!OrbitSphere.Valid) return PlanetTile.Invalid;
-            SpaceObject owner = universe?.SpaceObjectOnMap(map);
-            return owner == null ? PlanetTile.Invalid : OrbitSphere.TileFromDirection(owner.pose.position);
-        }
-
-        /// <summary>世界选址器两次 Map.Tile 读取共用的中央入口。</summary>
-        internal static PlanetTile StrategicSelectionTile(Map map)
-        {
-            if (map == null || map.Tile.Valid) return map?.Tile ?? PlanetTile.Invalid;
-            ShipFlightTransitionService transitions = Current.Game?.GetComponent<UniverseManager>()?.ShipTransitions;
-            return transitions?.StrategicSourceAddress(map) ?? PlanetTile.Invalid;
-        }
+            => universe?.StrategicAddresses.Resolve(map) ?? PlanetTile.Invalid;
 
         internal void OpenStrategicDestinationPicker(CompPilotConsole console)
         {
-            Map map = console?.parent?.Map;
-            if (map == null || map.Tile.Valid) return;
-            PlanetTile address = StrategicSourceAddress(map);
-            if (address.Valid) CameraJumper.TryJump(address);
+            universe?.StrategicAddresses.OpenDestinationPicker(console?.parent?.Map);
         }
 
         internal bool AllowStrategicTakeoff(Building_GravEngine engine, bool notifyPlayer = true)
@@ -86,9 +70,7 @@ namespace DeltaV
 
         internal void RewriteStrategicSourceTile(Map map, ref PlanetTile from)
         {
-            if (from.Valid) return;
-            PlanetTile address = StrategicSourceAddress(map);
-            if (address.Valid) from = address;
+            universe?.StrategicAddresses.Rewrite(map, ref from);
         }
 
         /// <summary>

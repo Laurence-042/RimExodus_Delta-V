@@ -11,6 +11,10 @@
 
 `MapTransitionBoundaryChecks.cs` 随 `NpcRetreatRegression` 默认全套运行，核对统一地图事务入口、外部 `CurrentMap` 交接、连续相机恢复、REF 原样宿主 identity 计划、非聚焦显示开关分别进入 REF 原样地图和 REF 自定义船壳路径，以及共享搬运核心的事务门禁；同时断言该开关不控制宿主帧。它只验证生产接线和离线边界，不替代两版游戏内镜头连续性验收。
 
+`ShipCapabilityChecks.cs` 同时读取 1.6／1.7 跳帮艇 Def，确认其继承原版穿梭机的地形承载与科技要求，同时保留专属建造工时、材料造价、质量、飞行及战术组件。
+
+`ShuttleLifecycleChecks.cs` 的战略地址专项验证口袋图不取得 world tile、确认时冻结来源、`TryLaunch` 提交一致，以及按源 Map／原版运输组登记的短期离图地址只能消费一次并会在 2500 tick 后惰性清理；同时覆盖空 worldtile 的多舰目的地枚举、逐舰身份到达重解析及 Delta-V 口袋图不被 `ShipJob_Arrive` 改投宿主图。`EnvironmentLayerChecks.cs` 对两版真实 `FlyShipLeaving.LeaveMap` IL 断言最终 `TravellingTransporters` 来源也进入同一地址服务，并确认逐舰选项和运输船到达补丁目标在当前程序集上存在；真实 `FloatMenuOption` 依赖游戏 UI 运行时，丢失选项移除与逐舰落格交互留给游戏内验收。
+
 隔离微基准在已编译的同一驱动上设置环境变量 `DELTAV_CRUISE_BENCHMARK=1`，然后运行 `dotnet Source/obj/NpcRetreatRegression/NpcRetreatRegression.dll <1.6 Managed目录>`；正式全套不设该变量。旧 DLL 与新 DLL 分目录运行，各自预热三轮、串行计时三轮，比较时统一关闭分层编译（`DOTNET_TieredCompilation=0`）。原始输出在忽略目录 `Source/obj/NonCombatCruiseBaseline/`，场景、结果与限制集中于[轮询审计](../doc/轮询审计.md#非战斗巡航前三项优化2026-11-18)。
 
 `NpcRetreatRegression/run.ps1 -CombatManeuverOnly -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>`：生产持续意图／飞行参考／MPC／真实分配与积分的三分钟闭环，覆盖周期刹车、无收益反向、强轴／弱转向、显式朝向、途中动力下降、极区参考导数、旋转预测模型，以及 AI 日志逐 tick 对拍和设置 Scribe。`MOTION_PERF` 输出规划、QP 和驾驶总耗时；旧 DLL 基线与最新结果集中在[持续机动重构记录](../doc/持续战斗机动重构计划.md)。无武器闭环和独立火力约束检查不能替代实弹交火验收。
@@ -29,7 +33,7 @@
 
 `TutorialRegression/run.ps1` 默认检查教程使用的 prefab、教学流程及委托接线，并验证地面基架主台建立 Ground FoundationShip 身份、原版 Gravship 捕获保留定制主台且不创建 SpaceObject。`-SectorOnly` 独立检查星区资源、12 个叶子类型的默认池、实装舰船和站点几何、电网、维生及泊位。用 `-Version 1.6` 或 `-Version 1.7` 选择环境，并通过 `-HarmonyPath` 传入对应的 Lib.Harmony .NET 运行时 DLL。
 
-`TutorialRegression/run.ps1` 默认流程包含 `EnvironmentLayerChecks.cs`：对当前版本的游戏程序集逐个解析 `Patch_SpaceEnvironment` 与驾驶台两个补丁类的目标并运行生产 transpiler，断言 `Map.Tile` 读取全部被替换、补丁目标均能解析。`-Version 1.6` 与 `-Version 1.7` 分别覆盖两版 IL；行为本身留待游戏内验收。
+`TutorialRegression/run.ps1` 默认流程包含 `EnvironmentLayerChecks.cs`：对当前版本的游戏程序集逐个解析 `Patch_SpaceEnvironment`、逆重驾驶台与 `CompLaunchable` 战略地址补丁的目标并运行生产 transpiler，断言限定的 `Map.Tile`／`Thing.Tile` 读取全部被替换、补丁目标均能解析。`-Version 1.6` 与 `-Version 1.7` 分别覆盖两版 IL；行为本身留待游戏内验收。
 
 `TutorialRegression/run.ps1 -RangeOnly` 只读取试验平台与靶舰 prefab，检查本地占地、操作格、电网、轨道链、自瞄槽位、嵌套枪械、原版数字 ID、武器／终端 Scribe、护盾预设、射界和可选课程状态。脚本读取 `Source/obj/TutorialContent/` 下的同源布局记录。正式布局由 `TutorialContent/build.py --only WeaponRange ShieldTarget` 生成。
 

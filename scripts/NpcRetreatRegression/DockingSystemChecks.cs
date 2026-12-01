@@ -147,8 +147,8 @@ internal static partial class Program
             MethodInfo picker = AccessTools.Method(typeof(CompPilotConsole),
                 nameof(CompPilotConsole.StartChoosingDestination_NewTemp));
             MethodInfo mapTile = AccessTools.PropertyGetter(typeof(Map), nameof(Map.Tile));
-            MethodInfo strategicTile = AccessTools.Method(typeof(ShipFlightTransitionService),
-                nameof(ShipFlightTransitionService.StrategicSelectionTile));
+            MethodInfo strategicTile = AccessTools.Method(typeof(StrategicAddressService),
+                nameof(StrategicAddressService.SelectionTile));
             List<CodeInstruction> original = PatchProcessor.GetOriginalInstructions(picker).ToList();
             bool Calls(CodeInstruction instruction, MethodInfo method) =>
                 (instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt)

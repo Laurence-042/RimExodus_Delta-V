@@ -367,6 +367,11 @@ namespace DeltaV
         internal ShipFlightTransitionService ShipTransitions =>
             shipTransitions ?? (shipTransitions = new ShipFlightTransitionService(this));
 
+        [NonSerialized] private StrategicAddressService strategicAddresses;
+
+        internal StrategicAddressService StrategicAddresses =>
+            strategicAddresses ?? (strategicAddresses = new StrategicAddressService(this));
+
         [NonSerialized] private SpaceMapStateManager mapStates;
 
         public SpaceMapStateManager MapStates => mapStates ?? (mapStates = new SpaceMapStateManager(this));

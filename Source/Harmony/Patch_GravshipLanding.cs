@@ -36,8 +36,8 @@ namespace DeltaV
         private static readonly MethodInfo MapTileGetter =
             AccessTools.PropertyGetter(typeof(Map), nameof(Map.Tile));
         private static readonly MethodInfo StrategicSelectionTile =
-            AccessTools.Method(typeof(ShipFlightTransitionService),
-                nameof(ShipFlightTransitionService.StrategicSelectionTile));
+            AccessTools.Method(typeof(StrategicAddressService),
+                nameof(StrategicAddressService.SelectionTile));
 
         public static bool Prefix(CompPilotConsole __instance)
         {
@@ -90,8 +90,8 @@ namespace DeltaV
         private static readonly MethodInfo MapTileGetter =
             AccessTools.PropertyGetter(typeof(Map), nameof(Map.Tile));
         private static readonly MethodInfo StrategicSelectionTile =
-            AccessTools.Method(typeof(ShipFlightTransitionService),
-                nameof(ShipFlightTransitionService.StrategicSelectionTile));
+            AccessTools.Method(typeof(StrategicAddressService),
+                nameof(StrategicAddressService.SelectionTile));
 
         public static IEnumerable<CodeInstruction> Transpiler(
             IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)

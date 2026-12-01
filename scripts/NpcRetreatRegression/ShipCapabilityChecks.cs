@@ -185,6 +185,19 @@ internal static partial class Program
                 version + " vanilla shuttle patch leaves all Delta-V components to generic injection");
             XElement boarding = XDocument.Load($"{version}/Defs/SpaceCombat/DeltaV_ShuttlesAndMoonPool.xml")
                 .Descendants("ThingDef").Single(x => (string)x.Element("defName") == "DeltaV_ShuttleBoarding");
+            Check((string)boarding.Attribute("ParentName") == "PassengerShuttle"
+                    && boarding.Element("terrainAffordanceNeeded") == null
+                    && boarding.Element("researchPrerequisites") == null,
+                version + " boarding shuttle inherits vanilla terrain support and research requirements");
+            XElement boardingStats = boarding.Element("statBases");
+            XElement boardingCost = boarding.Element("costList");
+            Check((float?)boardingStats?.Element("WorkToBuild") == 60000f
+                    && (int?)boardingCost?.Element("Steel") == 300
+                    && (int?)boardingCost?.Element("Plasteel") == 250
+                    && (int?)boardingCost?.Element("ComponentIndustrial") == 8
+                    && (int?)boardingCost?.Element("ComponentSpacer") == 2
+                    && (int?)boardingCost?.Element("ShuttleEngine") == 1,
+                version + " boarding shuttle keeps its authored construction work and material cost");
             string[] classes = boarding.Element("comps").Elements("li")
                 .Select(li => (string)li.Attribute("Class")).ToArray();
             Check(classes.Take(3).SequenceEqual(new[] { "DeltaV.CompProperties_StructureMass",
