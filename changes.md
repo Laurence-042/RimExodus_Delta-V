@@ -1,33 +1,19 @@
+<!--
+维护者编写要求（保存前逐项检查）：
+1. 本文件面向玩家，只记录玩家可见的结果；不是实施手册、调查记录、测试流水账或事故复盘。
+2. 已实现内容归入“已完成 / Shipped → 未发布 / Unreleased”的对应分区；尚未实现内容才进入“下一版本计划 / Next version plan”。同一事项不得同时存在于计划和完成分区。
+3. 自发完成的修复或体验改进归入“自发常规机制打磨 / General refinements”；用户反馈修复归入“用户反馈解决 / User feedback resolved”，并保留反馈者与原始问题。
+4. 中英文紧邻且语义一致。每项只写简洁的玩家结果，原则上每种语言一至两句；删除类名、服务名、缓存、调用链、内部地址或状态、实现步骤和验证过程。
+5. 机制细节写入对应专题文档或代码注释；未完成和待验收事项写入 `TODO.md`。完成项不得保留过时进度、调查对话或验证清单。
+6. 保存前确认章节归属、唯一性、双语对应和篇幅。
+-->
+
 # 更新记录 / Changelog
 
 本文件记录已发布版本的玩家可见变化，并列出下一版本的近期计划。计划项不是已实现功能，也不承诺固定发布日期；完整路线与待验收项分别见 [开发路线](doc/SteamWorkshop/discussions/开发路线%20-%20Development%20Roadmap.txt) 和 [TODO](doc/TODO.md)。
 This file records player-visible changes in released versions and the near-term plan for the next version. Planned items are not implemented features and have no guaranteed release date; see the [development roadmap](doc/SteamWorkshop/discussions/开发路线%20-%20Development%20Roadmap.txt) and [TODO](doc/TODO.md) for the complete roadmap and pending verification.
 
 ## 下一版本计划 / Next version plan
-
-- 修复普通穿梭机或兼容的第三方穿梭机在飞船口袋图上点击原版「发射」没有反应，以及离图后生成的 `TravellingTransporters` 因口袋图 `tile=-1` 被原版强制放到 tile 0。原版世界发射和 Delta-V 本地「起飞」仍保留双模式；世界选点、航程、燃料、实际发射与延迟创建的世界运输对象现在消费同一个 SpaceObject 战略来源，不会伪造口袋图的 world tile，也不再只对逆重发射生效。重新发射到没有 POI、但存在玩家飞船的星区时，现在会列出该星区内的具体飞船并进入所选飞船地图选择落格，不再把唯一选项当作“运输内容会丢失”；到达动作按飞船身份重新解析当前口袋图，普通穿梭机、跳帮艇和兼容的第三方 `CompLaunchable` 共用同一入口。待 1.6、1.7 新档游戏内复测。
-  Fix the vanilla Launch command doing nothing for ordinary or compatible third-party shuttles on a ship pocket map, and the resulting `TravellingTransporters` being forced to tile 0 after reading the pocket map's `tile=-1`. Vanilla world launch and Delta-V local Take Off remain separate modes. World targeting, range, fuel, launch submission, and the delayed world transporter now consume the same SpaceObject-derived strategic source without faking world-tile occupancy, and the address bridge is no longer limited to gravship launch. Relaunching into a sector with player ships but no POI now lists the individual ships and opens landing-cell targeting on the chosen ship map instead of offering only to lose the transported contents. The arrival action re-resolves the current pocket map by ship identity, through the same entry point for ordinary shuttles, boarding shuttles, and compatible third-party `CompLaunchable` craft. Pending new-save in-game verification on 1.6 and 1.7.
-
-- 修复跳帮艇错误要求建造在逆重基架上，导致在野外普通地面降落后无法保留的问题。跳帮艇现在继承普通穿梭机的轻型地形承载与科技要求，同时保留更高的专属建造工时和材料造价；待 1.6、1.7 新档游戏内复测。
-  Fix the boarding shuttle incorrectly requiring gravship substructure, which could prevent it from remaining after landing on ordinary terrain in the wild. It now inherits the passenger shuttle's light-terrain support and research requirement while retaining its higher construction work and material cost. Pending new-save in-game verification on 1.6 and 1.7.
-
-- 修复切换舱内／舱外作业、人员出舱和各类飞船起飞／分离时可能出现的整帧黑屏、母舰短暂消失或镜头位置偏移：建图、销图、跨图搬运、焦点交接和旧图回收现在统一进入 REF 地图帧事务；当前宿主始终向 REF 原样地图能力提交 identity 帧计划，不再受非聚焦显示开关影响。右下角开关仍可在 REF 原样地图与 REF 自定义地图船壳（含连接、补角、阴影／高光与屋顶破损）之间选择，但不切换后端。事务保持亚格精度的宇宙视点与缩放，原版或第三方直接切图也复用同一交接边界。待 1.6、1.7 游戏内复测。
-  Fix possible full black frames, brief disappearance of the carrier map, or camera-position shifts while switching orbital-work maps, sending personnel outside, or launching/separating any vessel type. Map creation, disposal, cross-map transfer, focus handoff, and old-map retirement now share one REF map-frame transaction. The current host always contributes an identity plan to REF's original-map path, independent of the non-focused display toggle. The bottom-right toggle still selects REF original-map rendering or REF custom-map Delta-V shells, including links, corner completion, shadows/highlights, and damaged roof edges, but never changes backend. The transaction preserves the sub-cell universe viewpoint and zoom, and direct vanilla or third-party map switches use the same boundary. Pending in-game verification on 1.6 and 1.7.
-
-- 行为图改为与 prefab 共用目录化资源底座：内建图位于 `Common/FleetBehaviors/`，用户导出写入 `DeltaV/FleetBehaviors/`，可递归加载、复制和粘贴，同相对路径由用户图覆盖；失效的具体 SpaceObject 引用回退为主舰。火控安全改为整船「避免误射友方」设置：手动／自动低位武器保护本船船壳，自动火控还保护同阵营与盟友 SpaceObject；协同成员始终以自己的自动火控执行主舰目标或准星命令，不再携带舰队专用门禁；待两版游戏内复测。
-  Behavior graphs now use the same directory-backed resource foundation as prefabs: bundled graphs live in `Common/FleetBehaviors/`, user exports go to `DeltaV/FleetBehaviors/`, recursive loading and copy/paste are supported, and user graphs override bundled graphs at the same relative path. Missing specific-SpaceObject references fall back to the leader. Fire safety is now a vessel-wide Avoid Friendly Fire setting: low/fixed weapons protect the vessel's own hull in manual and automatic modes, while automatic fire control also protects same-faction and allied SpaceObjects. Coordinating members always execute leader targets or aim commands through their own automatic fire control, without fleet-specific safety metadata. Pending in-game verification on both versions.
-
-- 舰队普通跟随新增可编辑的船壳净距；槽位改为围绕真实主舰位姿并按真实成员船壳尺度生成，不再把承载多船的整图中心和碰撞半径当作主舰。行为状态中的移动、收集、遇敌和停靠现在分别保存目标，寻找、收集和独立追击分别保存距离；编辑器只在行为需要目标时把行为选项与目标同排显示。待 1.6、1.7 游戏内复测。
-  Ordinary fleet following now has editable hull clearance. Slots are generated around the actual leader vessel using real member hull sizes instead of treating a shared map's center and collision radius as the leader. Movement, collection, hostile response, and docking now store independent targets, while searching, collection, and independent pursuit store independent distance limits. The editor displays a target beside a behavior only when that behavior uses one. Pending in-game verification on 1.6 and 1.7.
-
-- 修复人员不能挂到飞船节点、不能使用独立追击／协同主舰攻击，以及多个人员从同一出口随主舰起飞时偶发只有一人获得 Job。舰队战斗协调改为真正独立的临时机动与火控通道：自动火控主舰按“跟随主舰”配置调度直属成员机动、按“协同主舰攻击”配置下达火控；手动火控只向后一类成员同步主／副组准星与扳机，不再创建 Escort 或替换普通编队航行。相同自动机动沿用既有 MPC，成员仍使用自己的自动火控与友军安全。新增独立 EventHub 事件日志以排查状态机因果链；待两版游戏内复测。
-  Fix personnel being unable to attach to ship nodes or use independent pursuit/coordinate-with-leader combat, and multiple personnel sharing one follower-launch exit occasionally yielding only one job. Fleet combat coordination now uses genuinely independent transient maneuver and fire-control channels: an automatic-fire-control leader plans movement for direct members configured to follow it and sends fire targets only to Coordinate With Leader members. Manual fire control only mirrors aim and main/secondary triggers to the latter; it no longer creates Escort movement or replaces ordinary formation flight. Identical automatic maneuvers retain the existing MPC task, while followers continue to use their own automatic fire control and friendly-fire safety. Add a separate EventHub event log for state-machine causality diagnostics; pending in-game verification on both versions.
-
-- 修复舱外人员作为自动从舰时只更新武器射向、身体仍被原版征召空闲规则转回南向的问题。人员现在会在消费自动策略目标或主舰同步准星时按手控相同的四向规则转身，纯瞄准不要求开火；自动朝向只在有效命令 tick 接管，命令结束后恢复原版旋转。待两版游戏内复测。
-  Fix EVA personnel used as automatic followers updating only weapon aim while vanilla drafted-idle rotation turned their bodies south. Personnel now use the same four-way facing rules as manual control when consuming an automatic strategy target or a leader-synchronized aim point, including aim-only commands without firing. Automatic facing owns only the valid command tick and returns to vanilla rotation afterward. Pending in-game verification on both versions.
-
-- 修复活动舱外人员被原版空闲计时自动解除征召。非基架单位现在在起飞请求接受处明确选择控制模式：手动起飞使用手动驾驶与手动火控，自动／随主舰起飞使用自动驾驶与自动火控；建图、搬运和聚焦不再反推任务，也不改变独立的武装开关；待 1.7 游戏内复测。
-  Fix active EVA personnel being auto-undrafted by the base game's idle timer. Non-foundation units now choose control mode when a launch request is accepted: manual launch selects manual driving and fire control, while automatic/follower launch selects automatic driving and fire control. Map creation, transfer, and focus no longer infer tasks or change the independent armament toggle. Pending 1.7 in-game verification.
 
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？
 
@@ -68,34 +54,56 @@ This file records player-visible changes in released versions and the near-term 
 
 ### 未发布 / Unreleased
 
-#### 用户反馈解决 / User feedback resolved
+#### 核心开发路线进度 / Core development progress
 
-@开发测试反馈：非聚焦船壳能显示建筑涂色，但地板和裸露基架仍显示默认颜色。
-- 非聚焦船壳的地板、裸露基架和屋顶甲板面现在与原版地图共用逐格地形材质与喷漆颜色，不再回落到地形定义的默认色。
-  Floors, exposed gravship substructure, and roof deck surfaces in non-focused ship shells now use the same per-cell terrain material and paint color as the native map instead of falling back to the terrain definition's default color.
+- 底部「舰队」标签现在以树状视图管理飞船、shuttle、EVA 和人员的直属主从关系；默认只显示非人员飞船，也可切换全部单位或指定飞船当前实际承载的成员，挂接与改派沿用同一过滤范围。舰船统一从活动身份索引发现，人员只取已加载地图或当前逆重飞船中的活体。每个身份锚保存自己的直属成员和行为状态机；行为图内建于 `Common/FleetBehaviors/`，可从用户目录递归加载、导出、复制和粘贴，同相对路径由用户图覆盖，失效的具体 SpaceObject 目标回退为主舰。待两版游戏内复测。
+  The bottom Fleet tab now manages direct leader-member relationships between ships, shuttles, EVAs, and personnel as a tree. It defaults to non-personnel vessels and can instead show every unit or the members physically aboard a selected ship; attach and reparent choices use the same filter. Vessels come from the live identity index, while personnel are limited to living pawns on loaded maps or the current gravship. Each identity anchor stores its direct members and behavior state machine. Bundled behavior graphs live in `Common/FleetBehaviors/` and support recursive user loading, export, copy, and paste; user graphs override bundled graphs at the same relative path, and missing specific-SpaceObject targets fall back to the leader. Pending in-game verification on both versions.
+
+- 舰队普通跟随新增可编辑的船壳净距；槽位改为围绕真实主舰位姿并按真实成员船壳尺度生成，不再把承载多船的整图中心和碰撞半径当作主舰。行为状态中的移动、收集、遇敌和停靠现在分别保存目标，寻找、收集和独立追击分别保存距离；编辑器只在行为需要目标时把行为选项与目标同排显示。待 1.6、1.7 游戏内复测。
+  Ordinary fleet following now has editable hull clearance. Slots are generated around the actual leader vessel using real member hull sizes instead of treating a shared map's center and collision radius as the leader. Movement, collection, hostile response, and docking now store independent targets, while searching, collection, and independent pursuit store independent distance limits. The editor displays a target beside a behavior only when that behavior uses one. Pending in-game verification on 1.6 and 1.7.
+
+- 舰队成员可以分别选择普通跟随、独立追击或协同主舰攻击。自动火控主舰通过独立的临时机动与火控通道调度直属成员；手动火控只向协同成员同步主／副组准星与扳机，不替换普通编队航行。成员继续使用自己的自动火控和整船「避免误射友方」设置；舱外人员会按自动目标四向转身。手动起飞的非基架单位进入手动驾驶与手动火控，自动／随主舰起飞则进入自动驾驶与自动火控；活动舱外人员保持征召，建图、搬运和聚焦不反推任务或改写武装开关。释放／回收位于战斗区同一行，舰队管理位于更多飞行选项；另有独立 EventHub 日志记录状态机事件与因果链。待两版游戏内复测。
+  Fleet members can independently choose ordinary following, independent pursuit, or coordinated attacks with their leader. An automatic-fire-control leader uses separate transient maneuver and fire-control channels for direct members; manual fire control only mirrors main/secondary aim and triggers to coordinating members without replacing ordinary formation flight. Members retain their own automatic fire control and vessel-wide Avoid Friendly Fire setting, while EVA personnel turn to face automatic targets. Manually launched non-foundation units enter manual flight and fire control, whereas automatic or follow-leader launch selects automatic flight and fire control. Active EVA personnel remain drafted, and map creation, transfer, or focus does not infer tasks or rewrite armament. Release and recall share one combat-row, fleet management is under More Flight Options, and a separate EventHub log records state-machine events and causality. Pending in-game verification on both versions.
+
+#### 用户反馈解决 / User feedback resolved
 
 @理性蒸发A+：教程惊艳到我了。然后在试用逆重引擎的时候发现会摧毁原地图。再上天就直接闪退了。bug有点吓人，但是真的很好玩，加油啊！
 - 逆重起飞现在完全沿用原版及其他 Mod 对源图是否销毁的决定：无逆重锚时由原版摧毁实际源图，有锚或外部补丁保留时 Delta-V 不再补删。切换 `CurrentMap` 时不再强制重建目标图全部网格，避免删图后的旧地图索引被第三方 SectionLayer 读取而闪退；1.7 Dev 已实测确认教程直接起飞及再次起飞正常。
   Gravship launch now fully respects vanilla and other mods' decision to destroy or preserve the source map: vanilla destroys the actual source map without a grav anchor, while Delta-V no longer performs a second deletion when an anchor or external patch preserves it. Switching `CurrentMap` no longer forces a full target-map mesh rebuild, avoiding crashes when third-party section layers read a stale map index after deletion. In-game testing on 1.7 Dev confirms both the tutorial's direct launch and subsequent relaunch work normally.
 
-@开发测试反馈：教程末尾赠送的原型机机头只有驾驶台，缺少通讯台，不便于习惯在船上使用通讯台提交任务的玩家。
+
+#### 自发常规机制打磨 / General refinements
+- 原版世界地图不再绘制或点击逐舰剪影。玩家舰船改为按真实 worldtile 显示星区外轮廓；选中 POI 或空星区后，底部以逐舰动态剪影 Gizmo 显示舰名和身份编号，并可聚焦对应舰船。POI 现在保持原版真实选择，检查面板、原版命令和永久删除入口均可正常使用。
+  The vanilla world map no longer draws or clicks individual ship silhouettes. Player ships now mark their real worldtile with a sector outline; selecting a POI or empty sector adds one dynamic-silhouette gizmo per ship with its name and identity, which can focus that vessel. POIs retain native selection, so their inspect pane, vanilla commands, and permanent-delete action remain available.
+
 - 教程赠送的原型机机头现在并列设置驾驶台与通讯台，两者的操作格均朝向舱内通道；玩家可以直接使用船上通讯台联系星界边境并提交后续任务。
   The tutorial prototype now places a pilot console and comms console side by side at the bow, with both interaction cells opening onto the interior aisle. Players can contact Starbound Frontier and submit later tutorial objectives directly from the ship.
 
 - 人员 prefab 标记生成的 Pawn 现在会按所属派系的科技等级配发武器：原始时代使用短弓，中世纪使用反曲弓，工业时代使用突击步枪，太空及更高科技使用电荷步枪。
   Pawns generated from personnel prefab markers now receive weapons matching their faction's tech level: short bows for neolithic factions, recurve bows for medieval factions, assault rifles for industrial factions, and charge rifles for spacer or higher factions.
 
-@开发测试反馈：若在提交驾驶课程前先与残骸完成舱外作业并取走钢铁，之后提交驾驶课程会闪退。
-- 教程现在会记录指定教练机与指定残骸的真实对接完成事件，即使玩家提前完成回收。原残骸表示被搬空并注销后，提交驾驶课程仍会正常进入回收阶段，不再把已经完成的回收误判为训练设施丢失。
-  The tutorial now records a real completed docking between the designated trainer and recovery wreck even when recovery is performed early. After the emptied wreck representation is retired, completing the flight lesson proceeds to the recovery stage instead of treating the already completed recovery as a missing training asset.
+- 空白扩建模板改为只有驾驶台和 3×3 裸露基架，不再预铺金属地板，便于玩家从底层基架开始设计和铺设自己的甲板。
+  The blank expansion template now contains only its pilot console and a 3×3 exposed gravship substructure, without preinstalled metal flooring, so players can design and lay out their own deck from the foundation up.
 
-@开发测试反馈：舰队管理被人员条目淹没、混入不在地图上的人员，且停放的 EVA／穿梭机可能缺失；侧栏命令分区不符合用途，作业图飞船起飞时还可能因墙附件未随支撑墙搬运而在电网重建中报错。
-- 舰队树默认只显示非人员飞船，并可切换全部单位或指定飞船当前实际承载的飞船与人员；挂接和改派候选沿用当前过滤。舰船统一从活动身份索引发现，停放 shuttle／EVA 不再依赖 SpaceObject 列表；人员只取已加载地图和当前逆重飞船中的活体，排除世界、mothballed、临时、死亡和已销毁 Pawn。释放／回收移到战斗区同一行，舰队管理收进更多飞行选项。墙附件现在继承实际支撑墙的结构域并随同搬运，附件格没有基架时也不会在起飞后的电网重建中被遗漏。
-  The fleet tree now defaults to non-personnel vessels and can switch to all units or the vessels and personnel physically aboard a selected ship; attach and reparent choices use the same filter. Vessels come from the authoritative live identity index, so parked shuttles and EVAs no longer depend on a SpaceObject listing. Personnel discovery is limited to living pawns on loaded maps or the current gravship, excluding world, mothballed, temporary, dead and destroyed pawns. Release and recall share one row in the combat section, while fleet management is under More Flight Options. Wall attachments now inherit their supporting wall's structure domain and transfer with it even when the attachment cell itself has no foundation, preventing the post-takeoff power-net failure.
+- 新增内置特殊 prefab `Special/Hiigaran Carrier (Block II).xml`。这是受《Homeworld》舰船设计启发的非官方玩家创作内容，不包含原作模型、贴图或音频；参考来源与权利声明见 `THIRD_PARTY_NOTICES.md`。
+  Added the bundled special prefab `Special/Hiigaran Carrier (Block II).xml`. This unofficial fan-made content is inspired by a Homeworld ship design and includes no original models, textures, or audio from that game; attribution and rights notices are recorded in `THIRD_PARTY_NOTICES.md`.
 
-@匿名反馈：同一星区同时存在 worldtile POI 和玩家飞船时，点击原版大地图 POI 会被飞船剪影抢占，无法真正选中 POI；多舰部署后逐舰剪影也会大量重叠。
-- 原版世界地图不再绘制或点击逐舰剪影。玩家舰船改为按真实 worldtile 显示星区外轮廓；选中 POI 或空星区后，底部以逐舰动态剪影 Gizmo 显示舰名和身份编号，并可聚焦对应舰船。POI 现在保持原版真实选择，检查面板、原版命令和永久删除入口均可正常使用。
-  The vanilla world map no longer draws or clicks individual ship silhouettes. Player ships now mark their real worldtile with a sector outline; selecting a POI or empty sector adds one dynamic-silhouette gizmo per ship with its name and identity, which can focus that vessel. POIs retain native selection, so their inspect pane, vanilla commands, and permanent-delete action remain available.
+#### 修复 / Fixes
+
+- 修复普通及第三方兼容穿梭机在飞船地图上无法使用原版「发射」的问题；返回太空时现在可以选择星区内的具体飞船并指定降落位置。
+  Fixed ordinary and compatible third-party shuttles being unable to use vanilla Launch from ship maps. Returning to space can now target a specific ship in the sector and choose its landing position.
+
+- 跳帮艇现在与普通穿梭机一样可在普通地形建造和停放，并继承相同的科技要求；其额外工时与材料造价保持不变。
+  Boarding shuttles can now be built and parked on ordinary terrain like passenger shuttles, and inherit the same research requirement while retaining their higher work and material costs.
+
+- 修复切换舱内／舱外作业、人员出舱和各类飞船起飞／分离时可能出现的整帧黑屏、母舰短暂消失或镜头位置偏移
+  Fixed possible full black frames, brief disappearance of the carrier map, or camera-position shifts while switching orbital-work maps, sending personnel outside, or launching/separating any vessel type.
+
+- 教程现在会记录指定教练机与指定残骸的真实对接完成事件，即使玩家提前完成回收。原残骸表示被搬空并注销后，提交驾驶课程仍会正常进入回收阶段，不再把已经完成的回收误判为训练设施丢失并触发闪退。
+  The tutorial now records a real completed docking between the designated trainer and recovery wreck even when recovery is performed early. After the emptied wreck representation is retired, completing the flight lesson proceeds to the recovery stage instead of treating the already completed recovery as a missing training asset and crashing.
+
+- 非聚焦船壳的地板、裸露基架和屋顶甲板面现在与原版地图共用逐格地形材质与喷漆颜色，不再回落到地形定义的默认色。
+  Floors, exposed gravship substructure, and roof deck surfaces in non-focused ship shells now use the same per-cell terrain material and paint color as the native map instead of falling back to the terrain definition's default color.
 
 - 修复逆重飞船降落到空轨道格后，空太空地点在星图上显示缺图占位的问题。
   Fixed empty-space locations displaying a missing-texture placeholder on the star map after a gravship landed on an unoccupied orbit tile.
