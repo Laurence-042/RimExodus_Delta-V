@@ -451,6 +451,15 @@ internal static partial class Program
             }
             if (tutorial && name == "PrototypeShip")
             {
+                var pilot = xml.SelectNodes("/MapPrefab/thingStates/li[def='PilotConsole']").Cast<XmlNode>().ToList();
+                var comms = xml.SelectNodes("/MapPrefab/thingStates/li[def='CommsConsole']").Cast<XmlNode>().ToList();
+                Check(pilot.Count == 1 && comms.Count == 1,
+                    "gift bow has one pilot console and one comms console");
+                Check(pilot[0].SelectSingleNode("pos")?.InnerText == "(5, 0, 26)"
+                    && pilot[0].SelectSingleNode("rotation")?.InnerText == "0"
+                    && comms[0].SelectSingleNode("pos")?.InnerText == "(11, 0, 27)"
+                    && comms[0].SelectSingleNode("rotation")?.InnerText == "2",
+                    "gift bow consoles are side by side with both interaction cells on the south aisle");
                 var cargo = xml.SelectNodes("/MapPrefab/thingStates/li[def='DeltaV_CargoStorage']").Cast<XmlNode>().ToList();
                 var expectedCargoDefs = new HashSet<string> { "Steel", "ComponentIndustrial", "ComponentSpacer", "Chemfuel",
                     "MealSurvivalPack", "MealSimple", "MedicineIndustrial", "Silver", "RawRice" };

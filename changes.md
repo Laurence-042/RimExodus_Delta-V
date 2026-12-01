@@ -44,6 +44,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@开发测试反馈：教程末尾赠送的原型机机头只有驾驶台，缺少通讯台，不便于习惯在船上使用通讯台提交任务的玩家。
+- 教程赠送的原型机机头现在并列设置驾驶台与通讯台，两者的操作格均朝向舱内通道；玩家可以直接使用船上通讯台联系星界边境并提交后续任务。
+  The tutorial prototype now places a pilot console and comms console side by side at the bow, with both interaction cells opening onto the interior aisle. Players can contact Starbound Frontier and submit later tutorial objectives directly from the ship.
+
 - 人员 prefab 标记生成的 Pawn 现在会按所属派系的科技等级配发武器：原始时代使用短弓，中世纪使用反曲弓，工业时代使用突击步枪，太空及更高科技使用电荷步枪。
   Pawns generated from personnel prefab markers now receive weapons matching their faction's tech level: short bows for neolithic factions, recurve bows for medieval factions, assault rifles for industrial factions, and charge rifles for spacer or higher factions.
 

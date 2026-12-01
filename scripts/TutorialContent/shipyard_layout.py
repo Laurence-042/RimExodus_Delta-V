@@ -522,7 +522,7 @@ def furnish(name,plan,place,prop,foundation,roofs,records,occupied,*,footprint=N
         for x,z in sorted(doors):put('Door',x,z)
         for (x,z),rot in ports.items():put('DeltaV_DockingPort',x,z,rot)
         start=(8,18)
-        put('PilotConsole',7,26)
+        put('PilotConsole',4,26)
         put('Bed',2,20);put('Bed',5,20)
         put('Table2x2c',11,20)
         put('DiningChair',10,20,1);put('DiningChair',13,21,3)
@@ -579,6 +579,10 @@ def furnish(name,plan,place,prop,foundation,roofs,records,occupied,*,footprint=N
     else:
         transmitting={tuple(c) for r in records if r['transmitsPower'] for c in r['cells']}
         for x,z in sorted(foundation-transmitting):put('HiddenConduit',x,z,layer='conduit')
+        if name == 'PrototypeShip':
+            # Append the new fixture so existing authored instances retain stable load IDs.
+            # It sits beside the pilot console and opens onto the same south-side aisle.
+            put('CommsConsole',10,26,2)
     return walls,start
 
 def prepare_state(r,state,field,prop):

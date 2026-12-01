@@ -2778,7 +2778,7 @@
       </state>
     </li>
     <li>
-      <pos>(8, 0, 26)</pos>
+      <pos>(5, 0, 26)</pos>
       <def>PilotConsole</def>
       <rotation>0</rotation>
       <hitPoints>150</hitPoints>
@@ -2788,7 +2788,7 @@
           <def>PilotConsole</def>
           <health>150</health>
           <id>PilotConsole810122</id>
-          <pos>(8, 0, 26)</pos>
+          <pos>(5, 0, 26)</pos>
           <rot>0</rot>
         </saveable>
       </state>
@@ -11531,6 +11531,22 @@
           <id>HiddenConduit810621</id>
           <pos>(16, 0, 24)</pos>
           <rot>0</rot>
+        </saveable>
+      </state>
+    </li>
+    <li>
+      <pos>(11, 0, 27)</pos>
+      <def>CommsConsole</def>
+      <rotation>2</rotation>
+      <hitPoints>250</hitPoints>
+      <stackCount>1</stackCount>
+      <state>
+        <saveable Class="Building_CommsConsole">
+          <def>CommsConsole</def>
+          <health>250</health>
+          <id>CommsConsole810622</id>
+          <pos>(11, 0, 27)</pos>
+          <rot>2</rot>
         </saveable>
       </state>
     </li>
