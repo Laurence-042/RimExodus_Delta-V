@@ -100,7 +100,7 @@ namespace DeltaV
                 .NativeCastAuthorized(verb) == true;
 
         internal static bool TryFire(UniverseManager universe, PawnSpaceflightShip vessel,
-            SpaceObject container, Vector2 mapPoint)
+            SpaceObject container, Vector2 mapPoint, bool automatic = false)
         {
             Pawn pawn = vessel?.pawn;
             if (universe == null || pawn?.Spawned != true || pawn.Map != container?.map
@@ -121,6 +121,13 @@ namespace DeltaV
             }
             if (!verb.Available())
                 return false;
+            if (automatic)
+            {
+                Vector3 muzzle = SpaceTransform.MapPointToUniverse(container, pawn.Map,
+                    new Vector2(pawn.DrawPos.x, pawn.DrawPos.z));
+                Vector3 aim = SpaceTransform.MapPointToUniverse(container, pawn.Map, mapPoint);
+                if (!ShipFireSafety.ClearAutomaticAllies(universe, vessel, muzzle, aim)) return false;
+            }
 
             // The real Verb only needs a legal local placeholder. Universe aim is carried
             // separately by the personnel ship; an out-of-map CurrentTarget lets third-party

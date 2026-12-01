@@ -20,6 +20,7 @@ internal static partial class Program
         Set(enemy, "relations", new List<FactionRelation> { new FactionRelation { other = player, kind = FactionRelationKind.Hostile } });
         Set(player, "relations", new List<FactionRelation> { new FactionRelation { other = enemy, kind = FactionRelationKind.Hostile } });
         ThingDefOf.PilotConsole = TestBuildingDef("console");
+        universe.Fleets.RebuildAndValidate();
         Map map = TestMap(800);
         CompDeltaVPilotConsole console = AddTestConsole(map, enemy, 810, buildingId: 820);
         var hull = AddTestHull(map, player, 810);
@@ -27,6 +28,10 @@ internal static partial class Program
         universe.objects.Add(container);
         ShipBase ordinary = ShipRegistry.FoundationShipsOnMap(map).Single();
         ShipBase singleBuilding = hull.Vessel;
+        FleetNodeView lateNode = universe.Fleets.Node(singleBuilding.Identity);
+        Check(ReferenceEquals(lateNode.Command, singleBuilding.FleetCommand)
+            && lateNode.Facts.Editable,
+            "a live identity anchor is readable before the previously created fleet index is rebuilt");
         Check(ordinary.IsValid && singleBuilding.IsValid && ordinary.Map == singleBuilding.Map
             && ShipRegistry.AllShipsOnMap(map).Count() == 2, "ordinary and single-building ships share ShipBase enumeration");
         Check(container.HasTag(SpaceObjectTag.Ship) && container.HasFaction(player) && container.HasFaction(enemy),
@@ -35,16 +40,30 @@ internal static partial class Program
             "multiple members produce one player reference object");
         Check(container.HasTag(SpaceObjectTag.Container) && ordinary.CanDriveIn(container) && !singleBuilding.CanDriveIn(container),
             "parked shuttle membership cannot drive its host container");
+        Check(universe.Fleets.ContainerFor(singleBuilding.Identity) == container,
+            "fleet target resolution uses a parked shuttle's real host container without changing drive authority");
+        bool parkedSourceObserved = false;
+        using (universe.FleetEvents.SubscribeObject(FleetEventKind.ReleaseRequested,
+            container.objectId, _ => parkedSourceObserved = true))
+            universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, singleBuilding.Identity);
+        Check(parkedSourceObserved,
+            "fleet events expose the actual container for a parked subject's specific-object conditions");
         Check(ordinary.Identity != singleBuilding.Identity
             && ShipRegistry.ShipByIdentity(ordinary.Identity) is FoundationShip
             && ShipRegistry.ShipByIdentity(singleBuilding.Identity) is ShuttleShip,
             "typed registry identities distinguish a hull ID equal to a foundation owner ID");
         var npcController = universe.Controls.For(ordinary) as NpcShipController;
         var playerController = universe.Controls.For(singleBuilding) as PlayerShipController;
+        ShipControlSlot shuttleSlot = ControlSlots(universe)[singleBuilding.Identity];
+        ShipControlRuntime shuttleRuntime = shuttleSlot.Runtime;
         Check(npcController != null && playerController != null
             && ReferenceEquals(universe.Controls.For(singleBuilding), playerController)
             && npcController.OwnerId != playerController.OwnerId,
             "both ship implementations use the same persistent controller registry without ID aliasing");
+        Check(ReferenceEquals(shuttleSlot.Player, playerController)
+            && ReferenceEquals(shuttleSlot.Player.Runtime, shuttleRuntime)
+            && ReferenceEquals(shuttleSlot.Npc.Runtime, shuttleRuntime),
+            "player shuttle keeps both controller entries over one runtime");
         Check(ShipRegistry.DefaultVesselOnMap(map).Identity == singleBuilding.Identity
             && universe.PlayerShips().Single().Identity == singleBuilding.Identity,
             "default selection and operable-ship enumeration include the player shuttle");
@@ -73,16 +92,14 @@ internal static partial class Program
         ShipStatusPanel.SelectShip(singleBuilding);
         Check(ShipStatusPanel.TryGetSelectedShip(map, out ShipBase selected) && selected.Identity == singleBuilding.Identity,
             "sidebar selection resolves the typed ship identity");
-        var weapon = new CompSpaceWeapon { parent = hull.parent, props = new CompProperties_SpaceWeapon() };
+        var weapon = new CompSpaceWeapon { parent = hull.parent,
+            props = new CompProperties_SpaceWeapon { requireHullClearance = true } };
         ((List<ThingComp>)typeof(ThingWithComps).GetField("comps", Private).GetValue(hull.parent)).Add(weapon);
         Check(weapon.OwnerShip.Identity == singleBuilding.Identity
             && SpaceWeaponService.WeaponsOn(singleBuilding).Contains(weapon)
             && !SpaceWeaponService.WeaponsOn(ordinary).Contains(weapon),
             "intrinsic shuttle weapons belong to the shuttle rather than the host foundation ship");
-        var shot = new SpaceWeaponShot(universe, weapon, container, new WeaponFireRequest(container.pose.position))
-            { muzzleMap = singleBuilding.HullCenter, launchMapAngle = 0f };
-        Check((bool)HarmonyLib.AccessTools.Method(typeof(SpaceWeaponShot), "HasClearPath").Invoke(null,
-            new object[] { weapon, shot.muzzleMap, shot.launchMapAngle }),
+        Check(ShipFireSafety.ClearOwnHull(weapon, singleBuilding.HullCenter, 0f),
             "hull safety checks allow a console-free intrinsic weapon without foundation ownership");
         var landing = new LandingApproachController.DockingPlan(PilotTarget.Of(singleBuilding), container,
             new IntVec3(1, 0, 1), new IntVec3(2, 0, 2), Rot4.North);
@@ -124,7 +141,9 @@ internal static partial class Program
         Set(typeof(Thing), hull.parent, "factionInt", enemy);
         var shuttleNpc = universe.Controls.For(singleBuilding) as NpcShipController;
         Check(shuttleNpc != null && shuttleNpc.Ai.HasAuthority(singleBuilding)
-            && !shuttleNpc.Ai.HasAuthority(ordinary),
+            && !shuttleNpc.Ai.HasAuthority(ordinary)
+            && ReferenceEquals(ControlSlots(universe)[singleBuilding.Identity], shuttleSlot)
+            && ReferenceEquals(shuttleNpc.Runtime, shuttleRuntime),
             "captured shuttle receives full NPC tactical AI through the shared controller service");
         Check(ReferenceEquals(ShipRegistry.ShipByIdentity(singleBuilding.Identity), singleBuilding),
             "controller authority replacement does not evict the ship identity index");

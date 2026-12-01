@@ -127,7 +127,7 @@ internal static partial class Program
         var bullet = TestBuildingDef("executionBullet");
         bullet.comps.Add(new CompProperties_SpaceProjectile { speed = 100f, hasMap = false });
         var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon
-            { projectileDef = bullet, range = 500f, fireArcDeg = 360f, intrinsicAimSkill = 10 }, safeFire = false };
+            { projectileDef = bullet, range = 500f, fireArcDeg = 360f, intrinsicAimSkill = 10 } };
         var traverse = new CompSpaceWeaponTraverse { props = new CompProperties_SpaceWeaponTraverse() };
         var building = AddTestBuilding(map, faction, 19950, TestBuildingDef("executionGun"), weapon);
         AddFixtureComponents(building, traverse);

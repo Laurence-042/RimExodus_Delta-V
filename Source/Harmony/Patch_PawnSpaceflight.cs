@@ -44,6 +44,16 @@ namespace DeltaV
         private static bool Prefix(Pawn ___pawn) => !PawnSpaceflightPatches.ManualAimControls(___pawn);
     }
 
+    [HarmonyPatch(typeof(Pawn_DraftController), nameof(Pawn_DraftController.DraftControllerTickInterval))]
+    internal static class Patch_PawnSpaceflight_AutoUndraft
+    {
+        // Active personnel flight is itself an ongoing drafted operation. Suppress only
+        // vanilla's idle auto-undraft tick; an explicit player undraft remains untouched.
+        private static bool Prefix(Pawn_DraftController __instance) =>
+            __instance?.pawn == null || !__instance.Drafted
+            || !PawnSpaceflightPatches.Locked(__instance.pawn);
+    }
+
     [HarmonyPatch(typeof(Pawn), nameof(Pawn.GetGizmos))]
     internal static class Patch_PawnSpaceflight_Gizmos
     {

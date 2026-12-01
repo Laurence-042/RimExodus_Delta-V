@@ -222,6 +222,7 @@ namespace DeltaV
         public override string Label => pawn?.LabelCap ?? string.Empty;
         public override ShipDerivedState State => ShipDerivedState.FreeFlight;
         public override ShipCombatState Combat => snapshot?.combat;
+        public override FleetCommandState FleetCommand => pawn?.TryGetComp<CompPawnFleetCommand>()?.command;
         public override bool CanDriveIn(SpaceObject container) => IsValid && container?.map == Map
             && container.HasTag(SpaceObjectTag.Personnel);
         public override bool Contains(Thing thing) => IsValid && (thing == pawn
@@ -261,8 +262,6 @@ namespace DeltaV
         public override int FlightMapMargin => 0;
         public override bool HasGunnerStations => false;
         public override ShipFireControlMode DefaultFireControlMode => ShipFireControlMode.Manual;
-        public override bool SupportsFireControlMode(ShipFireControlMode mode) =>
-            mode != ShipFireControlMode.Automatic;
         public override ShipAimHandler CreateAimHandler(UniverseManager universe) =>
             new ArcadeShipAimHandler(universe, this);
         internal Vector2 WeaponAimDirection => weaponAimDirection;
@@ -275,17 +274,28 @@ namespace DeltaV
             if (direction.sqrMagnitude < .0001f) direction = Vector2.right;
             weaponAimDirection = direction.normalized;
         }
-        internal override void HandleManualVolley(UniverseManager universe, SpaceObject container,
+        internal override void HandleVolley(UniverseManager universe, SpaceObject container,
             ShipVolleyIntent intent)
         {
-            if (intent.main && intent.localPoint.HasValue)
-                PawnSpaceWeaponBridge.TryFire(universe, this, container, intent.localPoint.Value);
+            Vector2 aimPoint;
+            if (intent.localPoint.HasValue)
+                aimPoint = intent.localPoint.Value;
+            else if (intent.target.TryResolve(universe, out ResolvedCombatTarget resolved))
+                aimPoint = SpaceTransform.UniverseToMapPoint(
+                    container, Map, resolved.Pose.position);
+            else
+                return;
+            AimPersonalWeapon(aimPoint);
+            if (!intent.main && !intent.fireAll) return;
+            PawnSpaceWeaponBridge.TryFire(universe, this, container, aimPoint, intent.automatic);
         }
-        public override void NotifyManualControlEntered()
+        internal void NotifySpaceflightEntered()
         {
             if (pawn?.Spawned == true && pawn.drafter != null && !pawn.Drafted)
                 pawn.drafter.Drafted = true;
         }
+
+        public override void NotifyManualControlEntered() => NotifySpaceflightEntered();
 
         ShipBase IHardDockingExecutor.Vessel => this;
         Thing IHardDockingExecutor.Body => pawn;

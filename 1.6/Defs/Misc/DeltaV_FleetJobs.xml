@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <JobDef>
+    <defName>DeltaV_FleetPersonnelExit</defName>
+    <driverClass>DeltaV.JobDriver_FleetPersonnelExit</driverClass>
+    <reportString>moving to an EVA exit</reportString>
+    <playerInterruptible>true</playerInterruptible>
+    <checkOverrideOnDamage>Always</checkOverrideOnDamage>
+  </JobDef>
+</Defs>

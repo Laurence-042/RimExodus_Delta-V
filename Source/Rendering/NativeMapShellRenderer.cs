@@ -7,9 +7,8 @@ using Verse;
 namespace DeltaV
 {
     /// <summary>
-    /// Optional REF native-map path for nonfocused map containers. REF owns the scoped
-    /// Find.CurrentMap/view substitution and invokes each source map's original draw callbacks;
-    /// Delta-V only supplies visible sources and their universe-to-focus display transforms.
+    /// REF 原样地图帧入口。当前宿主始终以 identity 计划加入本帧，使 REF 冻结切焦前的
+    /// 原样 Map／物理相机契约；显示开关只决定是否再提交非聚焦源 Map。
     /// </summary>
     internal static class NativeMapShellRenderer
     {
@@ -22,7 +21,7 @@ namespace DeltaV
 
         internal static void NotifyModeChanged()
         {
-            // Clear releases REF's per-path render resources but deliberately keeps providers.
+            // 两种显示策略都仍使用 REF；这里只释放各路径的可重建渲染资源。
             MapRuntime.Current?.Rendering.Clear();
             ShellRenderer.ClearRuntimeCaches();
         }
@@ -30,12 +29,15 @@ namespace DeltaV
         private static void CollectViews(Map host, List<MapRenderPlan> output)
         {
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            if (universe?.UseNativeMapShellRendering != true || host == null
+            if (universe == null || host == null
                 || !WorldRendererUtility.DrawingMap || LongEventHandler.ShouldWaitForEvent) return;
             SpaceObject frame = universe.FrameOf(host);
             if (frame == null || Find.CameraDriver == null) return;
 
             CellRect displayView = Find.CameraDriver.CurrentViewRect.ExpandedBy(1);
+            output.Add(new MapRenderPlan(host, Matrix4x4.identity, displayView));
+            if (!universe.UseNativeMapShellRendering) return;
+
             foreach (SpaceObject obj in universe.objects)
             {
                 if (obj == frame || !obj.ParticipatesInOverlays || obj.Payload != null

@@ -377,9 +377,17 @@ internal static partial class Program
                 BindingFlags.Instance | BindingFlags.NonPublic)).All(method => method.Name != "get_captureEstablished")
             && CollisionCalls(typeof(HardDockingService).GetMethod("Tick", BindingFlags.Instance | BindingFlags.NonPublic))
                 .Any(method => method.Name == "MaintainDockingLink")
+            && CollisionCalls(typeof(HardDockingService).GetMethod("Tick", BindingFlags.Instance | BindingFlags.NonPublic))
+                .Any(method => method.Name == "IsFollowing")
+            && CollisionCalls(typeof(FleetAutomaticExecution).GetMethod("Apply",
+                    BindingFlags.Static | BindingFlags.NonPublic))
+                .Any(method => method.Name == "IsActive")
+            && CollisionCalls(typeof(ShipControlService).GetMethod("DecideFleetFollower",
+                    BindingFlags.Instance | BindingFlags.NonPublic))
+                .Any(method => method.Name == "IsActive")
             && !CollisionCalls(ExecutorTarget("ValidFor")).Any(method => method.Name == "GrappleFor")
             && !CollisionCalls(ExecutorTarget("BlockReasonKey")).Any(method => method.Name == "GrappleFor"),
-            "hard docking completes on arrival alone; the tether only accelerates the approach and is never a boarding condition");
+            "arrival docking owns its navigation reference and outranks fleet motion even without a tether");
         FieldInfo defaultArrivalTolerance = typeof(ShipAutopilot).GetField(
             "DefaultArrivalVelocityTolerance", BindingFlags.Static | BindingFlags.NonPublic);
         FieldInfo personnelArrivalTolerance = typeof(PawnSpaceflightShip).GetField(
@@ -444,12 +452,25 @@ internal static partial class Program
             BindingFlags.Static | BindingFlags.NonPublic);
         MethodInfo supportsCapturedProjectile = weaponBridge.GetMethod("SupportsCapturedProjectile",
             BindingFlags.Static | BindingFlags.NonPublic);
+        MethodInfo handlePersonnelVolley = typeof(PawnSpaceflightShip).GetMethod(
+            "HandleVolley", BindingFlags.Instance | BindingFlags.NonPublic);
+        Check(handlePersonnelVolley != null
+            && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "TryResolve")
+            && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "UniverseToMapPoint")
+            && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "AimPersonalWeapon")
+            && CollisionCalls(handlePersonnelVolley).Any(method => method.Name == "TryFire"),
+            "personnel coordinated volleys resolve the common target intent, aim the real weapon and fire through its Verb bridge");
+        Check(new PawnSpaceflightShip(null, null)
+                .SupportsFireControlMode(ShipFireControlMode.Automatic),
+            "personnel expose automatic fire control through the common ship contract");
         Check(typeof(PawnSpaceflightShip).GetProperty("WeaponAimDirection",
                 BindingFlags.Instance | BindingFlags.NonPublic) != null
             && CollisionCalls(tryPersonalFire).Any(method => method.Name == "AimPersonalWeapon")
             && CollisionCalls(tryPersonalFire).Any(method => method.Name == "get_Position")
+            && CollisionCalls(tryPersonalFire).Any(method => method.DeclaringType == typeof(ShipFireSafety)
+                && method.Name == "ClearAutomaticAllies")
             && RangeFeedsOnlyNativeAuthorization(tryPersonalFire),
-            "personnel fire keeps universe aim separate from an in-bounds local Verb target");
+            "personnel fire keeps universe aim separate and applies ship-level automatic fire safety before the real Verb");
         MethodInfo notifyAim = typeof(ShipBase).GetMethod("NotifyManualAim",
             BindingFlags.Instance | BindingFlags.NonPublic);
         MethodInfo aimPersonalWeapon = typeof(PawnSpaceflightShip).GetMethod("AimPersonalWeapon",
@@ -466,11 +487,27 @@ internal static partial class Program
         Type rotationPatch = typeof(UniverseManager).Assembly.GetType("DeltaV.Patch_PawnSpaceflight_Rotation");
         MethodInfo rotationPrefix = rotationPatch?.GetMethod("Prefix",
             BindingFlags.Static | BindingFlags.NonPublic);
+        Type autoUndraftPatch = typeof(UniverseManager).Assembly.GetType(
+            "DeltaV.Patch_PawnSpaceflight_AutoUndraft");
+        MethodInfo autoUndraftPrefix = autoUndraftPatch?.GetMethod("Prefix",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        MethodInfo notifySpaceflightEntered = typeof(PawnSpaceflightShip).GetMethod(
+            "NotifySpaceflightEntered", BindingFlags.Instance | BindingFlags.NonPublic);
+        MethodInfo promotePersonnel = typeof(PawnSpaceflightService).GetMethod("Promote",
+            BindingFlags.Instance | BindingFlags.NonPublic);
         Check(manualAimControls != null
             && CollisionCalls(manualAimControls).Any(method => method.Name == "ManualAimOwner")
             && rotationPrefix != null
             && CollisionCalls(rotationPrefix).Any(method => method.Name == "ManualAimControls"),
             "manual personnel aim suppresses only the vanilla drafted-pawn rotation fallback");
+        Check(autoUndraftPrefix != null
+            && CollisionCalls(autoUndraftPrefix).Any(method => method.Name == "Locked")
+            && notifySpaceflightEntered != null
+            && CollisionCalls(notifySpaceflightEntered).Any(method => method.Name == "set_Drafted")
+            && CollisionCalls(promotePersonnel).Any(method => method.Name == "NotifySpaceflightEntered")
+            && CollisionCalls(typeof(PawnSpaceflightShip).GetMethod("NotifyManualControlEntered"))
+                .Any(method => method.Name == "NotifySpaceflightEntered"),
+            "all personnel promotions draft once while active flight suppresses only vanilla idle auto-undraft");
         Check(typeof(SpaceAimController).GetMethod("TracePersonnelAimGate",
                 BindingFlags.Instance | BindingFlags.NonPublic) == null
             && typeof(ArcadeShipAimHandler).GetMethod("TracePersonnelAim",

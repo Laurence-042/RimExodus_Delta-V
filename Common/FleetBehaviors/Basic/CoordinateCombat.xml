@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DeltaVFleetBehavior>
+  <document>
+    <version>1</version>
+    <displayName>DeltaV_FleetPresetCoordinate</displayName>
+    <graph>
+      <initialStateId>escort</initialStateId>
+      <states><li><id>escort</id><label>DeltaV_FleetPresetCoordinate</label><config><movement>FollowTarget</movement><hostileResponse>CoordinateWithLeader</hostileResponse></config></li></states>
+    </graph>
+  </document>
+</DeltaVFleetBehavior>

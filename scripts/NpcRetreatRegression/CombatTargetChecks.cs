@@ -187,7 +187,7 @@ internal static partial class Program
 
         var projectile = TestBuildingDef("npcTractorTargetBullet");
         projectile.comps.Add(new CompProperties_SpaceProjectile { speed = 100f });
-        var gun = new CompSpaceWeapon { parent = sourceConsole.parent, safeFire = false,
+        var gun = new CompSpaceWeapon { parent = sourceConsole.parent,
             props = new CompProperties_SpaceWeapon { projectileDef = projectile, range = 500f, topTurret = true },
             salvoSet = SpaceWeaponSalvoSet.Secondary, groupNumber = 6 };
         var tractor = new CompSpaceWeapon { parent = targetConsole.parent,

@@ -51,6 +51,21 @@ internal static partial class Program
             Deck(2610, main.Concat(debris).ToArray());
             universe.ShipStructure.NotifyCell(map, console.parent.Position, ShipStructureAspect.Foundation, null, foundation, 0, 2610);
             var index = universe.ShipStructure.For(map);
+            var supportDef = TestBuildingDef("StructureAttachmentSupport");
+            supportDef.building.supportsWallAttachments = true;
+            var attachmentDef = TestBuildingDef("StructureWallAttachment");
+            attachmentDef.building.isAttachment = true;
+            Building support = AddTestBuilding(map, player, 2641, supportDef, new EmptyComp());
+            Building attachment = AddTestBuilding(map, player, 2642, attachmentDef, new EmptyComp());
+            MoveCombatFixture(support, new IntVec3(4, 0, 1));
+            MoveCombatFixture(attachment, new IntVec3(4, 0, 0), Rot4.North);
+            Deck(2641, support.Position);
+            HashSet<IntVec3> supportDomain = universe.FoundationTopology.BuildingDomain(map, support);
+            Check(supportDomain != null
+                && ReferenceEquals(universe.FoundationTopology.BuildingDomain(map, attachment), supportDomain)
+                && universe.FoundationTopology.BuildingsIn(map, supportDomain).Contains(attachment),
+                "a wall attachment without foundation inherits its supporting wall domain and transfer membership");
+            Call(universe, "RunFrameActions");
             Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(!index.MissingPrimaryTargets(enemy).Any(), "installed primary suppresses its owner's console warning");
             console.isMain = false;

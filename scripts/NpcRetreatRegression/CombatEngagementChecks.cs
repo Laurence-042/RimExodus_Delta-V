@@ -48,7 +48,7 @@ internal static partial class Program
                 incidenceMinFactor = (float)effectNode.Element("incidenceMinFactor") } });
         SpaceImpactEffects.ResetCache();
         var gun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon {
-            projectileDef = laser, range = 120, intrinsicAimSkill = 20, topTurret = true }, safeFire = false };
+            projectileDef = laser, range = 120, intrinsicAimSkill = 20, topTurret = true } };
         var building = AddTestBuilding(own.map, player, id++, TestBuildingDef("engagementLaser"), gun);
         MoveCombatFixture(building, new IntVec3(10, 0, 12));
         if (regression && scenario == 0)
@@ -180,7 +180,7 @@ internal static partial class Program
         for (int i = 0; i < 8; i++)
         {
             var enemyGun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon {
-                projectileDef = laser, range = 120, intrinsicAimSkill = 20, topTurret = true, cooldownTicks = 12 }, safeFire = false };
+                projectileDef = laser, range = 120, intrinsicAimSkill = 20, topTurret = true, cooldownTicks = 12 } };
             var turret = AddTestBuilding(target.map, enemy, id++, TestBuildingDef("engagementThreat" + i), enemyGun);
             MoveCombatFixture(turret, new IntVec3(12, 0, 7 + i));
             if (regression && scenario == 1)

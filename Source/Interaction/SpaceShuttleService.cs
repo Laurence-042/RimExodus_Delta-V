@@ -40,6 +40,7 @@ namespace DeltaV
     public class CompSpaceShuttle : ThingComp, IHardDockingExecutor
     {
         public ShipCombatState combat = new ShipCombatState();
+        public FleetCommandState fleetCommand = new FleetCommandState();
         private const int DefaultBoostRestartPercent = 50;
         private ShipBase vessel;
         internal static double TransportedMass(Thing item)
@@ -112,9 +113,11 @@ namespace DeltaV
         {
             base.PostExposeData();
             Scribe_Deep.Look(ref combat, "combat");
+            Scribe_Deep.Look(ref fleetCommand, "fleetCommand");
             Scribe_Values.Look(ref boostRestartPending, "boostRestartPending", true);
             Scribe_Values.Look(ref boostRestartPercent, "boostRestartPercent", DefaultBoostRestartPercent);
             combat ??= new ShipCombatState();
+            fleetCommand ??= new FleetCommandState();
         }
 
         public CompProperties_SpaceShuttle ShuttleProps => (CompProperties_SpaceShuttle)props;
@@ -153,24 +156,41 @@ namespace DeltaV
         string IHardDockingExecutor.CancelLabelKey => "DeltaV_ShuttleBoardCancel";
         string IHardDockingExecutor.CancelTipKey => "DeltaV_ShuttleBoardCancelTip";
         string IHardDockingExecutor.BlockReasonKey(UniverseManager universe, SpaceObject source,
-            bool playerInitiated) => CanBoard && Vessel.CanDriveIn(source)
+            bool playerInitiated) => Vessel.CanDriveIn(source)
                 ? null : "DeltaV_ShuttleBoardRequiresFlight";
         bool IHardDockingExecutor.ValidFor(SpaceObject source) => parent?.Spawned == true
-            && !parent.Destroyed && source?.map == parent.Map && Vessel.CanDriveIn(source) && CanBoard;
+            && !parent.Destroyed && source?.map == parent.Map && Vessel.CanDriveIn(source);
         bool IHardDockingExecutor.TryResolveTarget(SpaceObject target, Vector2 targetMapPoint,
             out HardDockingDestination destination)
         {
+            if (target?.map != null && !target.HostileTo(parent.Faction))
+            {
+                UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+                LandingApproachController.DockingPlan plan = universe?.Shuttles
+                    .FindNearestDockingPlan(PilotTarget.Of((Building)parent), target, targetMapPoint);
+                destination = plan == null ? default : new HardDockingDestination(
+                    plan.landingCell, plan, HardDockingCompletion.Arrival);
+                return plan != null;
+            }
             IntVec3 targetCell = new IntVec3(Mathf.FloorToInt(targetMapPoint.x), 0,
                 Mathf.FloorToInt(targetMapPoint.y));
             destination = new HardDockingDestination(targetCell);
-            return target?.map != null && targetCell.InBounds(target.map);
+            return CanBoard && target?.map != null && targetCell.InBounds(target.map);
         }
         bool IHardDockingExecutor.TargetStillValid(SpaceObject target,
             HardDockingDestination destination)
-            => target?.map != null && destination.cell.InBounds(target.map);
+            => destination.state is LandingApproachController.DockingPlan plan
+                ? target?.map == plan.targetMap && LandingApproachController.LandingSiteStillValid(plan)
+                : target?.map != null && destination.cell.InBounds(target.map);
         void IHardDockingExecutor.NotifyHardDockingActive(bool active) => intrusionDriveActive = active;
         void IHardDockingExecutor.CompleteHardDocking(UniverseManager universe, HardDockingContact contact)
         {
+            if (contact.targetState is LandingApproachController.DockingPlan plan)
+            {
+                universe.Shuttles.PlaceDockedShuttle(contact.source, (Building)parent,
+                    contact.target, plan);
+                return;
+            }
             Vector2 forwardAtHit = SpaceTransform.TransportTangent(
                 SpaceTransform.Rotate(Vector2.right, contact.source.pose.angle
                     + ShipOrientation.AngleFromRot4(parent.Rotation)),
@@ -184,6 +204,9 @@ namespace DeltaV
 
         public override void PostDestroy(DestroyMode mode, Map previousMap)
         {
+            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            universe?.Fleets.NotifyPermanentlyDestroyed(
+                new DriveSubject(0, parent.thingIDNumber, DriveSubjectKind.Shuttle), fleetCommand);
             base.PostDestroy(mode, previousMap);
             CompTransporter transporter = parent.TryGetComp<CompTransporter>();
             List<Thing> released = transporter?.innerContainer?.ToList() ?? new List<Thing>();
@@ -192,7 +215,6 @@ namespace DeltaV
             if (previousMap != null && !previousMap.Disposed)
                 transporter?.innerContainer.TryDropAll(
                     parent.Position, previousMap, ThingPlaceMode.Near);
-            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             if (universe != null && previousMap != null && !previousMap.Disposed && released.Count > 0)
                 universe.QueueFrameAction(() =>
                 {
@@ -267,6 +289,44 @@ namespace DeltaV
             this.universe = universe;
         }
 
+        internal LandingApproachController.DockingPlan FindNearestDockingPlan(PilotTarget shuttle,
+            SpaceObject host, Vector2 requestedPoint)
+        {
+            if (!shuttle.IsValid || host?.map == null || host.map.Disposed) return null;
+            SpaceObject own = universe.FrameOf(shuttle.Map);
+            Gravship preview = GravshipInterop.BuildPreview(shuttle);
+            if (own == null || preview == null) return null;
+            float relative = ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle);
+            Rot4 rotation = ShipOrientation.PlacementRotation(Rot4.East,
+                ShipOrientation.Rot4FromAngle(relative));
+            Map original = Find.CurrentMap;
+            using var cameraScope = universe.MapTransitions.SuppressCameraHandoff();
+            try
+            {
+                Current.Game.CurrentMap = host.map;
+                preview.Rotation = rotation;
+                var marker = (GravshipLandingMarker)ThingMaker.MakeThing(ThingDefOf.GravshipLandingMarker);
+                marker.gravship = preview;
+                marker.CacheCells();
+                var designator = new Designator_MoveGravship(host.map, marker);
+                MoonPoolUtility.BeginShuttlePassage();
+                try
+                {
+                    foreach (IntVec3 root in host.map.AllCells.OrderBy(cell =>
+                        (new Vector2(cell.x + .5f, cell.z + .5f) - requestedPoint).sqrMagnitude))
+                    {
+                        if (!GravshipInterop.CanDesignateRoot(designator, root,
+                            preview.Bounds.Size, rotation).Accepted) continue;
+                        return new LandingApproachController.DockingPlan(shuttle, host,
+                            preview.originalPosition, root, rotation);
+                    }
+                }
+                finally { MoonPoolUtility.EndShuttlePassage(); }
+            }
+            finally { Current.Game.CurrentMap = original; }
+            return null;
+        }
+
         // ---- 起飞（§7.1/§7.2）----
 
         /// <summary>
@@ -277,7 +337,8 @@ namespace DeltaV
         ///（RigidPointPose，含自旋切向继承）。冷却写原版 lastLaunchTick（字段镜像
         /// 单点）；起飞与停靠回落共用（§7.4「触发原版降落冷却」同入口）。
         /// </summary>
-        public bool Launch(Building shuttleBody, Action<ShipBase> completed = null)
+        public bool Launch(Building shuttleBody, FleetEventEnvelope cause = default,
+            bool automatic = false, Action<ShipBase> completed = null)
         {
             CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
             CompLaunchable launchable = comp?.Launchable;
@@ -306,7 +367,7 @@ namespace DeltaV
                     || !current.IsValid || current.Anchor != shuttleBody || current.Map != sourceMap
                     || current.CanDriveIn(currentHost)) return;
                 if (!universe.ShipTransitions.CanDepart(current)) return;
-                if (LaunchNow((Building)current.Anchor, out ShipBase launched))
+                if (LaunchNow((Building)current.Anchor, cause, automatic, out ShipBase launched))
                     completed?.Invoke(launched);
             }
             if (universe.MapTransitions.IsActive) Execute();
@@ -314,13 +375,16 @@ namespace DeltaV
             return true;
         }
 
-        private bool LaunchNow(Building shuttleBody, out ShipBase launched)
+        private bool LaunchNow(Building shuttleBody, FleetEventEnvelope cause, bool automatic,
+            out ShipBase launched)
         {
             universe.MapTransitions.RequireActive(nameof(LaunchNow));
             launched = null;
             CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
             CompLaunchable launchable = comp?.Launchable;
             if (comp == null || launchable == null) return false;
+            universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, comp.Vessel.Identity,
+                traceId: cause.traceId, causeEventId: cause.eventId);
             // 统一起飞核心（§7.2「与船脱离同一套」）：TransferDomainToNewPocket 的舱体
             // 参数化调用——已装入的乘员/货物随舱体进入新口袋，地面物品按船体能力过滤；
             // 不搬基架（宿主甲板/屋顶原样保留）；聚焦交接由统一地图事务边界完成。
@@ -331,6 +395,7 @@ namespace DeltaV
                 return false;
             }
             launched = ShipRegistry.ShipByIdentity(comp.Vessel.Identity);
+            universe.Controls.PrepareNonFoundationLaunch(launched, automatic);
             StartLaunchCooldown(launchable);
             DeltaVLog.Message(DeltaVLogModule.Combat,
                 $"shuttle launched: '{shuttleBody.LabelCap}' -> MiniShip container #{container.objectId} " +
@@ -374,7 +439,7 @@ namespace DeltaV
             if (craft == null) return;
             if (!craft.Vessel.CanDriveIn(craft.Container))
             {
-                Launch((Building)craft.parent,
+                Launch((Building)craft.parent, automatic: true,
                     completed: launched => EngageIntrusion((Building)launched.Anchor, enemy,
                         playerInitiated: false));
             }
@@ -464,6 +529,51 @@ namespace DeltaV
                 var completion = new DockingCompletion(
                     universe, shuttle.Vessel, targetMap, transferredSource, handoff);
                 completion.OnTransferedIntoHost();
+                universe.FleetEvents.Publish(FleetEventKind.DockingCompleted, identity,
+                    defender.PrimaryDriver, representationVersion: defender.RepresentationVersion,
+                    point: new Vector2(entry.x + .5f, entry.z + .5f),
+                    hasPoint: true, targetObjectId: defender.objectId);
+                completion.Finish();
+            });
+        }
+
+        internal void PlaceDockedShuttle(SpaceObject container, Building hull, SpaceObject host,
+            LandingApproachController.DockingPlan plan)
+        {
+            int sourceId = container?.objectId ?? 0;
+            int sourceVersion = container?.RepresentationVersion ?? -1;
+            int hostId = host?.objectId ?? 0;
+            int hostVersion = host?.RepresentationVersion ?? -1;
+            DriveSubject identity = PilotTarget.Of(hull).Identity;
+            universe.QueueMapTransition(() =>
+            {
+                SpaceObject source = universe.ObjectById(sourceId);
+                SpaceObject currentHost = universe.ObjectById(hostId);
+                ShipBase vessel = ShipRegistry.ShipByIdentity(identity);
+                if (source?.RepresentationVersion != sourceVersion
+                    || currentHost?.RepresentationVersion != hostVersion
+                    || currentHost.map != plan.targetMap || !vessel.IsValid
+                    || vessel.Anchor != hull || vessel.Map != source.map
+                    || !vessel.CanDriveIn(source)
+                    || !LandingApproachController.LandingSiteStillValid(plan)) return;
+                PilotTarget shuttle = PilotTarget.Of(hull);
+                var handoff = universe.ShipTransitions.CaptureDockingFocusHandoff(
+                    universe, source.map, currentHost.map);
+                Gravship captured = universe.ShipTransitions.CaptureDockingTargetForCompletion(
+                    shuttle, out HashSet<IntVec3> cells, out bool includeTerrain);
+                if (captured == null) return;
+                captured.Rotation = plan.landingRotation;
+                IntVec3 root = plan.PlacementRootFor(captured.originalPosition);
+                if (!universe.ShipTransitions.CompleteTransferIntoHost(universe, shuttle,
+                    captured, cells, includeTerrain, currentHost.map, root,
+                    plan.landingRotation, plan.structureId, out Map sourceMap)) return;
+                var completion = new DockingCompletion(universe, shuttle.Vessel,
+                    currentHost.map, sourceMap, handoff);
+                completion.OnTransferedIntoHost();
+                universe.FleetEvents.Publish(FleetEventKind.DockingCompleted, identity,
+                    currentHost.PrimaryDriver, representationVersion: currentHost.RepresentationVersion,
+                    point: new Vector2(root.x + .5f, root.z + .5f),
+                    hasPoint: true, targetObjectId: currentHost.objectId);
                 completion.Finish();
             });
         }

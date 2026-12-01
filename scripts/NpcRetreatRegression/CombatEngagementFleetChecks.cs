@@ -556,7 +556,7 @@ internal static partial class Program
                         projectileDef = rounds[gunIndex % rounds.Length], intrinsicAimSkill = 20,
                         range = mixed && gunIndex == 3 ? 55 : 150, minRange = mixed && gunIndex == 1 ? 90 : 0,
                         cooldownTicks = 12, launchKineticEnergy = withShield ? SpaceKinetics.Energy(4, 80) : 0f },
-                        safeFire = false };
+                    };
                     var gun = AddTestBuilding(map, faction, id + 2 + gunIndex, TestBuildingDef("fleetGun" + id + "_" + gunIndex), weapon);
                     int columns = dense ? 4 : 2;
                     int offset = dense ? width / 2 - 5 : 3;

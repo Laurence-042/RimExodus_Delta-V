@@ -297,7 +297,8 @@ namespace DeltaV
                 foreach (ShipBase ship in obj.Ships)
                 {
                     Faction faction = ship.Faction;
-                    if (faction == null || faction == Faction.OfPlayer) continue;
+                    bool fleetAutomatic = universe.Controls.IsFleetAutomatic(ship);
+                    if (faction == null || faction == Faction.OfPlayer && !fleetAutomatic) continue;
                     long shipStart = performance.Start();
                     NpcShipController controller = universe.Controls.NpcFor(ship);
                     NpcShipAiGate gate = GateFor(obj, ship, controller);
@@ -309,7 +310,8 @@ namespace DeltaV
                             controller.Enter(PilotTarget.Of(ship));
                         controller.Ai.Tick(controller);
                     }
-                    else controller?.SetCombatReady(false);
+                    else if (fleetAutomatic) controller?.SetCombatReady(false);
+                    else controller?.SetNpcCombatReady(false);
                     performance.RecordNpcShip(performance.Elapsed(shipStart), ship, gate);
                 }
             }
@@ -350,7 +352,7 @@ namespace DeltaV
 
         internal NpcShipAiGate GateFor(SpaceObject obj, ShipBase ship)
         {
-            NpcShipController controller = universe.Controls.ExistingFor(ship) as NpcShipController;
+            NpcShipController controller = universe.Controls.ExistingNpcFor(ship);
             return GateFor(obj, ship, controller);
         }
 
@@ -359,7 +361,8 @@ namespace DeltaV
             if (obj?.map == null || obj.map.Disposed) return NpcShipAiGate.NoMap;
             if (!ship.IsValid || ship.Map != obj.map) return NpcShipAiGate.NoShip;
             Faction faction = ship.Faction;
-            if (faction == null || faction == Faction.OfPlayer) return NpcShipAiGate.NoNpcFaction;
+            if (faction == null || faction == Faction.OfPlayer && !universe.Controls.IsFleetAutomatic(ship))
+                return NpcShipAiGate.NoNpcFaction;
             if (controller == null) return NpcShipAiGate.NoControllerAuthority;
             if (!ship.CanDriveIn(obj)) return NpcShipAiGate.InvalidPilotTarget;
             if (obj.projectileRoleOverride || universe.Approach.FlowTarget.Identity == ship.Identity)
@@ -409,6 +412,7 @@ namespace DeltaV
         private bool noThrustObserved;
         private bool lastNoThrust;
         private int retreatHomeId;
+        private bool fleetHostilePublished;
         // AI 持有已下达的防守目标；决定何时改令，不修改导航任务内部状态。
         private Vector2 guardOffset;
         private float guardAngle;
@@ -423,7 +427,7 @@ namespace DeltaV
 
         public bool HasAuthority(ShipBase ship) => ship.IsValid && ship.Identity == ownerId
             && ship.Faction != null
-            && !ship.PlayerMayOperate;
+            && (!ship.PlayerMayOperate || universe.Controls.IsFleetAutomatic(ship));
 
         public void ComposeCommand(ShipBase ship, ref PilotService.PilotCommand command) { }
 
@@ -431,6 +435,11 @@ namespace DeltaV
         {
             ShipBase ship = ShipRegistry.ShipByIdentity(ownerId);
             if (!HasAuthority(ship)) return;
+            if (universe.Controls.IsFleetAutomatic(ship))
+            {
+                universe.Controls.DecideFleetFollower(controller, ship);
+                return;
+            }
             SpaceObject own = universe.FrameOf(ship.Map);
             if (own == null) return;
             int now = Find.TickManager.TicksGame;
@@ -470,12 +479,27 @@ namespace DeltaV
             LogThrustEdge(ship);
             if (!target.HasLock)
             {
+                if (fleetHostilePublished)
+                {
+                    fleetHostilePublished = false;
+                    universe.FleetPlanner.ClearLeader(ownerId);
+                    universe.FleetEvents.Publish(FleetEventKind.DangerCleared, ownerId);
+                }
                 RecordDecision(ship, "DeltaV_CombatDecisionNoTarget".Translate());
-                controller.SetCombatReady(false);
+                controller.SetNpcCombatReady(false);
                 universe.Autopilot.Detach(DriveSubject.Of(ship), "NPC target lost");
                 return;
             }
-            controller.SetCombatReady(true);
+            if (!fleetHostilePublished)
+            {
+                fleetHostilePublished = true;
+                DriveSubject hostile = target.Kind == CombatTargetKind.Ship ? target.Ship
+                    : target.TryResolve(universe, out var fleetTarget)
+                        ? fleetTarget.Container?.PrimaryDriver ?? default : default;
+                universe.FleetEvents.Publish(FleetEventKind.HostileDetected, ownerId, hostile);
+            }
+            universe.FleetPlanner.PlanStrategy(ship, target);
+            controller.SetNpcCombatReady(true);
             RecordDecision(ship, "DeltaV_CombatDecisionEngage".Translate());
             using var measure = performance.Measure(PerformanceStage.NpcTactics);
             controller.AutoManeuver.Decide(ship, own, target,
@@ -551,7 +575,7 @@ namespace DeltaV
                     : (defending ? "DeltaV_CombatDecisionGuard" : "DeltaV_CombatDecisionReturn").Translate(home.label));
             // 火控不以推进能力为门禁；保守站位从不进入环绕追击或跳帮。
             controller.AutoManeuver.Clear(ship);
-            controller.SetCombatReady(defending && threat != null);
+            controller.SetNpcCombatReady(defending && threat != null);
             if (Thrust(ship) <= 0f)
             {
                 universe.Autopilot.Detach(DriveSubject.Of(ship), "NPC retreat has no thrust");

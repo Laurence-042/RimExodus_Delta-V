@@ -441,7 +441,8 @@ namespace DeltaV
         internal bool TryScatter(Thing thing) => thing?.Spawned == true
             && TryScatter(thing, thing.Map, thing.Position, null);
 
-        internal bool TryQueuePersonnelRelease(Pawn pawn)
+        internal bool TryQueuePersonnelRelease(Pawn pawn, FleetEventEnvelope cause = default,
+            bool automatic = false)
         {
             Map source = pawn?.Map;
             SpaceObject owner = universe.FrameOf(source);
@@ -456,17 +457,29 @@ namespace DeltaV
             }
             IntVec3 origin = exit.cell;
             int version = owner.RepresentationVersion;
-            var focus = ShipFlightTransitionService.LaunchFocusHandoff.Capture(universe, source);
-            void QueueRelease() => universe.QueueMapTransition(() =>
+            var focus = ShipFlightTransitionService.LaunchFocusHandoff.Capture(universe, source, pawn);
+            void QueueRelease()
             {
-                if (source.Disposed || universe.FrameOf(source) != owner
-                    || owner.RepresentationVersion != version || !PersonnelAccess.StillValid(pawn, exit)) return;
-                var launch = exit.Vertical ? Vector2.zero : new Vector2(exit.outward.x, exit.outward.z);
-                SpaceObject released = CaptureReleasedCargo(pawn, 1,
-                    EjectionPose(owner, source, origin, launch * 0.75f, launch), source, origin);
-                if (released != null && focus.Valid)
-                    universe.Personnel.RequestLaunchFocus(released, focus);
-            });
+                DriveSubject subject = new DriveSubject(0, pawn.thingIDNumber,
+                    DriveSubjectKind.Personnel);
+                universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, subject,
+                    traceId: cause.traceId, causeEventId: cause.eventId);
+                universe.QueueMapTransition(() =>
+                {
+                    bool sourceValid = !source.Disposed && universe.FrameOf(source) == owner;
+                    bool representationValid = owner.RepresentationVersion == version;
+                    bool exitValid = PersonnelAccess.StillValid(pawn, exit);
+                    if (!sourceValid || !representationValid || !exitValid) return;
+                    var launch = exit.Vertical ? Vector2.zero : new Vector2(exit.outward.x, exit.outward.z);
+                    SpaceObject released = CaptureReleasedCargo(pawn, 1,
+                        EjectionPose(owner, source, origin, launch * 0.75f, launch), source, origin);
+                    if (released != null)
+                    {
+                        universe.Controls.PrepareNonFoundationLaunch(subject, automatic);
+                        if (focus.Valid) universe.Personnel.RequestLaunchFocus(released, focus);
+                    }
+                });
+            }
             string warning = PersonnelReleaseWarning(pawn);
             if (!warning.NullOrEmpty())
                 Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation(warning,
@@ -538,10 +551,11 @@ namespace DeltaV
                 && p.weapon.OwnerShip.Identity == owner
                 && !(p.weapon.salvoSet == SpaceWeaponSalvoSet.Main ? main : secondary));
 
-        private static bool AllowedCargo(SpaceObject target, CompSpaceWeapon weapon)
+        private bool AllowedCargo(SpaceObject target, CompSpaceWeapon weapon)
         {
             return target?.IsScattered == true && target.Payload?.Recoverable == true
-                && weapon.Component<CompSpaceTractor>()?.Allows(target.Payload.Entity) == true;
+                && weapon.Component<CompSpaceTractor>()?.Allows(target.Payload.Entity) == true
+                && universe.FleetMining.AllowsCollection(weapon.OwnerShip.Identity, target);
         }
 
         internal bool AutoAvailable(SpaceObject target, CompSpaceWeapon weapon)

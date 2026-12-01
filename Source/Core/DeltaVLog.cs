@@ -16,6 +16,8 @@ namespace DeltaV
     ///   每 tick 碰撞求交热路径不埋点，§2 诊断纪律）
     /// - Development：通用临时排障（门控）；埋点清理规则见 AGENTS §2。
     /// - AI：自动战斗目标、机动进度与飞控执行的状态变化。
+    /// - Fleet：舰队条件、状态迁移、意图仲裁和执行结果。
+    /// - EventHub：统一事件信封及 trace/cause 因果链。
     /// - Performance：定期帧率、游戏 tick 与 Delta-V 各渲染阶段 CPU 探针。
     ///
     /// 纪律（与 RimExodus 相同，勿回退）：Warn/Error 不受开关控制；
@@ -33,7 +35,9 @@ namespace DeltaV
         Combat,
         Development,
         Performance,
-        AI
+        AI,
+        Fleet,
+        EventHub
     }
 
     /// <summary>
@@ -59,6 +63,8 @@ namespace DeltaV
                 case DeltaVLogModule.Render: return s.logRender;
                 case DeltaVLogModule.Combat: return s.logCombat;
                 case DeltaVLogModule.AI: return s.logAI;
+                case DeltaVLogModule.Fleet: return s.logFleet;
+                case DeltaVLogModule.EventHub: return s.logEventHub;
                 case DeltaVLogModule.Development: return s.logDevelopment;
                 case DeltaVLogModule.Performance: return s.logPerformance;
                 default: return false;

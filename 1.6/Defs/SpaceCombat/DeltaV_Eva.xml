@@ -51,7 +51,7 @@
       <projectileDef>DeltaV_Beam_EvaCutter</projectileDef><manualOnly>true</manualOnly>
       <cutDamage>180</cutDamage><miningYieldFactor>1</miningYieldFactor><dismantleYieldFactor>1</dismantleYieldFactor>
       <defaultSalvoSet>Main</defaultSalvoSet><defaultGroupNumber>1</defaultGroupNumber>
-      <range>6</range><cooldownTicks>30</cooldownTicks><baseSpreadDeg>0</baseSpreadDeg><safeFireByDefault>false</safeFireByDefault>
+      <range>6</range><cooldownTicks>30</cooldownTicks><baseSpreadDeg>0</baseSpreadDeg>
     </li></comps>
   </DeltaV.VirtualWeaponDef>
   <DeltaV.VirtualWeaponDef>
@@ -59,7 +59,7 @@
     <comps><li Class="DeltaV.CompProperties_SpaceWeapon">
       <projectileDef>DeltaV_Beam_EvaWelder</projectileDef><manualOnly>true</manualOnly>
       <defaultSalvoSet>Secondary</defaultSalvoSet><defaultGroupNumber>1</defaultGroupNumber>
-      <range>3</range><cooldownTicks>10</cooldownTicks><baseSpreadDeg>0</baseSpreadDeg><safeFireByDefault>false</safeFireByDefault>
+      <range>3</range><cooldownTicks>10</cooldownTicks><baseSpreadDeg>0</baseSpreadDeg>
     </li></comps>
   </DeltaV.VirtualWeaponDef>
   <DeltaV.VirtualWeaponDef>

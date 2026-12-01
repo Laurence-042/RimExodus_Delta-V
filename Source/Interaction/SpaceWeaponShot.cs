@@ -238,6 +238,10 @@ namespace DeltaV
             coldLaunchSpeed = speed * projectileProps.coldLaunchSpeedFactor;
             target = targetResolved ? resolvedTarget
                 : guidanceTarget.TryResolve(universe, out var resolved) ? resolved.Container : null;
+            if (!manualFire
+                && !ShipFireSafety.ClearAutomaticAllies(universe, owner,
+                    muzzleUniverse, aimPoint))
+                return Reject(WeaponReject.Safety);
             foreach (ThingComp comp in CapabilityComps())
             {
                 if (comp is ISpaceWeaponShotModifier modifier) modifier.ModifyShot(this);
@@ -247,7 +251,7 @@ namespace DeltaV
                 if (comp is ISpaceWeaponFireGate gate && !gate.CanFire(this)) return Reject(WeaponReject.Gate);
                 if (comp is ISpaceWeaponLaunch launch) emitter = launch;
             }
-            if (emitter == null && ProtectsHull(weapon) && !HasClearShot(weapon, muzzleMap, launchMapAngle))
+            if (emitter == null && !ShipFireSafety.ClearOwnHull(weapon, muzzleMap, launchMapAngle))
                 return Reject(WeaponReject.Safety);
             return true;
         }
@@ -256,7 +260,8 @@ namespace DeltaV
         {
             var props = projectileDef.GetCompProperties<CompProperties_SpaceProjectile>();
             if (props == null || props.hasMap || props.guided || props.laserRange > 0f) return false;
-            DriveSubject selfFire = weapon.WeaponProps.casemate && !weapon.safeFire
+            DriveSubject selfFire = weapon.WeaponProps.casemate
+                && weapon.OwnerShip.Combat?.avoidFriendlyFire != true
                 ? weapon.OwnerShip.Identity.InContainer(container.objectId) : default;
             var spec = new SpaceProjectileLaunchSpec(speed, 0, speed, damageScale,
                 armorPenetrationScale, parameters.mass / weapon.WeaponProps.projectilesPerShot,
@@ -277,40 +282,6 @@ namespace DeltaV
                     weapon: weapon, launchSweepStart: boreStart);
             }
             return true;
-        }
-
-        private static bool ProtectsHull(CompSpaceWeapon weapon)
-            => weapon.WeaponProps.requireHullClearance || weapon.safeFire;
-
-        private static bool HasClearShot(CompSpaceWeapon weapon, Vector2 muzzle, float centerAngle)
-        {
-            for (int i = 0; i < weapon.WeaponProps.projectilesPerShot; i++)
-                if (!HasClearPath(weapon, muzzle, centerAngle + FanOffset(weapon.WeaponProps, i))) return false;
-            return true;
-        }
-
-        public static bool HasClearFixedPath(CompSpaceWeapon weapon, SpaceWeaponAccelerationSolution acceleration)
-        {
-            if (weapon?.parent?.Spawned != true) return false;
-            return weapon.WeaponProps.casemate || !ProtectsHull(weapon) || HasClearPath(weapon,
-                acceleration.muzzleMap ?? SpaceWeaponGeometry.MuzzleMapPoint(weapon),
-                ShipOrientation.AngleFromRot4(weapon.parent.Rotation));
-        }
-
-        internal static bool HasClearAimPath(CompSpaceWeapon weapon, SpaceObject own, Vector3 point)
-        {
-            if (!weapon.WeaponProps.casemate) return HasClearFixedPath(weapon, weapon.Layout.acceleration);
-            Vector2 delta = SpaceTransform.UniverseToMapPoint(own, weapon.parent.Map, point)
-                - SpaceWeaponGeometry.FootprintCenter(weapon.parent)
-                - SpaceWeaponGeometry.CasematePivotOffset(weapon.parent);
-            return HasClearCasemateAim(weapon, Mathf.Atan2(delta.y, delta.x));
-        }
-
-        internal static bool HasClearCasemateAim(CompSpaceWeapon weapon, float mapAngle)
-        {
-            if (!weapon.safeFire) return true;
-            Vector2 muzzle = SpaceWeaponGeometry.MuzzleMapPointAtAngle(weapon, mapAngle);
-            return HasClearShot(weapon, muzzle, mapAngle);
         }
 
         private void Commit()
@@ -345,36 +316,6 @@ namespace DeltaV
                 if (attachment != null && !attachment.Enabled) continue;
                 foreach (ThingComp comp in attached.AllComps) yield return comp;
             }
-        }
-
-        private static bool HasClearPath(CompSpaceWeapon weapon, Vector2 muzzleMap, float launchMapAngle)
-        {
-            if (weapon.WeaponProps.topTurret) return true;
-            Map map = weapon.parent.Map;
-            ShipBase ship = weapon.OwnerShip;
-            if (map == null || !ship.IsValid) return false;
-            var mapStructure = ShipStructureIndex.Read(map);
-            var hull = weapon.WeaponProps.casemate ? null : ship.StructuralState;
-            var ownership = hull == null ? SubstructureOwnership.TryGet(map) : null;
-            Vector2 dir = SpaceTransform.Rotate(Vector2.right, launchMapAngle);
-            IntVec3 previous = IntVec3.Invalid;
-            float max = hull == null ? weapon.EffectiveRange
-                : Mathf.Sqrt(map.Size.x * map.Size.x + map.Size.z * map.Size.z) + 2f;
-            float start = hull == null ? -weapon.WeaponProps.turretMuzzleDistance : 0.25f;
-            for (float distance = start; distance <= max; distance += 0.25f)
-            {
-                Vector2 point = muzzleMap + dir * distance;
-                IntVec3 cell = new IntVec3(Mathf.FloorToInt(point.x), 0, Mathf.FloorToInt(point.y));
-                if (!cell.InBounds(map)) return true;
-                if (cell == previous) continue;
-                previous = cell;
-                if (weapon.parent.OccupiedRect().Contains(cell)) continue;
-                if (hull != null ? !hull.Contains(cell) : ownership?.OwnerAt(cell) != ship.Identity.key) continue;
-                SpaceCellKind kind = SpaceStructureRules.ClassifyCell(map, cell, out Thing building, null, mapStructure);
-                if ((kind == SpaceCellKind.Building || kind == SpaceCellKind.NaturalRock)
-                    && SpaceStructureRules.BuildingHitChance(building) > 0f) return false;
-            }
-            return true;
         }
 
         private static bool WithinArc(float angle, float baseAngle, float arcDeg)

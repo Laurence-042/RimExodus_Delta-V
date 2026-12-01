@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_FleetWindowTitle>Delta-V 舰队管理</DeltaV_FleetWindowTitle>
+  <DeltaV_FleetTree>舰队关系树</DeltaV_FleetTree>
+  <DeltaV_FleetFilterVessels>仅飞船</DeltaV_FleetFilterVessels>
+  <DeltaV_FleetFilterAll>全部单位</DeltaV_FleetFilterAll>
+  <DeltaV_FleetFilterAboard>位于指定飞船上</DeltaV_FleetFilterAboard>
+  <DeltaV_FleetChooseHost>选择宿主船</DeltaV_FleetChooseHost>
+  <DeltaV_FleetNoHost>没有可用的宿主船</DeltaV_FleetNoHost>
+  <DeltaV_FleetUnavailable>当前没有可用的 Delta-V 舰队服务。</DeltaV_FleetUnavailable>
+  <DeltaV_FleetNoSubjects>没有可管理的飞船或人员。</DeltaV_FleetNoSubjects>
+  <DeltaV_FleetRootNode>独立根节点</DeltaV_FleetRootNode>
+  <DeltaV_FleetParentLine>直属上级：{0}</DeltaV_FleetParentLine>
+  <DeltaV_FleetPanelSummary>{0}　直属成员：{1}　状态：{2}</DeltaV_FleetPanelSummary>
+  <DeltaV_FleetBehaviorEnabled>启用自动行为</DeltaV_FleetBehaviorEnabled>
+  <DeltaV_FleetFollowLayout>直属成员默认布局</DeltaV_FleetFollowLayout>
+  <DeltaV_FleetFollowSpacing>编队间距</DeltaV_FleetFollowSpacing>
+  <DeltaV_FleetRankPreference>自身跟随排位</DeltaV_FleetRankPreference>
+  <DeltaV_FleetActiveState>当前状态：{0}</DeltaV_FleetActiveState>
+  <DeltaV_FleetEditBehavior>编辑行为图</DeltaV_FleetEditBehavior>
+  <DeltaV_FleetRelease>释放子舰</DeltaV_FleetRelease>
+  <DeltaV_FleetRecall>回收子舰</DeltaV_FleetRecall>
+  <DeltaV_FleetAddMember>设为直属从属</DeltaV_FleetAddMember>
+  <DeltaV_FleetReparent>改派上级</DeltaV_FleetReparent>
+  <DeltaV_FleetDetach>脱离为根节点</DeltaV_FleetDetach>
+  <DeltaV_FleetNoAvailableMember>没有可用单位</DeltaV_FleetNoAvailableMember>
+  <DeltaV_FleetOpenManagement>打开舰队管理</DeltaV_FleetOpenManagement>
+  <DeltaV_FleetArchivedReadonly>该单位处于精确归档中；树摘要只读，恢复地图后可编辑。</DeltaV_FleetArchivedReadonly>
+
+  <DeltaV_ResourceTreeCurrentCount>已选 {0} 个</DeltaV_ResourceTreeCurrentCount>
+  <DeltaV_ResourceTreeNoFiles>用户目录和内置目录中都没有可用的 XML 资源。</DeltaV_ResourceTreeNoFiles>
+  <DeltaV_ResourceTreeScanFailed>无法扫描资源目录：{0}</DeltaV_ResourceTreeScanFailed>
+  <DeltaV_ResourceTreeMissingPath>{0}（已失效）</DeltaV_ResourceTreeMissingPath>
+
+  <DeltaV_FleetBehaviorEditorTitle>行为状态机</DeltaV_FleetBehaviorEditorTitle>
+  <DeltaV_FleetApply>应用</DeltaV_FleetApply>
+  <DeltaV_FleetChoosePreset>应用预设</DeltaV_FleetChoosePreset>
+  <DeltaV_FleetAddState>添加状态</DeltaV_FleetAddState>
+  <DeltaV_FleetRemoveState>删除状态</DeltaV_FleetRemoveState>
+  <DeltaV_FleetNewState>新状态</DeltaV_FleetNewState>
+  <DeltaV_FleetStateName>状态名称</DeltaV_FleetStateName>
+  <DeltaV_FleetSetInitial>设为初始状态</DeltaV_FleetSetInitial>
+  <DeltaV_FleetMovement>移动模式</DeltaV_FleetMovement>
+  <DeltaV_FleetCollection>收集模式</DeltaV_FleetCollection>
+  <DeltaV_FleetHostileResponse>遇敌反应</DeltaV_FleetHostileResponse>
+  <DeltaV_FleetDocking>停靠模式</DeltaV_FleetDocking>
+  <DeltaV_FleetLaunch>起飞模式</DeltaV_FleetLaunch>
+  <DeltaV_FleetTargetSelector>指定目标</DeltaV_FleetTargetSelector>
+  <DeltaV_FleetSpecificTarget>具体空间对象</DeltaV_FleetSpecificTarget>
+  <DeltaV_FleetSpecificTargetMissing>请选择空间对象</DeltaV_FleetSpecificTargetMissing>
+  <DeltaV_FleetTargetDistance>相对目标最大距离</DeltaV_FleetTargetDistance>
+  <DeltaV_FleetMovementDistance>寻找目标最大距离</DeltaV_FleetMovementDistance>
+  <DeltaV_FleetCollectionDistance>收集目标最大距离</DeltaV_FleetCollectionDistance>
+  <DeltaV_FleetHostileDistance>主动追击最大距离</DeltaV_FleetHostileDistance>
+  <DeltaV_FleetTransitions>有序转移边</DeltaV_FleetTransitions>
+  <DeltaV_FleetAddTransition>添加转移边</DeltaV_FleetAddTransition>
+  <DeltaV_FleetTransitionIf>当（if）</DeltaV_FleetTransitionIf>
+  <DeltaV_FleetTransitionThen>则转移到行为</DeltaV_FleetTransitionThen>
+  <DeltaV_FleetConditionSummary>{0}　阈值 {1}</DeltaV_FleetConditionSummary>
+  <DeltaV_FleetConditionAddChild>添加子条件</DeltaV_FleetConditionAddChild>
+  <DeltaV_FleetEditObjectFilter>编辑目标对象过滤</DeltaV_FleetEditObjectFilter>
+  <DeltaV_FleetEditCargoFilter>编辑货物过滤</DeltaV_FleetEditCargoFilter>
+  <DeltaV_FleetObjectFilterTitle>目标对象过滤</DeltaV_FleetObjectFilterTitle>
+  <DeltaV_FleetObjectTypes>对象类型</DeltaV_FleetObjectTypes>
+  <DeltaV_FleetObjectTypePOI>空间地点</DeltaV_FleetObjectTypePOI>
+  <DeltaV_FleetObjectAllowSelf>允许选择自身</DeltaV_FleetObjectAllowSelf>
+  <DeltaV_FleetCargoFilterTitle>货物过滤</DeltaV_FleetCargoFilterTitle>
+  <DeltaV_FleetCargoItems>物品</DeltaV_FleetCargoItems>
+
+  <DeltaV_FleetEnum_Stay>停留原位</DeltaV_FleetEnum_Stay>
+  <DeltaV_FleetEnum_FollowTarget>跟随指定目标</DeltaV_FleetEnum_FollowTarget>
+  <DeltaV_FleetEnum_SeekNearestMatchingTarget>寻找最近符合条件目标</DeltaV_FleetEnum_SeekNearestMatchingTarget>
+  <DeltaV_FleetEnum_None>无</DeltaV_FleetEnum_None>
+  <DeltaV_FleetEnum_CollectMatchingCargo>收集符合条件货物</DeltaV_FleetEnum_CollectMatchingCargo>
+  <DeltaV_FleetEnum_PursueIndependently>自行主动追击</DeltaV_FleetEnum_PursueIndependently>
+  <DeltaV_FleetEnum_CoordinateWithLeader>协同主舰攻击</DeltaV_FleetEnum_CoordinateWithLeader>
+  <DeltaV_FleetEnum_Ignore>无视</DeltaV_FleetEnum_Ignore>
+  <DeltaV_FleetEnum_Flee>逃跑</DeltaV_FleetEnum_Flee>
+  <DeltaV_FleetEnum_DockToTarget>停靠到指定目标</DeltaV_FleetEnum_DockToTarget>
+  <DeltaV_FleetEnum_DockImmediately>立即停靠</DeltaV_FleetEnum_DockImmediately>
+  <DeltaV_FleetEnum_FollowLeaderDocking>跟随主舰停靠</DeltaV_FleetEnum_FollowLeaderDocking>
+  <DeltaV_FleetEnum_LaunchImmediately>立刻起飞</DeltaV_FleetEnum_LaunchImmediately>
+  <DeltaV_FleetEnum_FollowLeaderLaunch>跟随主舰起飞</DeltaV_FleetEnum_FollowLeaderLaunch>
+  <DeltaV_FleetEnum_Leader>主舰</DeltaV_FleetEnum_Leader>
+  <DeltaV_FleetEnum_Self>自己</DeltaV_FleetEnum_Self>
+  <DeltaV_FleetEnum_SpecificSpaceObject>具体空间对象</DeltaV_FleetEnum_SpecificSpaceObject>
+  <DeltaV_FleetEnum_Never>永不</DeltaV_FleetEnum_Never>
+  <DeltaV_FleetEnum_All>全部满足</DeltaV_FleetEnum_All>
+  <DeltaV_FleetEnum_Any>任一满足</DeltaV_FleetEnum_Any>
+  <DeltaV_FleetEnum_TargetReleased>指定目标发出释放命令</DeltaV_FleetEnum_TargetReleased>
+  <DeltaV_FleetEnum_TargetRecalled>指定目标发出回收命令</DeltaV_FleetEnum_TargetRecalled>
+  <DeltaV_FleetEnum_TargetHostileDetected>指定目标遇敌</DeltaV_FleetEnum_TargetHostileDetected>
+  <DeltaV_FleetEnum_TargetDangerCleared>指定目标脱离危险</DeltaV_FleetEnum_TargetDangerCleared>
+  <DeltaV_FleetEnum_CargoAbove>货物存量达到或高于阈值</DeltaV_FleetEnum_CargoAbove>
+  <DeltaV_FleetEnum_CargoBelow>货物存量达到或低于阈值</DeltaV_FleetEnum_CargoBelow>
+  <DeltaV_FleetEnum_StackCount>数量</DeltaV_FleetEnum_StackCount>
+  <DeltaV_FleetEnum_Mass>质量</DeltaV_FleetEnum_Mass>
+  <DeltaV_FleetEnum_CapacityRatio>容量比例</DeltaV_FleetEnum_CapacityRatio>
+  <DeltaV_FleetEnum_Wedge>楔形</DeltaV_FleetEnum_Wedge>
+  <DeltaV_FleetEnum_LineAbreast>横列</DeltaV_FleetEnum_LineAbreast>
+  <DeltaV_FleetEnum_Column>纵列</DeltaV_FleetEnum_Column>
+  <DeltaV_FleetEnum_Ring>环护</DeltaV_FleetEnum_Ring>
+  <DeltaV_FleetEnum_Automatic>自动</DeltaV_FleetEnum_Automatic>
+  <DeltaV_FleetEnum_PreferFront>偏前</DeltaV_FleetEnum_PreferFront>
+  <DeltaV_FleetEnum_PreferRear>偏后</DeltaV_FleetEnum_PreferRear>
+
+  <DeltaV_FleetGraphNeedsState>行为图至少需要一个状态。</DeltaV_FleetGraphNeedsState>
+  <DeltaV_FleetGraphStateNeedsId>每个状态都必须有稳定 ID。</DeltaV_FleetGraphStateNeedsId>
+  <DeltaV_FleetGraphDuplicateState>状态 ID 重复：{0}</DeltaV_FleetGraphDuplicateState>
+  <DeltaV_FleetGraphInitialMissing>行为图必须指定存在的初始状态。</DeltaV_FleetGraphInitialMissing>
+  <DeltaV_FleetGraphTargetMissing>状态 {0} 的转移目标不存在。</DeltaV_FleetGraphTargetMissing>
+  <DeltaV_FleetGraphUnreachableState>行为图包含从初始状态不可达的状态。</DeltaV_FleetGraphUnreachableState>
+  <DeltaV_FleetGraphTypeUnsupported>状态 {0} 包含该单位类型不支持的跟随起飞或停靠配置。</DeltaV_FleetGraphTypeUnsupported>
+  <DeltaV_FleetGraphSpecificTargetMissing>状态 {0} 尚未选择具体空间对象。</DeltaV_FleetGraphSpecificTargetMissing>
+  <DeltaV_FleetConditionMissing>条件树包含空节点。</DeltaV_FleetConditionMissing>
+  <DeltaV_FleetConditionReferenceCycle>条件树不能引用自身或形成引用环。</DeltaV_FleetConditionReferenceCycle>
+  <DeltaV_FleetConditionCompositeEmpty>All/Any 条件至少需要一个子条件。</DeltaV_FleetConditionCompositeEmpty>
+
+  <DeltaV_FleetErrorSelfLink>单位不能成为自己的直属成员。</DeltaV_FleetErrorSelfLink>
+  <DeltaV_FleetErrorSubjectMissing>单位不存在、处于只读归档状态或没有可编辑身份锚。</DeltaV_FleetErrorSubjectMissing>
+  <DeltaV_FleetErrorFaction>只能调整同阵营单位的关系。</DeltaV_FleetErrorFaction>
+  <DeltaV_FleetErrorAlreadyAssigned>该单位已经有直属上级。</DeltaV_FleetErrorAlreadyAssigned>
+  <DeltaV_FleetErrorCycle>该关系会形成舰队树环。</DeltaV_FleetErrorCycle>
+  <DeltaV_FleetErrorNotMember>该单位当前没有直属上级。</DeltaV_FleetErrorNotMember>
+  <DeltaV_FleetErrorUnauthorized>当前阵营无权修改该关系。</DeltaV_FleetErrorUnauthorized>
+  <DeltaV_FleetErrorType>人员舰队关系只能连接人员与人员。</DeltaV_FleetErrorType>
+
+  <DeltaV_FleetRecoveryTitle>舰队节点损失</DeltaV_FleetRecoveryTitle>
+  <DeltaV_FleetRecoveryBody>{0} 已被永久摧毁。是否把其 {2} 个直属幸存节点按原有模式接到原上级 {1}？各节点自己的子树和行为图不会改变。</DeltaV_FleetRecoveryBody>
+  <DeltaV_FleetRecoveryReconnect>接回原上级</DeltaV_FleetRecoveryReconnect>
+  <DeltaV_FleetRecoveryIndependent>保持为独立根节点</DeltaV_FleetRecoveryIndependent>
+  <DeltaV_FleetRecoveryParentMissing>原上级已不可用，幸存节点保持为独立根节点。</DeltaV_FleetRecoveryParentMissing>
+
+  <DeltaV_FleetPresetFollow>跟随主舰</DeltaV_FleetPresetFollow>
+  <DeltaV_FleetPresetAvoidCombat>跟随并避战</DeltaV_FleetPresetAvoidCombat>
+  <DeltaV_FleetPresetCoordinate>护卫／战斗协同</DeltaV_FleetPresetCoordinate>
+  <DeltaV_FleetPresetCombatDrone>战斗无人机</DeltaV_FleetPresetCombatDrone>
+  <DeltaV_FleetPresetMiningDrone>采矿无人机</DeltaV_FleetPresetMiningDrone>
+  <DeltaV_FleetPresetDocked>停靠</DeltaV_FleetPresetDocked>
+  <DeltaV_FleetPresetEngage>接战</DeltaV_FleetPresetEngage>
+  <DeltaV_FleetPresetMining>采矿</DeltaV_FleetPresetMining>
+  <DeltaV_FleetPresetPersonnelFollow>跟随主舰并随主舰停靠</DeltaV_FleetPresetPersonnelFollow>
+  <DeltaV_FleetPresetParked>停放待命</DeltaV_FleetPresetParked>
+  <DeltaV_FleetGraphNumberInvalid>状态 {0} 含有负数或非有限数值。</DeltaV_FleetGraphNumberInvalid>
+  <DeltaV_FleetGraphLoad>加载逻辑图</DeltaV_FleetGraphLoad>
+  <DeltaV_FleetGraphExport>导出</DeltaV_FleetGraphExport>
+  <DeltaV_FleetGraphCopy>复制</DeltaV_FleetGraphCopy>
+  <DeltaV_FleetGraphPaste>粘贴</DeltaV_FleetGraphPaste>
+  <DeltaV_FleetGraphLoadTitle>选择逻辑图</DeltaV_FleetGraphLoadTitle>
+  <DeltaV_FleetGraphLoadFailed>加载逻辑图失败：{0}</DeltaV_FleetGraphLoadFailed>
+  <DeltaV_FleetGraphExported>逻辑图已导出到：{0}</DeltaV_FleetGraphExported>
+  <DeltaV_FleetGraphExportFailed>导出逻辑图失败：{0}</DeltaV_FleetGraphExportFailed>
+  <DeltaV_FleetGraphCopied>完整逻辑图已复制到剪贴板。</DeltaV_FleetGraphCopied>
+  <DeltaV_FleetGraphCopyFailed>复制逻辑图失败：{0}</DeltaV_FleetGraphCopyFailed>
+  <DeltaV_FleetGraphPasteFailed>粘贴逻辑图失败：{0}</DeltaV_FleetGraphPasteFailed>
+  <DeltaV_FleetGraphReferencesRepaired>有 {0} 个已失效的具体对象引用自动回退为主舰。</DeltaV_FleetGraphReferencesRepaired>
+</LanguageData>

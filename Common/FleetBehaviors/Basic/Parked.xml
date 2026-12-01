@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DeltaVFleetBehavior>
+  <document>
+    <version>1</version>
+    <displayName>DeltaV_FleetPresetParked</displayName>
+    <graph>
+      <initialStateId>parked</initialStateId>
+      <states><li><id>parked</id><label>DeltaV_FleetPresetParked</label><config><movement>Stay</movement><hostileResponse>Ignore</hostileResponse></config></li></states>
+    </graph>
+  </document>
+</DeltaVFleetBehavior>

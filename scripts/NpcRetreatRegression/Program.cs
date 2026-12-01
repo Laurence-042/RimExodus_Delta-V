@@ -73,6 +73,8 @@ internal static partial class Program
         var game = (Game)Raw(typeof(Game));
         Set(game, "maps", new List<Map>());
         var world = (World)Raw(typeof(World));
+        world.worldPawns = new WorldPawns();
+        world.worldObjects = new WorldObjectsHolder();
         Set(game, "worldInt", world);
         Current.Game = game;
         new HarmonyLib.Harmony("DeltaV.Regression.FixtureBuildingStats").Patch(
@@ -214,6 +216,8 @@ internal static partial class Program
         CheckAimUiCoordinates();
         CheckWeaponControlFixes(universe, faction, other);
         if (aimInputOnly) return;
+        CheckShipControlSlots(universe, faction, other);
+        CheckFleetState(universe, faction, other);
         CheckObjectReferences(universe, faction, other);
         CheckShipCapabilities(universe, faction);
         CheckStructureVersions(universe, faction);

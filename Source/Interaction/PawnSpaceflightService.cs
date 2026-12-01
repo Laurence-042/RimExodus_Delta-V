@@ -186,6 +186,10 @@ namespace DeltaV
                 var completion = new DockingCompletion(universe, vessel,
                     landing.map, sourceMap, default, "DeltaV_PersonnelLandingComplete");
                 completion.OnTransferedIntoHost();
+                universe.FleetEvents.Publish(FleetEventKind.DockingCompleted, vessel.Identity,
+                    target.PrimaryDriver, representationVersion: target.RepresentationVersion,
+                    point: new Vector2(landing.cell.x + .5f, landing.cell.z + .5f),
+                    hasPoint: true, targetObjectId: target.objectId);
                 completion.Finish();
             });
         }
@@ -304,6 +308,7 @@ namespace DeltaV
                 current.SetPersonnel(pawn, snapshot);
                 previous.Payload = null;
                 universe.ReplaceRepresentation(previous, current);
+                current.PersonnelShip?.NotifySpaceflightEntered();
                 if (!universe.Projectiles.EnsurePersonnelProxy(current))
                 {
                     Log.Error($"[DeltaV] Personnel promotion #{current.objectId} has no collision proxy; demoting it again.");

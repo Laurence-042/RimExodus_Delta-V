@@ -26,6 +26,14 @@ namespace DeltaV
         private readonly Dictionary<int, float> pdReservedDamage = new Dictionary<int, float>();
         private struct PdLock { internal CombatTarget target; internal int retargetAt; }
         internal CombatTarget Target => target;
+        internal void AdoptFleetTarget(CombatTarget coordinatedTarget)
+        {
+            target = coordinatedTarget;
+            targetObserved = coordinatedTarget.HasLock;
+            automaticTargets.Clear();
+            automaticRetryAt.Clear();
+            nextAutomaticAssignmentTick = 0;
+        }
         internal ShipFireControl(UniverseManager universe, DriveSubject ownerId)
         { this.universe = universe; this.ownerId = ownerId; }
 
@@ -150,6 +158,12 @@ namespace DeltaV
         internal void TickAutoVolley(ShipBase ship, SpaceObject own, bool suppressSystems)
         {
             if (universe.MapStates.IsFrozen(ship.Map)) return;
+            if (ship.IsPersonnel)
+            {
+                if (TryGetIntent(ship, own, suppressSystems, out ShipVolleyIntent personnelIntent))
+                    ship.HandleVolley(universe, own, personnelIntent);
+                return;
+            }
             int now = Find.TickManager.TicksGame;
             var maneuver = universe.Controls.ExistingFor(ship)?.AutoManeuver;
             var fixedWeapon = maneuver?.FixedAimWeapon;
@@ -198,6 +212,50 @@ namespace DeltaV
                     automaticRetryAt[id] = now + (supplied ? 3 : 30);
                 }
                 else automaticRetryAt.Remove(id);
+            }
+        }
+
+        /// <summary>
+        /// A leader-triggered aim remains automatic fire for the follower. The command supplies only
+        /// the universe aim point and group triggers; the follower's own readiness and safety gates
+        /// retain final authority.
+        /// </summary>
+        internal void TickFleetCommandVolley(ShipBase ship, SpaceObject own,
+            FleetFireCommand command)
+        {
+            if (universe.MapStates.IsFrozen(ship.Map)
+                || command.Kind != FleetFireCommandKind.ManualAim
+                || !command.Target.TryResolve(universe, out ResolvedCombatTarget resolved)) return;
+            var intent = new ShipVolleyIntent(resolved.Pose.position,
+                command.FireMain, command.FireSecondary, automatic: true);
+            ship.HandleVolley(universe, own, intent);
+            TickVolley(ship, own, intent);
+        }
+
+        /// <summary>Fleet mining uses the normal weapon authority and impact chain; only its target selection is automatic.</summary>
+        internal void TickFleetMining(ShipBase ship, SpaceObject own, SpaceObject targetObject)
+        {
+            if (ship?.IsValid != true || own == null || targetObject?.map == null
+                || targetObject.map.Disposed || universe.MapStates.IsFrozen(ship.Map)) return;
+            Mineable rock = targetObject.map.listerBuildings.allBuildingsColonist
+                .Concat(targetObject.map.listerBuildings.allBuildingsNonColonist)
+                .OfType<Mineable>()
+                .Where(candidate => candidate.Spawned && !candidate.Destroyed && candidate.def.mineable)
+                .OrderBy(candidate => candidate.thingIDNumber)
+                .FirstOrDefault();
+            if (rock == null) return;
+            Vector2 point = new Vector2(rock.DrawPos.x, rock.DrawPos.z);
+            CombatTarget handle = CombatTarget.ForContainer(targetObject, point);
+            if (!handle.TryResolve(universe, out ResolvedCombatTarget resolved)) return;
+            foreach (CompSpaceWeapon weapon in ship.Weapons)
+            {
+                if (weapon.WeaponProps is not CompProperties_MiningBeam
+                    || !weapon.SpaceModeEnabled || !weapon.Armed || !weapon.GroupActive
+                    || weapon.aimMode != SpaceWeaponAimMode.Volley || !WeaponBelongsHere(weapon, own)) continue;
+                bool trigger = weapon.CooldownTicksLeft == 0;
+                if (!trigger && weapon.Component<CompSpaceWeaponTraverse>() == null) continue;
+                universe.Weapons.ApplyControl(weapon, own,
+                    new WeaponControlCommand(handle, resolved, false, WeaponControlSource.Automatic, trigger));
             }
         }
 
@@ -281,7 +339,7 @@ namespace DeltaV
                             : AtExternalPart(member, universe.FrameOf(member.Map), part).Pose;
                         if (!SpaceWeaponBallistics.TryAim(aim, own.pose, pose, out var lead)
                             || !weapon.Covers(own, lead, aim.Muzzle)
-                            || !SpaceWeaponShot.HasClearAimPath(weapon, own, lead)) return false;
+                            || !ShipFireSafety.HasClearAimPath(weapon, own, lead)) return false;
                         aimPoint = CombatTarget.ForShip(member.Identity, part?.thingIDNumber ?? 0);
                         return true;
                     }
@@ -351,7 +409,8 @@ namespace DeltaV
                 WeaponControlCommand command = intent.localPoint.HasValue
                     ? new WeaponControlCommand(intent.localPoint.Value, fire)
                     : new WeaponControlCommand(intent.target, resolved, intent.predictIntercept,
-                        intent.fireAll ? WeaponControlSource.Automatic : WeaponControlSource.Manual, fire);
+                        intent.automatic || intent.fireAll
+                            ? WeaponControlSource.Automatic : WeaponControlSource.Manual, fire);
                 universe.Weapons.ApplyControl(weapon, container, command);
             }
         }
@@ -588,7 +647,7 @@ namespace DeltaV
                 var info = SpaceWeaponService.AimInfo(weapon, weapon.Container);
                 return SpaceWeaponBallistics.TryAim(info, weapon.Container.pose, target.pose, out var lead)
                     && weapon.Covers(weapon.Container, lead, info.Muzzle)
-                    && (!weapon.WeaponProps.casemate || SpaceWeaponShot.HasClearAimPath(weapon, weapon.Container, lead));
+                    && (!weapon.WeaponProps.casemate || ShipFireSafety.HasClearAimPath(weapon, weapon.Container, lead));
             }
             return true;
         }

@@ -228,6 +228,22 @@ namespace DeltaV
                     plan.host.label, ((int)plan.Distance()).ToString()));
                 if (universe.Approach.Ready) statusLines.Add("DeltaV_SyncReady".Translate());
             }
+            FleetNodeView fleetNode = default;
+            bool hasFleetNode = false;
+            if (hasShip)
+            {
+                fleetNode = universe.Fleets.Node(selected.Identity);
+                hasFleetNode = fleetNode.Command != null;
+            }
+            if (hasFleetNode)
+            {
+                string relation = fleetNode.IsRoot ? "DeltaV_FleetRootNode".Translate()
+                    : "DeltaV_FleetParentLine".Translate(universe.Fleets.Facts(fleetNode.Parent).Label);
+                FleetBehaviorState active = fleetNode.Command.behavior?.State(fleetNode.Command.activeStateId);
+                statusLines.Add("DeltaV_FleetPanelSummary".Translate(relation,
+                    fleetNode.Command.members?.Count ?? 0,
+                    active?.DisplayName ?? "-"));
+            }
 
             DeltaVSettings settings = DeltaVMod.CurrentSettings;
             bool panelCollapsed = settings.uiPanelCollapsed;
@@ -258,6 +274,9 @@ namespace DeltaV
             float combatBodyHeight = 0f;
             var panelActions = new List<PilotPanelAction>();
             var headingActions = new List<HeadingPanelAction>();
+            PilotPanelAction? fleetManagementAction = null;
+            PilotPanelAction? fleetReleaseAction = null;
+            PilotPanelAction? fleetRecallAction = null;
             if (zeroGravity)
             {
                 if (hasShip)
@@ -265,6 +284,16 @@ namespace DeltaV
                     selected.CollectPanelActions(panelActions);
                     selected.CollectHeadingPanelActions(headingActions);
                 }
+            }
+            if (hasFleetNode && (fleetNode.Facts.Faction == Faction.OfPlayer || DebugSettings.godMode))
+            {
+                DriveSubject fleetSubject = selected.Identity;
+                fleetManagementAction = new PilotPanelAction("DeltaV_FleetOpenManagement".Translate(),
+                    () => MainTabWindow_DeltaVFleet.OpenFor(fleetSubject));
+                fleetReleaseAction = new PilotPanelAction("DeltaV_FleetRelease".Translate(),
+                    () => universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, fleetSubject));
+                fleetRecallAction = new PilotPanelAction("DeltaV_FleetRecall".Translate(),
+                    () => universe.FleetEvents.Publish(FleetEventKind.RecallRequested, fleetSubject));
             }
             if (combatBlock)
                 selected.CollectCombatPanelActions(shipHasWeapons, combatActionsBefore, combatActionsAfter);
@@ -277,6 +306,7 @@ namespace DeltaV
                 // Common combat controls stay visible. Only strategy editing and temporary
                 // engagement orders live in the bottom advanced foldout.
                 combatBodyHeight = combatActionsBefore.Count * 33f;
+                if (fleetReleaseAction.HasValue) combatBodyHeight += 33f;
                 if (shipHasWeapons)
                 {
                     combatBodyHeight += universe.Controls.WeaponsArmed(selected) ? 33f * 2f : 33f;
@@ -286,8 +316,9 @@ namespace DeltaV
                     combatBodyHeight += 29f + (advancedCombatExpanded ? combatActionsAfter.Count * 33f : 0f);
                 combatHeight = 29f + combatBodyHeight;
             }
-            bool hasAdvancedFlight = showRefocus || headingActions.Count > 0;
+            bool hasAdvancedFlight = showRefocus || headingActions.Count > 0 || fleetManagementAction.HasValue;
             float advancedFlightBodyHeight = (showRefocus ? 33f : 0f)
+                + (fleetManagementAction.HasValue ? 33f : 0f)
                 + (headingActions.Count > 0 ? 20f + 26f * 3f + 6f : 0f);
             int panelRows = panelActions.Count == 0 ? 0 : 1 + Mathf.Max(0, panelActions.Count - 2);
             float modeButtonsHeight = panelRows * 33f
@@ -503,6 +534,14 @@ namespace DeltaV
             }
             if (hasAdvancedFlight && advancedFlightExpanded)
             {
+                if (fleetManagementAction is PilotPanelAction management)
+                {
+                    if (DeltaVPanelStyle.Button(new Rect(0f, lineY, drawWidth, 27f), management.Label,
+                        enabled: management.Enabled, font: GameFont.Small)) management.Execute();
+                    if (!management.Tooltip.NullOrEmpty())
+                        TooltipHandler.TipRegion(new Rect(0f, lineY, drawWidth, 27f), management.Tooltip);
+                    lineY += 33f;
+                }
                 if (showRefocus)
                 {
                     if (DeltaVPanelStyle.Button(new Rect(0f, lineY, drawWidth, 27f),
@@ -668,6 +707,18 @@ namespace DeltaV
                     if (DeltaVPanelStyle.Button(actionRect, action.Label, enabled: action.Enabled,
                         font: GameFont.Small)) action.Execute();
                     if (!action.Tooltip.NullOrEmpty()) TooltipHandler.TipRegion(actionRect, action.Tooltip);
+                    lineY += 33f;
+                }
+                if (fleetReleaseAction is PilotPanelAction release
+                    && fleetRecallAction is PilotPanelAction recall)
+                {
+                    float half = (drawWidth - 4f) * .5f;
+                    var releaseRect = new Rect(0f, lineY, half, 27f);
+                    if (DeltaVPanelStyle.Button(releaseRect, release.Label, enabled: release.Enabled,
+                        font: GameFont.Small)) release.Execute();
+                    var recallRect = new Rect(half + 4f, lineY, half, 27f);
+                    if (DeltaVPanelStyle.Button(recallRect, recall.Label, enabled: recall.Enabled,
+                        font: GameFont.Small)) recall.Execute();
                     lineY += 33f;
                 }
                 if (combatActionsAfter.Count > 0)

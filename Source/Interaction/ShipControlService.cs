@@ -7,13 +7,14 @@ using Verse.AI.Group;
 
 namespace DeltaV
 {
-    /// <summary>一艘船一个运行时 controller。身份使用带种类的 DriveSubject，地图只在使用时重查。</summary>
+    /// <summary>一艘船一个控制槽和运行时；玩家／NPC controller 只是双入口。</summary>
     public sealed class ShipControlService
     {
         private readonly UniverseManager universe;
-        private readonly Dictionary<DriveSubject, ShipController> controllers = new Dictionary<DriveSubject, ShipController>();
-        private readonly Dictionary<DriveSubject, (ShipStructure State, System.IDisposable Handle)> loadoutSubscriptions =
-            new Dictionary<DriveSubject, (ShipStructure, System.IDisposable)>();
+        private readonly Dictionary<DriveSubject, ShipControlSlot> controlSlots =
+            new Dictionary<DriveSubject, ShipControlSlot>();
+        private readonly Dictionary<DriveSubject, bool> pendingLaunchControl =
+            new Dictionary<DriveSubject, bool>();
         private readonly HashSet<Map> pendingGunnerMaps = new HashSet<Map>();
         private readonly List<ShipController> tickBuffer = new List<ShipController>();
         private DriveSubject activeAimOwnerId;
@@ -24,8 +25,12 @@ namespace DeltaV
         internal ShipControlService(UniverseManager universe) { this.universe = universe; }
 
         internal ShipController ExistingFor(ShipBase ship) => ship?.IsValid == true
-            && controllers.TryGetValue(ship.Identity, out ShipController controller)
-                ? controller : null;
+            && controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)
+                ? slot.Active : null;
+
+        internal ShipControlSource? ActiveSourceFor(ShipBase ship) => ship?.IsValid == true
+            && controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)
+                ? slot.ActiveSource : null;
 
         internal bool CollisionAvoidanceEnabled(ShipBase ship) =>
             ExistingFor(ship)?.CollisionAvoidanceEnabled ?? true;
@@ -33,8 +38,8 @@ namespace DeltaV
         internal void NotifyHullAvoidanceChanged(DriveSubject subject)
         {
             universe.Projectiles.RefreshHullSource(subject);
-            if (controllers.TryGetValue(subject, out var controller))
-                controller.AutoManeuver.InvalidateHullAvoidance();
+            if (controlSlots.TryGetValue(subject, out ShipControlSlot slot))
+                slot.Runtime.AutoManeuver.InvalidateHullAvoidance();
         }
 
         public ShipController For(ShipBase ship, bool debugTakeover = false)
@@ -43,59 +48,107 @@ namespace DeltaV
             universe.ShipStructure.BindIdentity(ship);
             Faction faction = ship.Faction;
             if (faction == null) return null;
-            bool playerAuthority = ship.PlayerMayOperate
-                || DebugSettings.godMode && (debugTakeover
-                    || controllers.TryGetValue(ship.Identity, out ShipController current)
-                    && current is PlayerShipController
-                    && (activeAimOwnerId == ship.Identity
-                        || universe.Pilot.PilotedTarget(universe).Identity.Equals(ship.Identity)));
-            if (controllers.TryGetValue(ship.Identity, out ShipController existing))
+            if (!controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot))
             {
-                if (playerAuthority && existing is PlayerShipController
-                    || !playerAuthority && existing is NpcShipController)
-                {
-                    existing.BindShip(ship);
-                    BindLoadout(ship, existing);
-                    return existing;
-                }
-                Remove(ship.Identity);
+                slot = new ShipControlSlot(universe, ship.Identity,
+                    ship.PlayerMayOperate ? ShipControlSource.Player : ShipControlSource.Npc);
+                controlSlots.Add(ship.Identity, slot);
             }
-            ShipController controller = playerAuthority
-                ? new PlayerShipController(universe, ship.Identity)
-                : new NpcShipController(universe, ship.Identity)
-                {
-                    Ai = new NpcCombatAi(universe, ship.Identity)
-                };
-            controllers.Add(ship.Identity, controller);
-            controller.BindShip(ship);
-            BindLoadout(ship, controller);
-            return controller;
-        }
-
-        private void BindLoadout(ShipBase ship, ShipController controller)
-        {
-            if (ship.StructuralState is not { } state) return;
-            if (loadoutSubscriptions.TryGetValue(ship.Identity, out var previous))
+            slot.BindShip(ship);
+            if (pendingLaunchControl.Remove(ship.Identity, out bool automaticLaunch)
+                && ship is not FoundationShip && ship.Combat != null)
             {
-                if (previous.State == state) return;
-                previous.Handle.Dispose();
+                ship.Combat.fireControlMode = automaticLaunch
+                    ? ShipFireControlMode.Automatic : ShipFireControlMode.Manual;
+                if (automaticLaunch && ship.PlayerMayOperate)
+                    slot.Player.InitializeAutoTask(PlayerAutoTaskKind.Fleet);
             }
-            loadoutSubscriptions[ship.Identity] = (state, state.Watch(ShipStructureAspect.Loadout, batch =>
-            {
-                foreach (ShipStructureChange change in batch.Changes)
-                    if (change.After is CompSpaceWeapon weapon)
-                        controller.FireControl.WeaponParametersChanged(weapon);
-            }));
+            bool retainDebugTakeover = DebugSettings.godMode
+                && slot.ActiveSource == ShipControlSource.Player
+                && (activeAimOwnerId == ship.Identity
+                    || universe.Pilot.PilotedTarget(universe).Identity.Equals(ship.Identity));
+            bool fleetAutomatic = slot.FleetBehavior.Eligible
+                && (!ship.PlayerMayOperate || slot.Player.AutoTask == PlayerAutoTaskKind.Fleet);
+            ShipControlSource desired = ship.PlayerMayOperate && !fleetAutomatic
+                || DebugSettings.godMode && (debugTakeover || retainDebugTakeover)
+                    ? ShipControlSource.Player : ShipControlSource.Npc;
+            if (slot.Activate(desired))
+                ControlSourceChanged(slot, ship);
+            slot.FleetBehavior.SetActive(ship, fleetAutomatic);
+            return slot.Active;
         }
 
         internal PlayerShipController PlayerFor(ShipBase ship, bool debugTakeover = false)
             => For(ship, debugTakeover) as PlayerShipController;
         internal NpcShipController NpcFor(ShipBase ship) => For(ship) as NpcShipController;
+        internal NpcShipController ExistingNpcFor(ShipBase ship) => ship?.IsValid == true
+            && controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)
+            && slot.ActiveSource == ShipControlSource.Npc ? slot.Npc : null;
+
+        internal bool IsFleetAutomatic(ShipBase ship) => ship?.IsValid == true
+            && controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)
+            && slot.FleetBehavior.Automatic
+            && (!ship.PlayerMayOperate || slot.Player.AutoTask == PlayerAutoTaskKind.Fleet);
+
+        internal void DecideFleetFollower(NpcShipController controller, ShipBase ship)
+        {
+            if (ship?.IsValid != true || controller == null
+                || !controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)) return;
+            SpaceObject own = universe.FrameOf(ship.Map);
+            if (universe.HardDocking.IsActive(own))
+            {
+                universe.FleetMining.Release(ship.Identity);
+                universe.FleetMining.ReleaseCollection(ship.Identity);
+                universe.FleetPlanner.Clear(ship.Identity);
+                universe.FleetPlanner.ClearLeader(ship.Identity);
+                controller.SetCombatReady(false);
+                return;
+            }
+            slot.FleetBehavior.Decide(ship);
+            if (universe.FleetPlanner.TryGetFireCommand(ship.Identity, out FleetFireCommand command))
+            {
+                if (command.Kind == FleetFireCommandKind.StrategyTarget)
+                    controller.FireControl.AdoptFleetTarget(command.Target);
+                else controller.FireControl.Clear(preserveCommands: true);
+                controller.SetCombatReady(command.Target.Kind != CombatTargetKind.None);
+                universe.FleetPlanner.Relay(ship, command);
+            }
+            else if (universe.FleetMining.TryGetCollectionTarget(ship.Identity,
+                out SpaceObject collectionTarget))
+            {
+                controller.FireControl.AdoptFleetTarget(CombatTarget.ForContainer(collectionTarget));
+                controller.SetCombatReady(true);
+                universe.FleetPlanner.ClearLeader(ship.Identity);
+            }
+            else
+            {
+                controller.SetCombatReady(false);
+                universe.FleetPlanner.ClearLeader(ship.Identity);
+            }
+        }
+
+        internal ShipController PanelFor(ShipBase ship)
+        {
+            ShipController active = For(ship);
+            if (active == null || !ship.PlayerMayOperate) return active;
+            return controlSlots[ship.Identity].Player;
+        }
+
+        private void ControlSourceChanged(ShipControlSlot slot, ShipBase ship)
+        {
+            universe.ForgetPilotController(slot.Player);
+            if (slot.ActiveSource == ShipControlSource.Npc)
+                slot.Player.EndAim("controller authority changed");
+            slot.Runtime.FireControl.Clear();
+            slot.Runtime.AutoManeuver.Clear(ship);
+            universe.Autopilot.Detach(slot.OwnerId, "ship controller source changed");
+            if (activeAimOwnerId == slot.OwnerId) activeAimOwnerId = default;
+        }
 
         /// <summary>
         /// A focused, player-operable non-foundation vessel defaults to direct control only when no real
-        /// automatic operation is active: manual piloting, armed weapons and manual fire control.
-        /// Direct-axis craft also restore their manual aim session while armed.
+        /// automatic operation is active: manual piloting and manual fire control. Armament remains
+        /// an independent persistent player setting.
         /// </summary>
         internal void ActivateFocusedVessel(Map map)
         {
@@ -111,12 +164,26 @@ namespace DeltaV
             if (takeover && universe.Pilot.GetControlState(ship) != ShipControlState.Manual)
                 universe.Pilot.Enter(universe, ship);
             if (takeover && universe.Pilot.GetControlState(ship) == ShipControlState.Manual)
-            {
-                if (ship.Weapons.Any() && !WeaponsArmed(ship)) ArmWeapons(ship);
-                SetFireControlMode(ship, ShipFireControlMode.Manual);
-            }
-            else if (ship.UsesCameraInput && WeaponsArmed(ship))
-                SetFireControlMode(ship, ShipFireControlMode.Manual);
+                SetFireControlModeState(ship, ShipFireControlMode.Manual);
+        }
+
+        internal void PrepareNonFoundationLaunch(ShipBase ship, bool automatic)
+        {
+            if (ship?.IsValid != true || ship is FoundationShip || ship.Combat == null) return;
+            For(ship);
+            if (ship.PlayerMayOperate && controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot))
+                slot.Player.ReplaceAutoTask(automatic
+                    ? PlayerAutoTaskKind.Fleet : PlayerAutoTaskKind.Drift, activate: false);
+            SetFireControlModeState(ship, automatic
+                ? ShipFireControlMode.Automatic : ShipFireControlMode.Manual);
+        }
+
+        internal void PrepareNonFoundationLaunch(DriveSubject subject, bool automatic)
+        {
+            if (subject.key <= 0 || subject.kind == DriveSubjectKind.Foundation) return;
+            ShipBase ship = ShipRegistry.ShipByIdentity(subject);
+            if (ship?.IsValid == true) PrepareNonFoundationLaunch(ship, automatic);
+            else pendingLaunchControl[subject] = automatic;
         }
 
         internal void ReleaseDebugControl(DriveSubject ownerId)
@@ -134,6 +201,12 @@ namespace DeltaV
             NotifyGunnerAvailabilityChanged(map);
         }
 
+        internal void NotifyRepresentationReady(SpaceObject obj)
+        {
+            if (obj?.map == null || obj.map.Disposed || !obj.HasTag(SpaceObjectTag.Ship)) return;
+            foreach (ShipBase ship in obj.Ships) For(ship);
+        }
+
         internal void ReconcileOwner(int ownerId, Map changedMap = null) => ReconcileOwner(new DriveSubject(0, ownerId), changedMap);
 
         internal void ReconcileOwner(DriveSubject ownerId, Map changedMap = null)
@@ -143,6 +216,7 @@ namespace DeltaV
             if (changedMap != null && !changedMap.Disposed) universe.ShipStructure.For(changedMap);
             ShipBase ship = ResolveShip(ownerId);
             changedMap ??= ship.Map;
+            universe.Fleets.NotifySubjectChanged(ownerId);
             if (ship.IsValid && ship.Faction != null) For(ship);
             else Remove(ownerId);
             universe.Weapons.QueuePower(changedMap);
@@ -150,37 +224,36 @@ namespace DeltaV
 
         private void Remove(DriveSubject ownerId)
         {
-            if (!controllers.TryGetValue(ownerId, out ShipController controller)) return;
-            if (loadoutSubscriptions.Remove(ownerId, out var subscription)) subscription.Handle.Dispose();
-            controller.FireControl.Dispose();
-            universe.ForgetPilotController(controller);
+            if (!controlSlots.TryGetValue(ownerId, out ShipControlSlot slot)) return;
+            universe.ForgetPilotController(slot.Player);
             universe.SoftDock.StopSteeringFor(ownerId);
-            if (controller is PlayerShipController player) player.EndAim("ship lost");
-            controller.Exit();
             universe.Autopilot.Detach(ownerId, "ship controller released");
             WorldShipSectorOverlay.ForgetShip(ownerId);
-            controllers.Remove(ownerId);
+            slot.Dispose();
+            controlSlots.Remove(ownerId);
 
             if (activeAimOwnerId == ownerId) activeAimOwnerId = default;
         }
 
         internal void ForgetWeaponTarget(CompSpaceWeapon weapon)
         {
-            foreach (ShipController controller in controllers.Values) controller.FireControl.ForgetWeapon(weapon);
+            foreach (ShipControlSlot slot in controlSlots.Values)
+                slot.Runtime.FireControl.ForgetWeapon(weapon);
         }
 
         internal void RefreshPointDefenseFilter(CompSpaceWeapon weapon)
         {
-            if (controllers.TryGetValue(weapon.OwnerShip.Identity, out var controller))
-                controller.FireControl.RefreshPointDefenseFilter(weapon);
+            if (controlSlots.TryGetValue(weapon.OwnerShip.Identity, out ShipControlSlot slot))
+                slot.Runtime.FireControl.RefreshPointDefenseFilter(weapon);
         }
 
         internal void ForgetMap(Map map)
         {
-            foreach (ShipController controller in controllers.Values) controller.FireControl.ForgetMap(map);
+            foreach (ShipControlSlot slot in controlSlots.Values)
+                slot.Runtime.FireControl.ForgetMap(map);
             (universe.FrameOf(map) as MapSpaceObject)?.ClearMemberCaches();
             pendingGunnerMaps.Remove(map);
-            foreach (DriveSubject ownerId in new List<DriveSubject>(controllers.Keys))
+            foreach (DriveSubject ownerId in new List<DriveSubject>(controlSlots.Keys))
             {
                 ShipBase ship = ShipRegistry.ShipByIdentity(ownerId);
                 if (!ship.IsValid || ship.Map == map) Remove(ownerId);
@@ -201,8 +274,9 @@ namespace DeltaV
 
         internal void Reset()
         {
-            foreach (DriveSubject ownerId in new List<DriveSubject>(controllers.Keys)) Remove(ownerId);
+            foreach (DriveSubject ownerId in new List<DriveSubject>(controlSlots.Keys)) Remove(ownerId);
             pendingGunnerMaps.Clear();
+            pendingLaunchControl.Clear();
             activeAimOwnerId = default;
             lastPlayerDecisionTick = -1;
             tickBuffer.Clear();
@@ -215,7 +289,7 @@ namespace DeltaV
             SyncManualAimSelection();
             universe.Performance.Record(PerformanceStage.ControlSelection, stageStart);
             tickBuffer.Clear();
-            tickBuffer.AddRange(controllers.Values);
+            foreach (ShipControlSlot slot in controlSlots.Values) tickBuffer.Add(slot.Active);
             int now = Find.TickManager.TicksGame;
             int interval = UnityEngine.Mathf.Clamp(
                 DeltaVMod.CurrentSettings?.npcDecisionIntervalTicks ?? 60, 1, 600);
@@ -235,7 +309,13 @@ namespace DeltaV
             bool hasScatterTargets = universe.Scatter.HasCandidates;
             bool hasInterceptionTargets = false;
             foreach (ShipController controller in tickBuffer)
+            {
                 controller.TickCombat(ref hasInterceptionTargets, hasScatterTargets);
+                ShipBase ship = ShipRegistry.ShipByIdentity(controller.OwnerId);
+                if (controller is NpcShipController && IsFleetAutomatic(ship)
+                    && universe.FleetMining.TryGetCollectionTarget(ship.Identity, out SpaceObject miningTarget))
+                    controller.FireControl.TickFleetMining(ship, universe.FrameOf(ship.Map), miningTarget);
+            }
             universe.Performance.RecordPointDefenseTargets(hasInterceptionTargets, hasScatterTargets);
             universe.Performance.Record(PerformanceStage.ControlCombat, stageStart);
             tickBuffer.Clear();
@@ -266,7 +346,7 @@ namespace DeltaV
                 {
                     ShipController controller = For(ship);
                     if (controller == null || !controller.GunnersEnabled) continue;
-                    if (controller is PlayerShipController) playerOwners.Add(ship.Identity);
+                    if (ship.PlayerMayOperate) playerOwners.Add(ship.Identity);
                     else universe.Weapons.DispatchGunners(map, ship.Faction, ship.Identity);
                 }
                 if (playerOwners.Count > 0)
@@ -347,8 +427,8 @@ namespace DeltaV
         }
 
         public bool AimActive => activeAimOwnerId.key > 0
-            && controllers.TryGetValue(activeAimOwnerId, out ShipController controller)
-            && controller is PlayerShipController player && player.AimActive;
+            && controlSlots.TryGetValue(activeAimOwnerId, out ShipControlSlot slot)
+            && slot.Player.AimActive;
 
         public bool AimActiveFor(ShipBase ship) => ship.IsValid && AimActive
             && activeAimOwnerId == ship.Identity;
@@ -368,7 +448,7 @@ namespace DeltaV
             {
                 SyncManualAimSelection();
                 return AimActive
-                    && ((PlayerShipController)controllers[activeAimOwnerId]).AimSessionOnFocusedMap;
+                    && controlSlots[activeAimOwnerId].Player.AimSessionOnFocusedMap;
             }
         }
 
@@ -383,9 +463,9 @@ namespace DeltaV
             if (wanted == activeAimOwnerId && (wanted.key == 0 || AimActive)) return;
             DriveSubject oldOwnerId = activeAimOwnerId;
             bool endedOldSession = false;
-            if (oldOwnerId.key > 0 && controllers.TryGetValue(oldOwnerId, out ShipController old)
-                && old is PlayerShipController previous)
+            if (oldOwnerId.key > 0 && controlSlots.TryGetValue(oldOwnerId, out ShipControlSlot old))
             {
+                PlayerShipController previous = old.Player;
                 ShipBase priorShip = ShipRegistry.ShipByIdentity(oldOwnerId);
                 // 切走聚焦图时保留会话；同图改选或切回自动火控时结束。
                 if (!priorShip.IsValid || priorShip.Map == map)
@@ -412,10 +492,19 @@ namespace DeltaV
             }
             PlayerShipController player = PlayerFor(ship, debugTakeover: true);
             if (player == null || !WeaponsArmed(ship) || !ship.SupportsFireControlMode(mode)) return;
+            SetFireControlModeState(ship, mode, player);
+        }
+
+        private void SetFireControlModeState(ShipBase ship, ShipFireControlMode mode,
+            PlayerShipController player = null)
+        {
+            if (ship?.IsValid != true || ship.Combat == null
+                || !ship.SupportsFireControlMode(mode)) return;
+            player ??= ship.PlayerMayOperate ? PlayerFor(ship, debugTakeover: true) : null;
             ship.Combat.fireControlMode = mode;
             if (ship.Combat.fireControlMode == ShipFireControlMode.Disabled)
             {
-                player.EndAim("fire control disabled");
+                player?.EndAim("fire control disabled");
                 foreach (var weapon in ship.Weapons)
                 {
                     ForgetWeaponTarget(weapon);
@@ -423,8 +512,16 @@ namespace DeltaV
                 }
             }
             SyncManualAimSelection();
-            if (ship.Combat.fireControlMode == ShipFireControlMode.Automatic)
+            if (player != null && WeaponsArmed(ship)
+                && ship.Combat.fireControlMode == ShipFireControlMode.Automatic)
                 player.DecideAutoCombat(ship);
+        }
+
+        internal void SetAvoidFriendlyFire(ShipBase ship, bool enabled)
+        {
+            if (ship?.IsValid != true || ship.Combat == null
+                || !universe.Pilot.CanPlayerControl(ship)) return;
+            ship.Combat.avoidFriendlyFire = enabled;
         }
 
         public void SetManualFireMode(ShipBase ship, ShipManualFireMode mode)
@@ -448,11 +545,16 @@ namespace DeltaV
             PlayerNavigationTarget navigation = default, bool activate = true)
         {
             if (!ship.IsValid) return false;
-            PlayerShipController player = PlayerFor(ship);
-            if (player == null || player.EntryBlockReason(PilotTarget.Of(ship)) != PilotEntryBlockReason.None
+            For(ship);
+            if (!controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)) return false;
+            PlayerShipController player = slot.Player;
+            if (player.EntryBlockReason(PilotTarget.Of(ship)) != PilotEntryBlockReason.None
                 || universe.HardDocking.IsActive(universe.FrameOf(ship.Map))) return false;
             if (player.ManualControl) universe.Pilot.Exit(universe, resumeAutoTask: false);
             player.ReplaceAutoTask(task, navigation, activate);
+            if (task == PlayerAutoTaskKind.Fleet)
+                SetFireControlModeState(ship, ShipFireControlMode.Automatic);
+            For(ship);
             return true;
         }
 
@@ -460,14 +562,14 @@ namespace DeltaV
         {
             SyncManualAimSelection();
             if (!AimActive) return baseSlot;
-            return ((PlayerShipController)controllers[activeAimOwnerId])
+            return controlSlots[activeAimOwnerId].Player
                 .EmitAimMarkers(frame, frameMap, layer, baseSlot);
         }
 
         internal void ProcessAimInputEvent()
         {
             SyncManualAimSelection();
-            if (AimActive) ((PlayerShipController)controllers[activeAimOwnerId]).ProcessAimInputEvent();
+            if (AimActive) controlSlots[activeAimOwnerId].Player.ProcessAimInputEvent();
         }
 
         public bool WeaponsArmed(ShipBase ship) => ship.IsValid

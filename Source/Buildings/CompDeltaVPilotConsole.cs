@@ -61,6 +61,7 @@ namespace DeltaV
         public ShipOperationalMode operationalMode;
 
         public ShipCombatState combat = new ShipCombatState();
+        public FleetCommandState fleetCommand = new FleetCommandState();
         public ShipFireControlMode fireControlMode { get => combat.fireControlMode; set => combat.fireControlMode = value; }
         public int WeaponGroupMask(SpaceWeaponSalvoSet set) => combat.WeaponGroupMask(set);
         public void SetWeaponGroupMask(SpaceWeaponSalvoSet set, int mask)
@@ -92,6 +93,8 @@ namespace DeltaV
         private void TakeVesselFrom(CompDeltaVPilotConsole former)
         {
             operationalMode = former.operationalMode;
+            fleetCommand = former.fleetCommand ?? new FleetCommandState();
+            former.fleetCommand = new FleetCommandState();
             if (former.vessel == null) return;
             vessel = former.vessel;
             former.vessel = null;
@@ -117,7 +120,15 @@ namespace DeltaV
             if (isMain) RestampShipDomain();
             else SyncBackupIdentity();
             Universe?.ShipStructure.NotifyConsole(this);
-            if (isMain) Universe?.Controls.For(Vessel);
+            if (isMain)
+            {
+                UniverseManager universe = Universe;
+                ShipBase ship = Vessel;
+                universe?.Controls.For(ship);
+                DriveSubject identity = ship.Identity;
+                if (universe != null && identity.key > 0)
+                    universe.QueueFrameAction(() => universe.Controls.ReconcileOwner(identity, map));
+            }
             // 搬运中的旧身份必须等 PostSwapMap（全船均已 Spawn）再切换设备；新建主台及
             // 旧档 Unknown 可在这里初始化。首次进入太空保留 Def 的安全默认值。
             if (isMain && (newIdentity || operationalMode == ShipOperationalMode.Unknown))
@@ -199,6 +210,7 @@ namespace DeltaV
                 }
                 else
                 {
+                    universe.Fleets.NotifyPermanentlyDestroyed(new DriveSubject(0, shipId), fleetCommand);
                     vessel?.StructureInstance.Release();
                     vessel = null;
                     DeltaVLog.Message(DeltaVLogModule.Core,
@@ -419,7 +431,9 @@ namespace DeltaV
         {
             base.PostExposeData();
             Scribe_Deep.Look(ref combat, "combat");
+            Scribe_Deep.Look(ref fleetCommand, "fleetCommand");
             combat ??= new ShipCombatState();
+            fleetCommand ??= new FleetCommandState();
             Scribe_Values.Look(ref shipId, "shipId", -1);
             Scribe_Values.Look(ref isMain, "isMain", false);
             Scribe_Values.Look(ref operationalMode, "operationalMode", ShipOperationalMode.Unknown);

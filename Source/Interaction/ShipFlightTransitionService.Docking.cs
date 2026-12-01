@@ -74,6 +74,7 @@ namespace DeltaV
                     universe.Shuttles.Launch((Building)shuttle.Anchor);
                 else
                 {
+                    universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, current.Identity);
                     MoveForceDomain(frame, PlanForceDomain(source, ForceCells(current),
                         current.Transfer.body == null ? null : current), current);
                 }
@@ -776,7 +777,7 @@ namespace DeltaV
         /// 本船控制域 → 新口袋图的转移+交接公共编排（脱离/朝向旋转共用，2026-09-25 提取）：
         /// 退出本船驾驶位（句柄随图失效，§21）→ 搬运（主台规范到 targetFacing）→ 句柄
         /// 重解析 → 世界剪影重建 → 按侧边栏选中结构交接相机与选择 → 恢复原手操
-        /// （shuttle 起飞沿用自动入驾驶）→ 帧边界源图善后。聚焦不按派系或驾驶状态选边。
+        /// → 帧边界源图善后。只有转移前处于手控的飞行器恢复手控。
         /// 返回新容器（失败 null，图不动）。
         /// </summary>
         private SpaceObject TransferShipToPocket(UniverseManager universe, ShipBase ship,
@@ -801,7 +802,7 @@ namespace DeltaV
             WorldShipSectorOverlay.RebuildFor(resolved);
             focus?.Complete(universe);
             if (Find.CurrentMap == container.map && resolved.IsValid && universe.Pilot.CanPlayerControl(resolved)
-                && (wasPiloted || identity.shuttle))
+                && wasPiloted)
                 universe.Pilot.Enter(universe, resolved);
             QueueEmptyDepartedMapCleanup(universe, sourceMap);
             return container;

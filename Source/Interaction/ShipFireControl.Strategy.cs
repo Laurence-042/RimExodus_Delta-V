@@ -86,7 +86,8 @@ namespace DeltaV
             && !w.WeaponProps.manualOnly && w.parent.Spawned && !w.parent.Destroyed);
 
         private bool TargetAllowed(ShipBase ship, ShipBase enemy, CombatStrategyRule rule)
-            => universe.Controls.ExistingFor(ship) is NpcShipController || rule.includeDisarmed || Armed(enemy);
+            => universe.Controls.ActiveSourceFor(ship) == ShipControlSource.Npc
+                || rule.includeDisarmed || Armed(enemy);
 
         private bool TargetAllowed(ShipBase ship, ShipBase enemy, CombatStrategyContext context)
         {

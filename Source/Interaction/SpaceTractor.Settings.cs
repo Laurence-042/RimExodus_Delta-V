@@ -8,30 +8,25 @@ namespace DeltaV
 {
     public partial class CompSpaceTractor
     {
-        private StorageSettings cargoSettings;
-        internal bool collectLiving = true;
+        private SpaceCargoFilter cargoFilter = new SpaceCargoFilter();
+        internal bool collectLiving { get => cargoFilter.collectLiving; set => cargoFilter.collectLiving = value; }
         // Rows: hostile, neutral, ally, own. Columns: humanlike, animal, mechanoid.
         internal const int DefaultPawnMask = 0xFF8;
-        internal int pawnMask = DefaultPawnMask;
+        internal int pawnMask { get => cargoFilter.pawnMask; set => cargoFilter.pawnMask = value; }
         public bool StorageTabVisible => true;
         public StorageSettings GetParentStoreSettings() => StorageSettings.EverStorableFixedSettings();
         public StorageSettings GetStoreSettings()
         {
-            if (cargoSettings == null)
-            {
-                cargoSettings = new StorageSettings(this);
-                cargoSettings.filter.SetAllowAll(GetParentStoreSettings().filter);
-            }
-            return cargoSettings;
+            cargoFilter.Bind(Notify_SettingsChanged);
+            return cargoFilter.GetStoreSettings();
         }
 
         public override void PostExposeData()
         {
             base.PostExposeData();
-            if (Scribe.mode == LoadSaveMode.Saving) GetStoreSettings();
-            Scribe_Deep.Look(ref cargoSettings, "tractorCargo", this);
-            Scribe_Values.Look(ref collectLiving, "tractorLiving", true);
-            Scribe_Values.Look(ref pawnMask, "tractorPawnMask", DefaultPawnMask);
+            Scribe_Deep.Look(ref cargoFilter, "tractorCargoFilter");
+            cargoFilter ??= new SpaceCargoFilter();
+            cargoFilter.Bind(Notify_SettingsChanged);
         }
 
         internal static int PawnKindIndex(Pawn pawn) => pawn.RaceProps.IsMechanoid ? 2
@@ -42,16 +37,7 @@ namespace DeltaV
             if (receiver != null && pawn.Faction?.HostileTo(receiver) == true) return 0;
             return receiver != null && pawn.Faction?.RelationKindWith(receiver) == FactionRelationKind.Ally ? 2 : 1;
         }
-        internal virtual bool Allows(Thing thing)
-        {
-            if (thing is Pawn pawn)
-            {
-                if (!collectLiving || pawn.Dead) return false;
-                int kind = PawnKindIndex(pawn);
-                return kind >= 0 && (pawnMask & (1 << (PawnRelationIndex(pawn, parent.Faction) * 3 + kind))) != 0;
-            }
-            return thing.def.category == ThingCategory.Item && GetStoreSettings().AllowedToAccept(thing);
-        }
+        internal virtual bool Allows(Thing thing) => cargoFilter.Allows(thing, parent.Faction);
 
         public void Notify_SettingsChanged()
         {

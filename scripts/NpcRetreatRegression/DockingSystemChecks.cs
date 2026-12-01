@@ -435,11 +435,29 @@ internal static partial class Program
                 worksiteRequestedSize = IntVec3.Zero;
                 service.Start(target);
             }
+            void DrainTransitions() => Current.Game.GetComponent<RimExodus.Maps.MapRuntime>()
+                .FrameTransitions.Run();
             Start();
+            var frameTransitions = Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions;
+            var pendingTransitions = (List<Action>)AccessTools.Field(typeof(RimExodus.Maps.MapFrameTransitions),
+                "pending").GetValue(frameTransitions);
+            int queuedTransitions = pendingTransitions.Count;
+            service.Start(target);
+            Check(pendingTransitions.Count == queuedTransitions,
+                "a pending work transition coalesces repeated start clicks");
+            Check(worksiteRequestedSize == IntVec3.Zero && worksiteDockMap == null,
+                "starting work queues map mutation until the next REF frame boundary");
+            DrainTransitions();
             int margin = DeltaVMod.CurrentSettings.worksiteMargin;
             Check(worksiteRejection == null && worksiteDockMap == null
                 && worksiteRequestedSize == new IntVec3(ownMap.Size.x + 2 * margin, 1, ownMap.Size.z + 2 * margin),
                 "starting work without a sync plan expands only the source map even when nearby motion matches");
+            Start();
+            own.RepresentationVersion++;
+            DrainTransitions();
+            Check(worksiteRequestedSize == IntVec3.Zero,
+                "queued work rejects a source representation changed before the frame boundary");
+            own.RepresentationVersion--;
 
             var plan = new LandingApproachController.DriftSyncPlan(target, host, 0f);
             Set(universe.Approach, "plan", plan);
@@ -456,6 +474,8 @@ internal static partial class Program
                 universe.Approach.Tick(universe);
             worksiteLandingValid = true;
             Start();
+            Check(worksiteDockMap == null, "legal landing waits for the REF frame boundary");
+            DrainTransitions();
             Check(worksiteDockMap == hostMap && worksiteRejection == null, "legal landing goes to the specific tagged host");
             worksiteLandingValid = false;
             Start();
@@ -463,6 +483,9 @@ internal static partial class Program
                 "illegal landing on a tagged sync target reports gravity");
             host.baseTag = SpaceObjectTag.Container;
             Start();
+            Check(worksiteRequestedSize == IntVec3.Zero,
+                "joint worksite generation waits for the REF frame boundary");
+            DrainTransitions();
             int sharedMargin = margin + ShipPocketMapFactory.StructureMargin;
             Check(worksiteRequestedSize == new IntVec3(2 + 2 * sharedMargin, 1, 1 + 2 * sharedMargin)
                 && worksiteRejection == null,

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <LanguageData>
+  <DeltaV_AutoFleet>Obey leader</DeltaV_AutoFleet>
   <DeltaV_PilotNeedShipFocus>Focus a ship map first.</DeltaV_PilotNeedShipFocus>
   <DeltaV_PilotOn>Manual control engaged: {0}</DeltaV_PilotOn>
   <DeltaV_PilotOff>Manual control released: {0}</DeltaV_PilotOff>
@@ -104,6 +105,10 @@
   <DeltaV_SettingsLogCombat>Log: combat events (launch/impact/intercept/ricochet/pass-through)</DeltaV_SettingsLogCombat>
   <DeltaV_SettingsLogAI>Log: AI decisions and maneuvers</DeltaV_SettingsLogAI>
   <DeltaV_SettingsLogAITip>Records automatic combat targets, rules, repositioning progress, blocked routes, and flight control changes. This switch alone is sufficient for maneuver diagnostics. Filter by [DeltaV:AI].</DeltaV_SettingsLogAITip>
+  <DeltaV_SettingsLogFleet>Log: fleet automata</DeltaV_SettingsLogFleet>
+  <DeltaV_SettingsLogFleetTip>Records fleet condition updates, state transitions, intent arbitration, and execution results. Filter by [DeltaV:Fleet].</DeltaV_SettingsLogFleetTip>
+  <DeltaV_SettingsLogEventHub>Log: EventHub events</DeltaV_SettingsLogEventHub>
+  <DeltaV_SettingsLogEventHubTip>Records unified event envelopes, dispatch order, and eventId/traceId/causeEventId causality. Filter by [DeltaV:EventHub].</DeltaV_SettingsLogEventHubTip>
   <DeltaV_SettingsLogDevelopment>Log: development debugging</DeltaV_SettingsLogDevelopment>
   <DeltaV_SettingsLogDevelopmentTip>Temporary diagnostics for issues currently being investigated. Filter by [DeltaV:Development].</DeltaV_SettingsLogDevelopmentTip>
   <DeltaV_SettingsLogPerformance>Performance analysis: report every 5 seconds</DeltaV_SettingsLogPerformance>
@@ -394,7 +399,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_FireControlManual>Manual focus fire</DeltaV_FireControlManual>
   <DeltaV_ManualFireStandard>Standard</DeltaV_ManualFireStandard>
   <DeltaV_ManualFirePrecisionStrike>Precision strike</DeltaV_ManualFirePrecisionStrike>
-  <DeltaV_PanelFireControlTip>Once weapons are armed, choose automatic, manual focus fire, or hold fire. The manual dropdown selects standard fire or precision strike; precision strike attempts to hit non-space terrain at the mouse-designated distance. Manual uses LMB for active main groups and RMB for active secondary groups. Hold fire keeps weapons armed, powered, and staffed but stops all weapons, including point defense and continuous tools. Weapon groups stay unchanged. EVA supports manual and hold fire only.</DeltaV_PanelFireControlTip>
+  <DeltaV_PanelFireControlTip>Once weapons are armed, choose automatic, manual focus fire, or hold fire. The manual dropdown selects standard fire or precision strike; precision strike attempts to hit non-space terrain at the mouse-designated distance. Manual uses LMB for active main groups and RMB for active secondary groups. Hold fire keeps weapons armed, powered, and staffed but stops all weapons, including point defense and continuous tools. Weapon groups stay unchanged. Personnel and EVA support automatic fire control.</DeltaV_PanelFireControlTip>
   <DeltaV_PanelAutoManeuver>Auto combat maneuver: {0}</DeltaV_PanelAutoManeuver>
   <DeltaV_PanelAutoManeuverTip>Orbit a hostile ship using automatic combat positioning. Enabling replaces the current autopilot task, including docking or waypoint guidance, but keeps the docking plan. A flight key takes manual control. This setting resets after loading.</DeltaV_PanelAutoManeuverTip>
   <DeltaV_PanelWeaponGroupTip>{0} set, group {1}. Click to toggle whether this group is active. Only active groups fire, and they receive gunner priority when crew is short.</DeltaV_PanelWeaponGroupTip>
@@ -466,8 +471,9 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_RailAcceleratorStatus>Next-shot accelerator: {0}</DeltaV_RailAcceleratorStatus>
   <DeltaV_RailAcceleratorActive>energy available, active</DeltaV_RailAcceleratorActive>
   <DeltaV_RailAcceleratorSkipped>disconnected or insufficient pulse energy, skipped</DeltaV_RailAcceleratorSkipped>
-  <DeltaV_SafeFire>Hull-safe fire</DeltaV_SafeFire>
-  <DeltaV_SafeFireTip>The low firing lines of casemate guns can be obstructed by your own hull. When disabled, shots can hit your own ship.</DeltaV_SafeFireTip>
+  <DeltaV_AvoidFriendlyFireOn>Avoid friendly fire: on</DeltaV_AvoidFriendlyFireOn>
+  <DeltaV_AvoidFriendlyFireOff>Avoid friendly fire: off</DeltaV_AvoidFriendlyFireOff>
+  <DeltaV_AvoidFriendlyFireTip>When enabled, low or fixed firing lines will not shoot through the vessel's own hull. Automatic fire control also withholds fire when the shot would hit a same-faction or allied space object.</DeltaV_AvoidFriendlyFireTip>
   <DeltaV_PointDefenseTargets>Configure point defense targets</DeltaV_PointDefenseTargets>
   <DeltaV_PointDefenseProjectiles>Missiles / mapped projectiles</DeltaV_PointDefenseProjectiles>
   <DeltaV_PointDefenseShuttles>Shuttles</DeltaV_PointDefenseShuttles>
@@ -593,7 +599,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_MissileMagazineStored>Missiles: {0} / {1}</DeltaV_MissileMagazineStored>
   <DeltaV_MissileMagazineCountEntry>{0}: {1}</DeltaV_MissileMagazineCountEntry>
   <DeltaV_CoordinateGridToggle>Show universe coordinate grid</DeltaV_CoordinateGridToggle>
-  <DeltaV_NativeMapShellToggle>Render nonfocused ships as real maps: REF displays their complete map content through the original map draw callbacks instead of Delta-V's custom shells. Disabled by default and saved with the current game.</DeltaV_NativeMapShellToggle>
+    <DeltaV_NativeMapShellToggle>Render nonfocused ships through REF's original-map path: enabled shows each source Map's complete vanilla content; disabled uses REF custom-map drawing for Delta-V shells. Both modes use the same REF backend. Saved with the current game.</DeltaV_NativeMapShellToggle>
   <DeltaV_SettingsCoordinateGridTransparency>Coordinate grid transparency: {0}</DeltaV_SettingsCoordinateGridTransparency>
   <DeltaV_SettingsResetUiPanel>Reset left panel layout</DeltaV_SettingsResetUiPanel>
   <DeltaV_CombatAIEdit>Edit combat strategy</DeltaV_CombatAIEdit>

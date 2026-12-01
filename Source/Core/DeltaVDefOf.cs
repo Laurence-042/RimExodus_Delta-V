@@ -42,6 +42,7 @@ namespace DeltaV
         public static ThingDef DeltaV_CargoContainer;
         public static ThingDef DeltaV_TradeTerminal;
         public static JobDef DeltaV_UseTradeTerminal;
+        public static JobDef DeltaV_FleetPersonnelExit;
 
         // 不占身体部位、可相互叠加的随身外挂；穿戴资格由精确 Harmony 补丁放行。
         public static ApparelLayerDef DeltaV_ExternalAccessory;

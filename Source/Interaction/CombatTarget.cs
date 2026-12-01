@@ -76,7 +76,8 @@ namespace DeltaV
         public readonly Vector3 AimPoint;
         public readonly CombatTarget GuidanceTarget;
         public readonly bool ManualFire;
-        public WeaponFireRequest(Vector3 aimPoint, CombatTarget guidanceTarget = default, bool manualFire = false)
+        public WeaponFireRequest(Vector3 aimPoint, CombatTarget guidanceTarget = default,
+            bool manualFire = false)
         { AimPoint = aimPoint; GuidanceTarget = guidanceTarget; ManualFire = manualFire; }
     }
 

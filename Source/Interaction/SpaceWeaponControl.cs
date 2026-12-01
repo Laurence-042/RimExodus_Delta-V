@@ -148,7 +148,8 @@ namespace DeltaV
                 guidance = ShipFireControl.ManualTargetAlongRay(universe, container, info.Muzzle,
                     OrbitSphere.Offset(info.Muzzle, aim).normalized, weapon.parent.Faction);
             perf.Record(PerformanceStage.WeaponGuidance, guidanceStart);
-            var request = new WeaponFireRequest(aim, guidance, command.Source == WeaponControlSource.Manual);
+            var request = new WeaponFireRequest(aim, guidance,
+                command.Source == WeaponControlSource.Manual);
             return new SpaceWeaponShot(universe, weapon, container, request, parameters, skill, localAim,
                 command.Resolved.Container, command.Resolved.Container != null && guidance == command.Target).TryExecute();
         }

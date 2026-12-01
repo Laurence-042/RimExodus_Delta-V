@@ -1050,7 +1050,7 @@ internal static partial class Program
         net.batteryComps = new List<CompPowerBattery> { battery };
         var power = new CompPowerTrader { transNet = net };
         Set(power, "powerOnInt", true);
-        var weapon = new CompSpaceWeapon { props = props, safeFire = false, manualFireDeviationDeg = 180 };
+        var weapon = new CompSpaceWeapon { props = props, manualFireDeviationDeg = 180 };
         var launch = new FailedLaunch();
         var magazineDef = loader.Descendants("li").Single(c =>
             (string)c.Attribute("Class") == "DeltaV.CompProperties_SpaceWeaponMagazine");

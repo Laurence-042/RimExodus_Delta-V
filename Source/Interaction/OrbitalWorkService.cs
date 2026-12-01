@@ -14,6 +14,7 @@ namespace DeltaV
         private readonly UniverseManager universe;
         // Retain captured objects if even rollback fails; transfer guards prevent saving a partial graph.
         private List<ContentMove> failedTransfers;
+        private bool transitionPending;
         public OrbitalWorkService(UniverseManager universe) { this.universe = universe; }
         private static void Reject(string key) => Messages.Message(key.Translate(), MessageTypeDefOf.RejectInput, false);
 
@@ -49,11 +50,11 @@ namespace DeltaV
 
         public void Start(PilotTarget target)
         {
-            if (!CanStart(target)) return;
+            if (transitionPending || !CanStart(target)) return;
             var active = universe.Approach.ActivePlan;
             if (active == null || active.Target.Identity != target.Identity)
             {
-                CreateWorksite(target, null, null);
+                QueueStart(target, null, null, dock: false, active);
                 return;
             }
             if (!LandingApproachController.IsValid(universe, active))
@@ -70,9 +71,51 @@ namespace DeltaV
             // One command-time nearest-grid placement; no navigation or ghost phase.
             var placement = LandingApproachController.NearestPlacement(universe, target, host);
             if (placement == null) { Reject("DeltaV_EVANotSynchronized"); return; }
-            if (LandingApproachController.LandingSiteStillValid(placement)) Dock(target, placement);
+            if (LandingApproachController.LandingSiteStillValid(placement))
+                QueueStart(target, host, placement, dock: true, active);
             else if (host.HasGravityRegion) Reject("DeltaV_EVAGravity");
-            else if (host.CanRelocateMap) CreateWorksite(target, host, placement);
+            else if (host.CanRelocateMap) QueueStart(target, host, placement, dock: false, active);
+        }
+
+        private void QueueStart(PilotTarget target, SpaceObject host,
+            LandingApproachController.DockingPlan placement, bool dock,
+            LandingApproachController.DriftSyncPlan expectedPlan)
+        {
+            DriveSubject identity = target.Identity;
+            Map sourceMap = target.Map;
+            SpaceObject own = universe.FrameOf(sourceMap);
+            int ownId = own.objectId;
+            int ownVersion = own.RepresentationVersion;
+            int hostId = host?.objectId ?? 0;
+            int hostVersion = host?.RepresentationVersion ?? 0;
+            transitionPending = true;
+            universe.QueueMapTransition(() =>
+            {
+                try
+                {
+                    ShipBase vessel = target.Vessel;
+                    PilotTarget current = PilotTarget.Of(vessel);
+                    SpaceObject currentOwn = universe.ObjectById(ownId);
+                    if (!CanStart(current) || current.Identity != identity || current.Map != sourceMap || currentOwn == null
+                        || currentOwn.map != sourceMap || currentOwn.RepresentationVersion != ownVersion
+                        || universe.FrameOf(sourceMap) != currentOwn) return;
+                    if (!ReferenceEquals(universe.Approach.ActivePlan, expectedPlan)) return;
+
+                    SpaceObject currentHost = hostId == 0 ? null : universe.ObjectById(hostId);
+                    if (hostId != 0 && (currentHost == null || currentHost.map == null
+                        || currentHost.map.Disposed || currentHost.RepresentationVersion != hostVersion)) return;
+                    if (expectedPlan != null && !LandingApproachController.IsValid(universe, expectedPlan)) return;
+
+                    if (dock)
+                    {
+                        if (!LandingApproachController.LandingSiteStillValid(placement))
+                        { Reject("DeltaV_EVANotSynchronized"); return; }
+                        Dock(current, placement);
+                    }
+                    else CreateWorksite(current, currentHost, placement);
+                }
+                finally { transitionPending = false; }
+            });
         }
 
         // Only loaded maps have a projection for generation clearance.
@@ -112,13 +155,15 @@ namespace DeltaV
             captured.Rotation = placement.landingRotation;
             if (!universe.ShipTransitions.CompleteTransferIntoHost(universe, target, captured, cells, terrain,
                 placement.targetMap, placement.landingCell, placement.landingRotation, placement.structureId, out Map source)) return false;
+            SpaceObject host = universe.FrameOf(placement.targetMap);
+            universe.FleetEvents.Publish(FleetEventKind.DockingCompleted, target.Identity,
+                host?.PrimaryDriver ?? default, representationVersion: host?.RepresentationVersion ?? 0,
+                point: new Vector2(placement.landingCell.x + .5f, placement.landingCell.z + .5f),
+                hasPoint: true, targetObjectId: host?.objectId ?? 0);
             var completion = new DockingCompletion(universe, target.Vessel, placement.targetMap, source, handoff);
             completion.OnTransferedIntoHost();
-            universe.QueueFrameAction(() =>
-            {
-                completion.Finish();
-                dockCommitted?.Invoke();
-            });
+            completion.Finish();
+            dockCommitted?.Invoke();
             return true;
         }
 

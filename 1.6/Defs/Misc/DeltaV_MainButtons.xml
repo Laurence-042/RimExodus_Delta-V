@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <MainButtonDef>
+    <defName>DeltaV_Fleets</defName>
+    <label>fleets</label>
+    <description>Manage Delta-V vessel and personnel relationship trees and behavior policies.</description>
+    <tabWindowClass>DeltaV.MainTabWindow_DeltaVFleet</tabWindowClass>
+    <order>67</order>
+    <validWithoutMap>true</validWithoutMap>
+  </MainButtonDef>
+</Defs>

@@ -45,9 +45,6 @@ namespace DeltaV
             return root - PrefabUtility.GetRoot(IntVec3.Zero, doc.size, rotation);
         }
 
-        private static ModContentPack Content => LoadedModManager.GetMod<DeltaVMod>()?.Content
-            ?? throw new InvalidOperationException("Delta-V content pack is not loaded.");
-
         /// <summary>用户导出目录：RimWorld SaveData/DeltaV/Prefabs，不随 Mod 安装或发布包移动。</summary>
         public static string PrefabDirectory
         {
@@ -58,10 +55,11 @@ namespace DeltaV
         }
 
         /// <summary>随 Mod 发布、两版共用的唯一内置 prefab 目录。</summary>
-        internal static string BundledPrefabDirectory => Path.Combine(Content.RootDir, "Common", "Prefabs");
+        internal static string BundledPrefabDirectory =>
+            Path.Combine(DeltaVResourceCatalog.ModRootDirectory, "Common", "Prefabs");
 
         // CombatStrategies 等独立本地资源不能再从 PrefabDirectory 的父目录反推 Mod 根。
-        internal static string ModRootDirectory => Content.RootDir;
+        internal static string ModRootDirectory => DeltaVResourceCatalog.ModRootDirectory;
 
         /// <summary>
         /// 导出当前聚焦图掩码内的内容（PrefabUtility.CreatePrefab 硬编码当前图）。
@@ -129,19 +127,7 @@ namespace DeltaV
             => ListPrefabFiles(CatalogDirectories);
 
         internal static List<string> ListPrefabFiles(IEnumerable<string> directories)
-        {
-            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string dir in directories)
-            {
-                DirectoryInfo info = new DirectoryInfo(dir);
-                if (!info.Exists) continue;
-                string root = info.FullName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    + Path.DirectorySeparatorChar;
-                foreach (FileInfo file in info.GetFiles("*.xml", SearchOption.AllDirectories))
-                    result.Add(file.FullName.Substring(root.Length).Replace('\\', '/'));
-            }
-            return result.OrderBy(path => path, StringComparer.Ordinal).ToList();
-        }
+            => DeltaVResourceCatalog.ListFiles(directories);
 
         /// <summary>
         /// 确定性解析 prefab 池：过滤磁盘上仍存在的条目后按 seed 取模选一份（排序保证
@@ -177,31 +163,10 @@ namespace DeltaV
             => ResolveRelativePath(CatalogDirectories, relativePath);
 
         internal static string ResolveRelativePath(IEnumerable<string> directories, string relativePath)
-        {
-            foreach (string directory in directories)
-            {
-                string path = ResolveWithin(directory, relativePath);
-                if (File.Exists(path)) return path;
-            }
-            throw new FileNotFoundException($"Map prefab '{relativePath}' is missing from the prefab catalog.");
-        }
+            => DeltaVResourceCatalog.Resolve(directories, relativePath, "Map prefab");
 
         internal static string ResolveWithin(string directory, string relativePath)
-        {
-            if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath))
-            {
-                throw new ArgumentException("MapPrefab relative path is empty.");
-            }
-            string root = Path.GetFullPath(directory)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                + Path.DirectorySeparatorChar;
-            string full = Path.GetFullPath(Path.Combine(root, relativePath));
-            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ArgumentException($"MapPrefab relative path escapes the prefab directory: {relativePath}");
-            }
-            return full;
-        }
+            => DeltaVResourceCatalog.ResolveWithin(directory, relativePath, "Map prefab");
 
         /// <summary>
         /// 把文档整片放置到 map：foundation（+指定归属的域认领）→ 原版地形 →

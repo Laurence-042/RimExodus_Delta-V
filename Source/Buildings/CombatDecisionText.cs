@@ -90,7 +90,8 @@ namespace DeltaV
             { text.AppendLine("DeltaV_CombatDecisionBackup".Translate()); return text.ToString(); }
             SpaceObject frame = universe.FrameOf(ship.Map);
             var controller = universe.Controls.ExistingFor(ship);
-            if (controller is PlayerShipController player)
+            if (universe.Controls.ActiveSourceFor(ship) == ShipControlSource.Player
+                && controller is PlayerShipController player)
                 text.AppendLine("DeltaV_CombatDecisionPlayer".Translate(player.ManualControl
                     ? "DeltaV_ControlManual".Translate().ToString() : player.AutoTaskLabel));
             else

@@ -130,8 +130,7 @@ namespace DeltaV
 
         public List<ThingDef> allowedAcceleratorDefs = new List<ThingDef>();
 
-        /// <summary>默认启用自身结构发射路径预检。</summary>
-        public bool safeFireByDefault = true;
+        /// <summary>该低位／固定轴武器可能被自身结构遮挡，服从整船误射保护设置。</summary>
         public bool requireHullClearance;
 
         /// <summary>自动火控发射方向与目标方向允许的最大夹角（度）。</summary>
@@ -210,7 +209,6 @@ namespace DeltaV
         public int groupNumber = 1;
         public SpaceWeaponAimMode aimMode = SpaceWeaponAimMode.Volley;
         public SpaceWeaponEngagementMode engagementMode;
-        public bool safeFire = true;
         internal SpaceObjectTag pdTargets = SpaceObjectTag.Projectile | SpaceObjectTag.Shuttle;
         internal bool AcceptsPointDefenseTarget(SpaceObject target)
             => target?.InterceptionEligible == true && (target.InterceptionTargetTag & pdTargets) != 0;
@@ -228,7 +226,6 @@ namespace DeltaV
         public Pawn reservedGunner;
         public float fireDeviationDeg;
         public float manualFireDeviationDeg;
-        private bool safeFireInitialized;
         private bool alignmentConfigurationInitialized;
         private bool configurationInitialized;
         private int lastMagazineThingId = -1;
@@ -487,11 +484,6 @@ namespace DeltaV
                 aimMode = WeaponProps.aimMode;
                 configurationInitialized = true;
             }
-            if (!safeFireInitialized)
-            {
-                safeFire = WeaponProps.safeFireByDefault;
-                safeFireInitialized = true;
-            }
             if (!alignmentConfigurationInitialized)
             {
                 fireDeviationDeg = Mathf.Clamp(WeaponProps.defaultFireDeviationDeg, 0f, 180f);
@@ -568,11 +560,9 @@ namespace DeltaV
             Scribe_Values.Look(ref aimMode, "aimMode", WeaponProps.aimMode);
             Scribe_Values.Look(ref engagementMode, "engagementMode", WeaponProps.defaultEngagementMode);
             Scribe_Values.Look(ref configurationInitialized, "configurationInitialized", true);
-            Scribe_Values.Look(ref safeFire, "safeFire", true);
             Scribe_Values.Look(ref pdTargets, "pdTargets", WeaponProps.defaultPdTargets);
             Scribe_Values.Look(ref keepGunnerWhenUnavailable, "keepGunnerWhenUnavailable", true);
             Scribe_References.Look(ref reservedGunner, "reservedGunner");
-            Scribe_Values.Look(ref safeFireInitialized, "safeFireInitialized", true);
             Scribe_Values.Look(ref fireDeviationDeg, "fireDeviationDeg",
                 WeaponProps.defaultFireDeviationDeg);
             Scribe_Values.Look(ref manualFireDeviationDeg, "manualFireDeviationDeg",
@@ -760,15 +750,6 @@ namespace DeltaV
                 defaultDesc = "DeltaV_KeepGunnerWhenUnavailableTip".Translate(),
                 icon = TexCommand.Install,
             };
-
-            if (WeaponProps.casemate)
-                yield return new Command_BatchToggle<CompSpaceWeapon>("SafeFire", this,
-                    w => w.safeFire, (w, active) => w.safeFire = active)
-                {
-                    defaultLabel = "DeltaV_SafeFire".Translate(),
-                    defaultDesc = "DeltaV_SafeFireTip".Translate(),
-                    icon = TexCommand.FireAtWill,
-                };
 
             // 炮手预留（含「不指定」）：菜单与自动派遣共用唯一资格判定。
             yield return new Command_BatchSetting<CompSpaceWeapon>(

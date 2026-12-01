@@ -91,9 +91,8 @@ internal static class Program
             if (node.NodeType == XmlNodeType.Element) XmlInheritance.TryRegister(node, null);
         XmlInheritance.Resolve();
         XmlNode suit = XmlInheritance.GetResolvedNodeFor(eva.SelectSingleNode("/Defs/ThingDef[defName='DeltaV_EvaSuit']"));
-        Check(suit.SelectSingleNode("comps/li[@Class='CompProperties_Transporter']/massCapacity")?.InnerText == "60"
-            && suit.SelectSingleNode("comps/li[@Class='DeltaV.CompProperties_VehicleCargo']/cargoCapacity")?.InnerText == "60",
-            "EVA loading and cargo capacity both use 60 kg");
+        Check(suit.SelectSingleNode("comps/li[@Class='DeltaV.CompProperties_VehicleCargo']/massCapacity")?.InnerText == "60",
+            "EVA vehicle cargo exposes the shared 60 kg transporter capacity");
         foreach (XmlNode node in eva.SelectNodes("//*[@Class]"))
         {
             string name = node.Attributes["Class"].Value;

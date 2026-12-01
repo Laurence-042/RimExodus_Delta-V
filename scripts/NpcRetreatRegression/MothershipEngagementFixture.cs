@@ -435,7 +435,6 @@ internal static partial class Program
                 rule.tactic.bearing = CombatBearing.World;
                 rule.tactic.bearingDegrees = Mathf.Atan2(offset.y, offset.x) * Mathf.Rad2Deg;
                 strategy.maneuverRules.Insert(0, rule);
-                rail.safeFire = rail.WeaponProps.safeFireByDefault;
             }
             return pair;
         }

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_FleetWindowTitle>Delta-V fleet management</DeltaV_FleetWindowTitle>
+  <DeltaV_FleetTree>Fleet relationship tree</DeltaV_FleetTree>
+  <DeltaV_FleetFilterVessels>Vessels only</DeltaV_FleetFilterVessels>
+  <DeltaV_FleetFilterAll>All units</DeltaV_FleetFilterAll>
+  <DeltaV_FleetFilterAboard>Aboard a vessel</DeltaV_FleetFilterAboard>
+  <DeltaV_FleetChooseHost>Select host vessel</DeltaV_FleetChooseHost>
+  <DeltaV_FleetNoHost>No host vessel is available</DeltaV_FleetNoHost>
+  <DeltaV_FleetUnavailable>The Delta-V fleet service is unavailable.</DeltaV_FleetUnavailable>
+  <DeltaV_FleetNoSubjects>There are no manageable vessels or personnel.</DeltaV_FleetNoSubjects>
+  <DeltaV_FleetRootNode>Independent root node</DeltaV_FleetRootNode>
+  <DeltaV_FleetParentLine>Direct leader: {0}</DeltaV_FleetParentLine>
+  <DeltaV_FleetPanelSummary>{0}  Direct members: {1}  State: {2}</DeltaV_FleetPanelSummary>
+  <DeltaV_FleetBehaviorEnabled>Enable automatic behavior</DeltaV_FleetBehaviorEnabled>
+  <DeltaV_FleetFollowLayout>Default direct-member formation</DeltaV_FleetFollowLayout>
+  <DeltaV_FleetFollowSpacing>Formation spacing</DeltaV_FleetFollowSpacing>
+  <DeltaV_FleetRankPreference>Own follow rank</DeltaV_FleetRankPreference>
+  <DeltaV_FleetActiveState>Active state: {0}</DeltaV_FleetActiveState>
+  <DeltaV_FleetEditBehavior>Edit behavior graph</DeltaV_FleetEditBehavior>
+  <DeltaV_FleetRelease>Release subcraft</DeltaV_FleetRelease>
+  <DeltaV_FleetRecall>Recall subcraft</DeltaV_FleetRecall>
+  <DeltaV_FleetAddMember>Assign direct member</DeltaV_FleetAddMember>
+  <DeltaV_FleetReparent>Change leader</DeltaV_FleetReparent>
+  <DeltaV_FleetDetach>Detach as root</DeltaV_FleetDetach>
+  <DeltaV_FleetNoAvailableMember>No unit is available</DeltaV_FleetNoAvailableMember>
+  <DeltaV_FleetOpenManagement>Open fleet management</DeltaV_FleetOpenManagement>
+  <DeltaV_FleetArchivedReadonly>This unit is precisely archived. Its tree summary is read-only until its map is restored.</DeltaV_FleetArchivedReadonly>
+
+  <DeltaV_ResourceTreeCurrentCount>{0} selected</DeltaV_ResourceTreeCurrentCount>
+  <DeltaV_ResourceTreeNoFiles>No usable XML resources were found in the user or bundled catalog.</DeltaV_ResourceTreeNoFiles>
+  <DeltaV_ResourceTreeScanFailed>Could not scan the resource catalog: {0}</DeltaV_ResourceTreeScanFailed>
+  <DeltaV_ResourceTreeMissingPath>{0} (missing)</DeltaV_ResourceTreeMissingPath>
+
+  <DeltaV_FleetBehaviorEditorTitle>Behavior state machine</DeltaV_FleetBehaviorEditorTitle>
+  <DeltaV_FleetApply>Apply</DeltaV_FleetApply>
+  <DeltaV_FleetChoosePreset>Apply preset</DeltaV_FleetChoosePreset>
+  <DeltaV_FleetAddState>Add state</DeltaV_FleetAddState>
+  <DeltaV_FleetRemoveState>Remove state</DeltaV_FleetRemoveState>
+  <DeltaV_FleetNewState>New state</DeltaV_FleetNewState>
+  <DeltaV_FleetStateName>State name</DeltaV_FleetStateName>
+  <DeltaV_FleetSetInitial>Set as initial state</DeltaV_FleetSetInitial>
+  <DeltaV_FleetMovement>Movement mode</DeltaV_FleetMovement>
+  <DeltaV_FleetCollection>Collection mode</DeltaV_FleetCollection>
+  <DeltaV_FleetHostileResponse>Hostile response</DeltaV_FleetHostileResponse>
+  <DeltaV_FleetDocking>Docking mode</DeltaV_FleetDocking>
+  <DeltaV_FleetLaunch>Launch mode</DeltaV_FleetLaunch>
+  <DeltaV_FleetTargetSelector>Designated target</DeltaV_FleetTargetSelector>
+  <DeltaV_FleetSpecificTarget>Specific space object</DeltaV_FleetSpecificTarget>
+  <DeltaV_FleetSpecificTargetMissing>Select a space object</DeltaV_FleetSpecificTargetMissing>
+  <DeltaV_FleetTargetDistance>Maximum distance from target</DeltaV_FleetTargetDistance>
+  <DeltaV_FleetMovementDistance>Maximum target-search distance</DeltaV_FleetMovementDistance>
+  <DeltaV_FleetCollectionDistance>Maximum cargo-collection distance</DeltaV_FleetCollectionDistance>
+  <DeltaV_FleetHostileDistance>Maximum independent-pursuit distance</DeltaV_FleetHostileDistance>
+  <DeltaV_FleetTransitions>Ordered transitions</DeltaV_FleetTransitions>
+  <DeltaV_FleetAddTransition>Add transition</DeltaV_FleetAddTransition>
+  <DeltaV_FleetTransitionIf>When (if)</DeltaV_FleetTransitionIf>
+  <DeltaV_FleetTransitionThen>then transition to behavior</DeltaV_FleetTransitionThen>
+  <DeltaV_FleetConditionSummary>{0}  threshold {1}</DeltaV_FleetConditionSummary>
+  <DeltaV_FleetConditionAddChild>Add child condition</DeltaV_FleetConditionAddChild>
+  <DeltaV_FleetEditObjectFilter>Edit target object filter</DeltaV_FleetEditObjectFilter>
+  <DeltaV_FleetEditCargoFilter>Edit cargo filter</DeltaV_FleetEditCargoFilter>
+  <DeltaV_FleetObjectFilterTitle>Target object filter</DeltaV_FleetObjectFilterTitle>
+  <DeltaV_FleetObjectTypes>Object types</DeltaV_FleetObjectTypes>
+  <DeltaV_FleetObjectTypePOI>Space locations</DeltaV_FleetObjectTypePOI>
+  <DeltaV_FleetObjectAllowSelf>Allow selecting self</DeltaV_FleetObjectAllowSelf>
+  <DeltaV_FleetCargoFilterTitle>Cargo filter</DeltaV_FleetCargoFilterTitle>
+  <DeltaV_FleetCargoItems>Items</DeltaV_FleetCargoItems>
+
+  <DeltaV_FleetEnum_Stay>Stay in place</DeltaV_FleetEnum_Stay>
+  <DeltaV_FleetEnum_FollowTarget>Follow designated target</DeltaV_FleetEnum_FollowTarget>
+  <DeltaV_FleetEnum_SeekNearestMatchingTarget>Seek nearest matching target</DeltaV_FleetEnum_SeekNearestMatchingTarget>
+  <DeltaV_FleetEnum_None>None</DeltaV_FleetEnum_None>
+  <DeltaV_FleetEnum_CollectMatchingCargo>Collect matching cargo</DeltaV_FleetEnum_CollectMatchingCargo>
+  <DeltaV_FleetEnum_PursueIndependently>Pursue independently</DeltaV_FleetEnum_PursueIndependently>
+  <DeltaV_FleetEnum_CoordinateWithLeader>Coordinate attack with leader</DeltaV_FleetEnum_CoordinateWithLeader>
+  <DeltaV_FleetEnum_Ignore>Ignore</DeltaV_FleetEnum_Ignore>
+  <DeltaV_FleetEnum_Flee>Flee</DeltaV_FleetEnum_Flee>
+  <DeltaV_FleetEnum_DockToTarget>Dock to designated target</DeltaV_FleetEnum_DockToTarget>
+  <DeltaV_FleetEnum_DockImmediately>Dock immediately</DeltaV_FleetEnum_DockImmediately>
+  <DeltaV_FleetEnum_FollowLeaderDocking>Follow leader docking</DeltaV_FleetEnum_FollowLeaderDocking>
+  <DeltaV_FleetEnum_LaunchImmediately>Launch immediately</DeltaV_FleetEnum_LaunchImmediately>
+  <DeltaV_FleetEnum_FollowLeaderLaunch>Follow leader launch</DeltaV_FleetEnum_FollowLeaderLaunch>
+  <DeltaV_FleetEnum_Leader>Leader</DeltaV_FleetEnum_Leader>
+  <DeltaV_FleetEnum_Self>Self</DeltaV_FleetEnum_Self>
+  <DeltaV_FleetEnum_SpecificSpaceObject>Specific space object</DeltaV_FleetEnum_SpecificSpaceObject>
+  <DeltaV_FleetEnum_Never>Never</DeltaV_FleetEnum_Never>
+  <DeltaV_FleetEnum_All>All</DeltaV_FleetEnum_All>
+  <DeltaV_FleetEnum_Any>Any</DeltaV_FleetEnum_Any>
+  <DeltaV_FleetEnum_TargetReleased>Designated target requests release</DeltaV_FleetEnum_TargetReleased>
+  <DeltaV_FleetEnum_TargetRecalled>Designated target requests recall</DeltaV_FleetEnum_TargetRecalled>
+  <DeltaV_FleetEnum_TargetHostileDetected>Designated target detects a hostile</DeltaV_FleetEnum_TargetHostileDetected>
+  <DeltaV_FleetEnum_TargetDangerCleared>Designated target clears danger</DeltaV_FleetEnum_TargetDangerCleared>
+  <DeltaV_FleetEnum_CargoAbove>Cargo amount at or above threshold</DeltaV_FleetEnum_CargoAbove>
+  <DeltaV_FleetEnum_CargoBelow>Cargo amount at or below threshold</DeltaV_FleetEnum_CargoBelow>
+  <DeltaV_FleetEnum_StackCount>Count</DeltaV_FleetEnum_StackCount>
+  <DeltaV_FleetEnum_Mass>Mass</DeltaV_FleetEnum_Mass>
+  <DeltaV_FleetEnum_CapacityRatio>Capacity ratio</DeltaV_FleetEnum_CapacityRatio>
+  <DeltaV_FleetEnum_Wedge>Wedge</DeltaV_FleetEnum_Wedge>
+  <DeltaV_FleetEnum_LineAbreast>Line abreast</DeltaV_FleetEnum_LineAbreast>
+  <DeltaV_FleetEnum_Column>Column</DeltaV_FleetEnum_Column>
+  <DeltaV_FleetEnum_Ring>Protective ring</DeltaV_FleetEnum_Ring>
+  <DeltaV_FleetEnum_Automatic>Automatic</DeltaV_FleetEnum_Automatic>
+  <DeltaV_FleetEnum_PreferFront>Prefer front</DeltaV_FleetEnum_PreferFront>
+  <DeltaV_FleetEnum_PreferRear>Prefer rear</DeltaV_FleetEnum_PreferRear>
+
+  <DeltaV_FleetGraphNeedsState>A behavior graph needs at least one state.</DeltaV_FleetGraphNeedsState>
+  <DeltaV_FleetGraphStateNeedsId>Every state needs a stable ID.</DeltaV_FleetGraphStateNeedsId>
+  <DeltaV_FleetGraphDuplicateState>Duplicate state ID: {0}</DeltaV_FleetGraphDuplicateState>
+  <DeltaV_FleetGraphInitialMissing>The behavior graph needs an existing initial state.</DeltaV_FleetGraphInitialMissing>
+  <DeltaV_FleetGraphTargetMissing>A transition from state {0} targets a missing state.</DeltaV_FleetGraphTargetMissing>
+  <DeltaV_FleetGraphUnreachableState>The graph contains a state unreachable from its initial state.</DeltaV_FleetGraphUnreachableState>
+  <DeltaV_FleetGraphTypeUnsupported>State {0} uses follow-launch or follow-docking on an unsupported unit type.</DeltaV_FleetGraphTypeUnsupported>
+  <DeltaV_FleetGraphSpecificTargetMissing>State {0} has no specific space object selected.</DeltaV_FleetGraphSpecificTargetMissing>
+  <DeltaV_FleetConditionMissing>The condition tree contains an empty node.</DeltaV_FleetConditionMissing>
+  <DeltaV_FleetConditionReferenceCycle>A condition tree cannot contain a reference cycle.</DeltaV_FleetConditionReferenceCycle>
+  <DeltaV_FleetConditionCompositeEmpty>An All/Any condition needs at least one child.</DeltaV_FleetConditionCompositeEmpty>
+
+  <DeltaV_FleetErrorSelfLink>A unit cannot be its own direct member.</DeltaV_FleetErrorSelfLink>
+  <DeltaV_FleetErrorSubjectMissing>A unit is missing, read-only archived, or has no editable identity anchor.</DeltaV_FleetErrorSubjectMissing>
+  <DeltaV_FleetErrorFaction>Only same-faction units can be related.</DeltaV_FleetErrorFaction>
+  <DeltaV_FleetErrorAlreadyAssigned>This unit already has a direct leader.</DeltaV_FleetErrorAlreadyAssigned>
+  <DeltaV_FleetErrorCycle>This relationship would create a fleet cycle.</DeltaV_FleetErrorCycle>
+  <DeltaV_FleetErrorNotMember>This unit has no direct leader.</DeltaV_FleetErrorNotMember>
+  <DeltaV_FleetErrorUnauthorized>The current faction cannot edit this relationship.</DeltaV_FleetErrorUnauthorized>
+  <DeltaV_FleetErrorType>Personnel fleet links can only connect personnel to personnel.</DeltaV_FleetErrorType>
+
+  <DeltaV_FleetRecoveryTitle>Fleet node lost</DeltaV_FleetRecoveryTitle>
+  <DeltaV_FleetRecoveryBody>{0} was permanently destroyed. Reconnect its {2} surviving direct members to former leader {1}? Their own subtrees and behavior graphs remain unchanged.</DeltaV_FleetRecoveryBody>
+  <DeltaV_FleetRecoveryReconnect>Reconnect to former leader</DeltaV_FleetRecoveryReconnect>
+  <DeltaV_FleetRecoveryIndependent>Keep as independent roots</DeltaV_FleetRecoveryIndependent>
+  <DeltaV_FleetRecoveryParentMissing>The former leader is unavailable; the survivors remain independent roots.</DeltaV_FleetRecoveryParentMissing>
+
+  <DeltaV_FleetPresetFollow>Follow leader</DeltaV_FleetPresetFollow>
+  <DeltaV_FleetPresetAvoidCombat>Follow and avoid combat</DeltaV_FleetPresetAvoidCombat>
+  <DeltaV_FleetPresetCoordinate>Escort / coordinate combat</DeltaV_FleetPresetCoordinate>
+  <DeltaV_FleetPresetCombatDrone>Combat drone</DeltaV_FleetPresetCombatDrone>
+  <DeltaV_FleetPresetMiningDrone>Mining drone</DeltaV_FleetPresetMiningDrone>
+  <DeltaV_FleetPresetDocked>Docked</DeltaV_FleetPresetDocked>
+  <DeltaV_FleetPresetEngage>Engage</DeltaV_FleetPresetEngage>
+  <DeltaV_FleetPresetMining>Mining</DeltaV_FleetPresetMining>
+  <DeltaV_FleetPresetPersonnelFollow>Follow and board with leader</DeltaV_FleetPresetPersonnelFollow>
+  <DeltaV_FleetPresetParked>Parked</DeltaV_FleetPresetParked>
+  <DeltaV_FleetGraphNumberInvalid>State {0} contains a negative or non-finite numeric value.</DeltaV_FleetGraphNumberInvalid>
+  <DeltaV_FleetGraphLoad>Load graph</DeltaV_FleetGraphLoad>
+  <DeltaV_FleetGraphExport>Export</DeltaV_FleetGraphExport>
+  <DeltaV_FleetGraphCopy>Copy</DeltaV_FleetGraphCopy>
+  <DeltaV_FleetGraphPaste>Paste</DeltaV_FleetGraphPaste>
+  <DeltaV_FleetGraphLoadTitle>Select behavior graph</DeltaV_FleetGraphLoadTitle>
+  <DeltaV_FleetGraphLoadFailed>Failed to load behavior graph: {0}</DeltaV_FleetGraphLoadFailed>
+  <DeltaV_FleetGraphExported>Behavior graph exported to: {0}</DeltaV_FleetGraphExported>
+  <DeltaV_FleetGraphExportFailed>Failed to export behavior graph: {0}</DeltaV_FleetGraphExportFailed>
+  <DeltaV_FleetGraphCopied>The complete behavior graph was copied to the clipboard.</DeltaV_FleetGraphCopied>
+  <DeltaV_FleetGraphCopyFailed>Failed to copy behavior graph: {0}</DeltaV_FleetGraphCopyFailed>
+  <DeltaV_FleetGraphPasteFailed>Failed to paste behavior graph: {0}</DeltaV_FleetGraphPasteFailed>
+  <DeltaV_FleetGraphReferencesRepaired>{0} missing specific-object reference(s) fell back to the leader.</DeltaV_FleetGraphReferencesRepaired>
+</LanguageData>

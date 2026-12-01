@@ -289,7 +289,7 @@ namespace DeltaV
 
                 if (!weapon.WeaponProps.casemate) return true;
                 float aim = SpaceTransform.WrapAngle(Mathf.Atan2(aimLine.y, aimLine.x) - source.angle);
-                return SpaceWeaponShot.HasClearCasemateAim(weapon, aim);
+                return ShipFireSafety.HasClearCasemateAim(weapon, aim);
             }
 
             forecast.ResetShot();

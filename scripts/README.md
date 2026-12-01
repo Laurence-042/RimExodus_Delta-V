@@ -7,7 +7,7 @@
 `NpcRetreatRegression/run.ps1 -HullCollisionPerformance -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>` 测量现行单层碰撞的 2／8／24 艘正撞、密集破口、凹形三体和混合实弹。`DELTAV_HULL_FILTER` 可按场景名过滤，`DELTAV_HULL_SAMPLES` 控制每场景的 tick 数。单独设 `DELTAV_HULL_COUNT=1` 可查看逐 tick 毁伤、位移和候选工作量。
 
 
-`NpcRetreatRegression/run.ps1 -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>` 默认全套包括 `NonCombatCruiseChecks.cs`：无敌舰快照早退与首次／零推力基线、敌舰进出、展示读取不检查硬件、实执行重新检查动力，以及批内距离复用／当前位姿／失效和恢复门槛。2026-11-18 全套通过 2117 项，2026-11-19 当前生产 DLL 提交前复核通过 2456 项；这是 1.6 DLL 的离线场景检查，两版编译及游戏内验收分别记录。
+`NpcRetreatRegression/run.ps1 -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>` 默认全套包括 `NonCombatCruiseChecks.cs`：无敌舰快照早退与首次／零推力基线、敌舰进出、展示读取不检查硬件、实执行重新检查动力，以及批内距离复用／当前位姿／失效和恢复门槛。舰队专项另由 `FleetFormationChecks.cs` 检查不限数量的布局、可调船壳净距、真实主舰而非共享容器几何、前后软排位、静止保持航向和运动平滑转向；`FleetCommandTreeChecks.cs` 检查跨 Personnel／飞船类型关系及布局净距随树操作保持；`FleetLaunchFollowerChecks.cs` 检查共享人员出口不做排他预约；`FleetBehaviorGraphChecks.cs` 检查内建目录图、各行为组独立目标／距离、递归用户覆盖、Scribe 复制／粘贴及逐引用失效回退；`ShipControlSlotChecks.cs` 从玩家控制器的确定性齐射意图运行真实控制 tick，并观察从舰提交给 `SpaceWeaponService.ApplyControl` 的命令，成对检查协同／无视敌人、舰队自动任务门禁、主副组、纯瞄准和会话清理；同时断言手动火控不创建机动且保持普通编队航行对象，自动策略的跟随机动与协同火控资格互相独立，相同机动不重建 MPC，切换为手动火控会淘汰旧策略输出，不再以内部方法调用关系或规划器字典代替行为验收；`FireControlContractChecks.cs` 检查火控命令不携带舰队专用安全标志、整船开关下自动火控拒绝同阵营挡线且手动火控不增加跨船门禁；`PawnSpaceflightChecks.cs` 检查人员支持自动火控、把共同目标换算到本地图并调用真实武器、自动射击使用整船安全门禁、硬对接参考所有权、共同升格自动征召与活动飞行空闲自动解征召门禁。这是 1.6 DLL 的离线场景检查，两版编译及游戏内验收分别记录。
 
 `MapTransitionBoundaryChecks.cs` 随 `NpcRetreatRegression` 默认全套运行，核对统一地图事务入口、外部 `CurrentMap` 交接、连续相机恢复，以及共享搬运核心的事务门禁；只验证生产接线和离线边界，不替代两版游戏内镜头连续性验收。
 
@@ -84,7 +84,7 @@ $harmony = '<Lib.Harmony/lib/net8.0/0Harmony.dll>'
 
 ### EVA 回归
 
-`NpcRetreatRegression/run.ps1 -EvaOnly -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>` 使用构建后的生产 DLL，覆盖虚拟挂载身份／Scribe／分组隔离、两态火控限制、旋转相机投影、零角速度与接触点速度、0/1/12 外延和多格旋转边界、原版拆除材料链、焊接后效、货舱部分接收／拒收回滚／帧边界取消。仅替代 Unity 场景端点，接收、容量、请求生命周期及后效使用生产实现。`-TractorOnly` 保留月池与点防专项；`EngineeringRegression` 增加 EVA 实际 XML 字段、枚举和继承验证。完整游戏起降、归档恢复及手感由新档验收覆盖。
+`NpcRetreatRegression/run.ps1 -EvaOnly -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>` 使用构建后的生产 DLL，覆盖虚拟挂载身份／Scribe／分组隔离、自动／手动／停火三态火控、聚焦不改武装、旋转相机投影、零角速度与接触点速度、0/1/12 外延和多格旋转边界、原版拆除材料链、焊接后效、货舱部分接收／拒收回滚／帧边界取消。仅替代 Unity 场景端点，接收、容量、请求生命周期及后效使用生产实现。`-TractorOnly` 保留月池与点防专项；`EngineeringRegression` 增加 EVA 实际 XML 字段、枚举和继承验证。完整游戏起降、归档恢复及手感由新档验收覆盖。
 
 `NpcRetreatRegression/run.ps1 -SalvageOnly` 保留舰载／EVA 采矿返料、原版拆除链和战损散落检查，并验证未装目标识别器时全部回收、双识别器过滤并集、目标过滤 Gizmo 合组及多选过滤传播；`-EvaOnly` 另检查矿物与拆解返料各自速度范围内的逐堆出射角和速度差异。货箱夹具直接检查真实 SlotGroup 的 8 堆容量、非货箱格保持原版路径、防变质保护及原版过滤设置。`EngineeringRegression` 另检查 `Building_Storage`、岩块允许与默认过滤、默认优先级和源码接线契约；主动 Direct 入箱、原版 Pawn 搬运、满箱落地和存读档仍需游戏内新档验收。
 

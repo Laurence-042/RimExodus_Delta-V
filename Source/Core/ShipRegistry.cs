@@ -64,6 +64,14 @@ namespace DeltaV
     {
         // ---- 枚举 ----
 
+        internal static int LiveShipRevision =>
+            Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.LiveShipRevision ?? 0;
+
+        /// <summary>跨 Map 的活动船只唯一枚举；来源是结构身份索引，不从 SpaceObject 反向拼装。</summary>
+        internal static IReadOnlyList<ShipBase> AllLiveShips =>
+            Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.LiveShips
+            ?? (IReadOnlyList<ShipBase>)System.Array.Empty<ShipBase>();
+
         /// <summary>驾驶台身份只取组件（含子类）；建筑 Def 不参与身份判定。</summary>
         internal static IEnumerable<CompDeltaVPilotConsole> ConsolesOnMap(Map map)
         {
@@ -116,6 +124,35 @@ namespace DeltaV
                 return record.WholeDomain ? ship : ShipBase.Invalid;
             IEnumerable<IntVec3> cells = ship.HullCells;
             return thing.OccupiedRect().Cells.All(cells.Contains) ? ship : ShipBase.Invalid;
+        }
+
+        /// <summary>
+        /// 物理承载关系；不读取舰队上下级。基架船按当前结构域，单体船按 holder 链。
+        /// </summary>
+        internal static bool IsPhysicallyAboard(ShipBase host, Thing thing)
+        {
+            if (host?.IsValid != true || thing == null) return false;
+            if (thing == host.Anchor || HeldBy(thing, host.Anchor)) return true;
+            if (host.Transfer.body != null || thing.MapHeld != host.Map) return false;
+            FoundationTopologyService topology = Current.Game?.GetComponent<UniverseManager>()?.FoundationTopology;
+            HashSet<IntVec3> hostDomain = topology?.DomainAt(host.Map, host.Anchor.Position);
+            if (hostDomain == null) return false;
+            Thing root = ThingOwnerUtility.GetFirstSpawnedParentThing(thing) ?? thing;
+            if (root.Map != host.Map) return false;
+            HashSet<IntVec3> domain = root is Building building
+                ? topology.BuildingDomain(host.Map, building)
+                : topology.DomainAt(host.Map, root.PositionHeld);
+            return ReferenceEquals(domain, hostDomain);
+        }
+
+        private static bool HeldBy(Thing thing, Thing anchor)
+        {
+            for (IThingHolder holder = thing.ParentHolder; holder != null; holder = holder.ParentHolder)
+            {
+                if (holder == anchor) return true;
+                if (holder is ThingComp comp && comp.parent == anchor) return true;
+            }
+            return false;
         }
 
         public static ShipBase DefaultVesselOnMap(Map map)

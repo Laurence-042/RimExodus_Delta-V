@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_Fleets.label>舰队</DeltaV_Fleets.label>
+  <DeltaV_Fleets.description>管理 Delta-V 飞船与人员的主从关系树和行为策略。</DeltaV_Fleets.description>
+</LanguageData>

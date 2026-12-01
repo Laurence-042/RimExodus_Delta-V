@@ -1323,6 +1323,7 @@ namespace DeltaV
         private readonly Dictionary<DriveSubject, (Map Map, ShipBase Ship)> knownShips =
             new Dictionary<DriveSubject, (Map, ShipBase)>();
         private bool initialMapsRead;
+        private int liveShipRevision;
         private readonly SortedDictionary<int, HashSet<CompStructureMass>> massDue =
             new SortedDictionary<int, HashSet<CompStructureMass>>();
         private int nextMassDue = int.MaxValue;
@@ -1463,17 +1464,44 @@ namespace DeltaV
             return view;
         }
 
+        private void EnsureInitialMapsRead()
+        {
+            if (initialMapsRead) return;
+            initialMapsRead = true;
+            foreach (Map map in Find.Maps ?? Enumerable.Empty<Map>())
+                if (map?.listerThings != null && (map.Parent is ShipPocketParent_DeltaV
+                    || Current.Game?.GetComponent<UniverseManager>()?.SpaceObjectOnMap(map) is { baseTag: not SpaceObjectTag.Projectile }))
+                    For(map);
+        }
+
+        private void RefreshLiveMaps()
+        {
+            EnsureInitialMapsRead();
+            foreach (Map map in Find.Maps ?? Enumerable.Empty<Map>())
+                if (map?.listerThings != null && !maps.ContainsKey(map) && (map.Parent is ShipPocketParent_DeltaV
+                    || Current.Game?.GetComponent<UniverseManager>()?.SpaceObjectOnMap(map) is { baseTag: not SpaceObjectTag.Projectile }))
+                    For(map);
+        }
+
+        internal int LiveShipRevision
+        {
+            get { EnsureInitialMapsRead(); return liveShipRevision; }
+        }
+
+        internal IReadOnlyList<ShipBase> LiveShips
+        {
+            get
+            {
+                RefreshLiveMaps();
+                return knownShips.Values.Where(entry => entry.Ship.IsValid && entry.Ship.Map == entry.Map)
+                    .Select(entry => entry.Ship).ToList();
+            }
+        }
+
         internal ShipBase Resolve(DriveSubject identity)
         {
             if (identity.key <= 0) return ShipBase.Invalid;
-            if (!initialMapsRead)
-            {
-                initialMapsRead = true;
-                foreach (Map map in Find.Maps)
-                    if (map?.listerThings != null && (map.Parent is ShipPocketParent_DeltaV
-                        || Current.Game?.GetComponent<UniverseManager>()?.SpaceObjectOnMap(map) is { baseTag: not SpaceObjectTag.Projectile }))
-                        For(map);
-            }
+            EnsureInitialMapsRead();
             return knownShips.TryGetValue(identity, out var entry) && entry.Ship.IsValid && entry.Ship.Map == entry.Map
                 ? entry.Ship : ShipBase.Invalid;
         }
@@ -1493,6 +1521,7 @@ namespace DeltaV
                 && maps.TryGetValue(existing.Map, out var existingView))
                 existingView.Detach(existing.Ship.StructureInstance, release: true);
             knownShips[ship.Identity] = (map, ship);
+            liveShipRevision++;
             view.Attach(structure);
             Record(structure.Stream, new ShipStructureChange(ShipStructureAspect.Representation, ship.Anchor, null, previous, map));
         }
@@ -1501,6 +1530,7 @@ namespace DeltaV
         {
             if (!knownShips.TryGetValue(identity, out var entry) || entry.Map != map || entry.Ship.Anchor != anchor) return;
             knownShips.Remove(identity);
+            liveShipRevision++;
             if (maps.TryGetValue(map, out var view)) view.Detach(entry.Ship.StructureInstance, release);
         }
 
@@ -1735,7 +1765,13 @@ namespace DeltaV
                 if (entry.Value.Count == 0) massDue.Remove(entry.Key);
             }
             RefreshMassDeadline();
-            foreach (var entry in knownShips.Where(entry => entry.Value.Map == map).ToArray()) knownShips.Remove(entry.Key);
+            bool removedIdentity = false;
+            foreach (var entry in knownShips.Where(entry => entry.Value.Map == map).ToArray())
+            {
+                knownShips.Remove(entry.Key);
+                removedIdentity = true;
+            }
+            if (removedIdentity) liveShipRevision++;
         }
 
         internal void Clear()
@@ -1743,6 +1779,7 @@ namespace DeltaV
             foreach (var view in maps.Values) view.ReleaseShips();
             pendingRoutes.Clear();
             topology.Clear();
+            if (knownShips.Count > 0) liveShipRevision++;
             knownShips.Clear();
             initialMapsRead = false;
             ClearPhysicsReports();

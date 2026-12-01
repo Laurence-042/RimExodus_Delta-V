@@ -46,8 +46,9 @@ namespace DeltaV
             if (keepTracked && tracked) return true;
             GlobeMission mission = tracked ? GlobeMission.Tracked : active ? GlobeMission.Active : GlobeMission.None;
             return !hiddenTypes.Contains(TypeOf(entry))
-                && (relations & RelationOf(entry.Faction)) != 0
-                && (armament & entry.Armament) != 0 && (missions & mission) != 0
+                && SpaceObjectFilter.MatchesFacets(RelationOf(entry.Faction), entry.Armament,
+                    relations, armament)
+                && (missions & mission) != 0
                 && (!bookmarksOnly || bookmarked);
         }
 
@@ -60,17 +61,6 @@ namespace DeltaV
             return entry.wreck ? "Wreck" : "Other";
         }
         internal static GlobeRelation RelationOf(Faction faction)
-        {
-            if (faction == null) return GlobeRelation.None;
-            Faction player = Faction.OfPlayerSilentFail;
-            if (player == null) return GlobeRelation.Unknown;
-            if (faction == player) return GlobeRelation.Player;
-            switch (faction.RelationKindWith(player))
-            {
-                case FactionRelationKind.Ally: return GlobeRelation.Ally;
-                case FactionRelationKind.Hostile: return GlobeRelation.Hostile;
-                default: return GlobeRelation.Neutral;
-            }
-        }
+            => SpaceObjectFilter.RelationOf(faction, Faction.OfPlayerSilentFail);
     }
 }

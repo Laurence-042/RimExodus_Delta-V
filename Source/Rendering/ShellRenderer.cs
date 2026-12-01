@@ -6,7 +6,9 @@ using Verse;
 
 namespace DeltaV
 {
-    /// <summary>宇宙对象变换适配层；实际 Map 内容绘制由通用 MapOverlayRenderer 完成。</summary>
+    /// <summary>
+    /// 宇宙对象变换适配层；非聚焦船壳内容由 MapOverlayRenderer 收集，绘制后端统一使用 REF。
+    /// </summary>
     public static class ShellRenderer
     {
         // 所有非聚焦对象壳统一走背景层；前台层只承载弹体和瞄准效果。
@@ -149,8 +151,8 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// Native REF rendering replaces only map contents. Payload proxies and Delta-V's
-        /// universe-space thruster flames remain in the established shell layer.
+        /// REF 原样地图只替代有图对象的地图内容；载荷、人员和 Delta-V 推进器表现
+        /// 仍留在既有宇宙层。
         /// </summary>
         private static bool DrawNativeMapExtras(UniverseManager universe, SpaceObject obj,
             SpaceObject frame, Map frameMap, ShellLayer.Slot target)
@@ -167,7 +169,7 @@ namespace DeltaV
             return true;
         }
 
-        /// <summary>Single display transform shared by custom shells and REF native map views.</summary>
+        /// <summary>两种 REF 非聚焦显示策略共用的唯一对象显示变换。</summary>
         internal static bool TryGetMapDisplayTransform(SpaceObject frame, Map frameMap, SpaceObject obj,
             out Matrix4x4 matrix, out Quaternion rotation)
         {

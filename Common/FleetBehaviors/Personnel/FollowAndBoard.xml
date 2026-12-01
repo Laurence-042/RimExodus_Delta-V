@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DeltaVFleetBehavior>
+  <document>
+    <version>1</version>
+    <displayName>DeltaV_FleetPresetPersonnelFollow</displayName>
+    <graph>
+      <initialStateId>follow</initialStateId>
+      <states><li><id>follow</id><label>DeltaV_FleetPresetPersonnelFollow</label><config><movement>FollowTarget</movement><hostileResponse>Ignore</hostileResponse><docking>FollowLeaderDocking</docking><launch>FollowLeaderLaunch</launch></config></li></states>
+    </graph>
+  </document>
+</DeltaVFleetBehavior>

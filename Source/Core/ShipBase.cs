@@ -38,6 +38,7 @@ namespace DeltaV
         public abstract string Label { get; }
         public abstract ShipDerivedState State { get; }
         public abstract ShipCombatState Combat { get; }
+        public abstract FleetCommandState FleetCommand { get; }
         public CompShipCombatAI CombatAI => (Anchor as ThingWithComps)?.TryGetComp<CompShipCombatAI>();
         public abstract bool CanDriveIn(SpaceObject container);
         public abstract bool Contains(Thing thing);
@@ -106,18 +107,19 @@ namespace DeltaV
         /// <summary>Representation-specific state refreshed by an accepted manual aim sample.</summary>
         internal virtual void NotifyManualAim(Vector2 mapPoint) { }
         /// <summary>
-        /// Representation-specific manual fire that is not a synthetic CompSpaceWeapon.
+        /// Representation-specific fire that is not a synthetic CompSpaceWeapon.
         /// Ordinary ships do nothing; their volley remains entirely in ShipFireControl.
         /// </summary>
-        internal virtual void HandleManualVolley(UniverseManager universe, SpaceObject container,
+        internal virtual void HandleVolley(UniverseManager universe, SpaceObject container,
             ShipVolleyIntent intent) { }
         /// <summary>Representation-specific side effects of entering player manual control.</summary>
         public virtual void NotifyManualControlEntered() { }
         public virtual void NotifyLanded() { }
 
-        // 船体是面板的共同入口；控制器仍唯一提供权限、驾驶和侵入等操作。
+        // 船体是面板的共同入口；玩家可管理的船即使由 NPC 入口执行自动任务，
+        // 面板仍使用玩家入口提供配置和接管操作。
         private ShipController PanelController => IsValid
-            ? Current.Game?.GetComponent<UniverseManager>()?.Controls.For(this) : null;
+            ? Current.Game?.GetComponent<UniverseManager>()?.Controls.PanelFor(this) : null;
         internal void CollectPanelActions(List<PilotPanelAction> actions) =>
             PanelController?.CollectPanelActions(PilotTarget.Of(this), actions);
         internal void CollectCombatPanelActions(bool hasWeapons,
@@ -179,6 +181,7 @@ namespace DeltaV
         public override string Label => Current.Game?.GetComponent<UniverseManager>()?.LabelForOwner(Identity.key) ?? "";
         public override ShipDerivedState State => ShipRegistry.StateOf(Structure);
         public override ShipCombatState Combat => Structure.console?.combat;
+        public override FleetCommandState FleetCommand => Structure.console?.fleetCommand;
         public override bool CanDriveIn(SpaceObject container) => IsValid && container?.map == Map;
         internal bool RequiresSeparatePocket(SpaceObject container, FoundationTopologyService topology)
         {
@@ -233,6 +236,7 @@ namespace DeltaV
             && CanDriveIn(Current.Game?.GetComponent<UniverseManager>()?.FrameOf(Map))
             ? ShipDerivedState.FreeFlight : ShipDerivedState.Docked;
         public override ShipCombatState Combat => Hull.combat;
+        public override FleetCommandState FleetCommand => Hull.fleetCommand;
         public override bool CanDriveIn(SpaceObject container)
         {
             if (!IsValid || container?.map != Map || Map.Parent is not ShipPocketParent_DeltaV) return false;
@@ -298,7 +302,7 @@ namespace DeltaV
             return true;
         }
         public override bool CanBoard => Hull.CanBoard;
-        internal override IHardDockingExecutor HardDockingExecutor => Hull.CanBoard ? Hull : null;
+        internal override IHardDockingExecutor HardDockingExecutor => Hull;
         public override void NotifyLanded()
         {
             Hull.intrusionDriveActive = false;
@@ -312,6 +316,7 @@ namespace DeltaV
         private const int AllWeaponGroups = (1 << 6) - 1;
 
         public bool weaponsArmed;
+        public bool avoidFriendlyFire = true;
         public ShipFireControlMode fireControlMode = ShipFireControlMode.Automatic;
         public ShipManualFireMode manualFireMode = ShipManualFireMode.Standard;
         public int weaponGroupsMain = AllWeaponGroups, weaponGroupsSecondary = AllWeaponGroups;
@@ -325,6 +330,7 @@ namespace DeltaV
         public void ExposeData()
         {
             Scribe_Values.Look(ref weaponsArmed, "weaponsArmed", false);
+            Scribe_Values.Look(ref avoidFriendlyFire, "avoidFriendlyFire", true);
             Scribe_Values.Look(ref fireControlMode, "fireControlMode", ShipFireControlMode.Automatic);
             Scribe_Values.Look(ref manualFireMode, "manualFireMode", ShipManualFireMode.Standard);
             Scribe_Values.Look(ref weaponGroupsMain, "weaponGroupsMain", AllWeaponGroups);

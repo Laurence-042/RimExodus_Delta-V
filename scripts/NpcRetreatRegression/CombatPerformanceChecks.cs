@@ -67,7 +67,7 @@ internal static partial class Program
                         var bullet = TestBuildingDef("benchBullet" + i + "_" + g);
                         bullet.comps.Add(new CompProperties_SpaceProjectile { speed = 45, hasMap = false });
                         var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon
-                            { projectileDef = bullet, range = 250, intrinsicAimSkill = 20 }, safeFire = false, cooldownUntilTick = 1000000 };
+                            { projectileDef = bullet, range = 250, intrinsicAimSkill = 20 }, cooldownUntilTick = 1000000 };
                         var gun = AddTestBuilding(map, faction, id + 3 + g, TestBuildingDef("benchGun" + i + "_" + g), weapon);
                         MoveCombatFixture(gun, new IntVec3(2 + g % 2, 0, 2 + g / 2));
                     }

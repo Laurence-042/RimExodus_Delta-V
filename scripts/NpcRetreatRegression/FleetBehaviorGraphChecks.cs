@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeltaV;
+using Verse;
+
+internal static partial class Program
+{
+    static void CheckFleetBehaviorGraph(UniverseManager universe)
+    {
+        string[] bundledGraphs = Directory.GetFiles("Common/FleetBehaviors", "*.xml",
+            SearchOption.AllDirectories);
+        Check(bundledGraphs.Length == 7
+            && !File.Exists("1.6/Defs/Misc/DeltaV_FleetBehaviorPresets.xml")
+            && !File.Exists("1.6/Languages/ChineseSimplified/DefInjected/DeltaV.FleetBehaviorPresetDef/DeltaV_FleetBehaviorPresets.xml"),
+            "built-in fleet graphs live only in the shared recursive Common catalog");
+        foreach (string path in bundledGraphs)
+        {
+            FleetBehaviorGraphDocument document = FleetBehaviorGraphFile.Load(path);
+            Check(document.graph.Validate().Accepted && !document.DisplayName.NullOrEmpty(),
+                "bundled fleet graph loads and validates: " + path.Replace('\\', '/'));
+        }
+        string damageOverride = System.Xml.Linq.XDocument
+            .Load("1.6/Defs/Misc/DeltaV_FleetJobs.xml")
+            .Root?.Element("JobDef")?.Element("checkOverrideOnDamage")?.Value;
+        Check(Enum.TryParse(damageOverride, out Verse.CheckJobOverrideOnDamageMode parsedOverride)
+            && parsedOverride == Verse.CheckJobOverrideOnDamageMode.Always,
+            "fleet personnel exit JobDef uses the current damage-override enum contract");
+
+        var emptyAnchor = new FleetCommandState();
+        Check(emptyAnchor.behavior == null && emptyAnchor.members == null,
+            "an unrelated identity anchor keeps a fixed empty fleet state without a graph allocation");
+        FleetBehaviorGraph graph = FleetBehaviorGraph.SingleFollowLeader();
+        Check(graph.Validate().Accepted && !string.IsNullOrEmpty(graph.states[0].label)
+            && graph.states[0].DisplayName == graph.states[0].label,
+            "single-state fleet behavior graph validates with one shared display name even before language setup");
+
+        var unreachable = new FleetBehaviorGraph
+        {
+            initialStateId = "follow",
+            states = new List<FleetBehaviorState>
+            {
+                new FleetBehaviorState { id = "follow" },
+                new FleetBehaviorState { id = "orphan" }
+            }
+        };
+        Check(!unreachable.Validate().Accepted,
+            "fleet graph validation rejects unreachable states without imposing a count cap");
+
+        var large = new FleetBehaviorGraph { initialStateId = "s0" };
+        for (int i = 0; i < 300; i++)
+        {
+            var state = new FleetBehaviorState { id = "s" + i };
+            if (i + 1 < 300)
+                state.transitions.Add(new FleetBehaviorTransition
+                {
+                    targetStateId = "s" + (i + 1),
+                    condition = new FleetBehaviorCondition
+                    {
+                        kind = FleetConditionKind.TargetReleased,
+                        target = new FleetTargetSelector { kind = FleetTargetSelectorKind.Self }
+                    }
+                });
+            large.states.Add(state);
+        }
+        Check(large.Validate().Accepted,
+            "fleet graph validation accepts large finite graphs without an arbitrary state limit");
+
+        FleetBehaviorGraph copied = FleetBehaviorGraph.SingleFollowLeader();
+        copied.states[0].config.movementTargetDistance = 123f;
+        copied.states[0].config.collectionTargetDistance = 234f;
+        copied.states[0].config.hostileTargetDistance = 345f;
+        copied.states[0].config.movementTarget.kind = FleetTargetSelectorKind.Self;
+        copied.states[0].config.collectionTarget.kind = FleetTargetSelectorKind.Leader;
+        copied.states[0].config.hostileTarget.kind = FleetTargetSelectorKind.SpecificSpaceObject;
+        copied.states[0].config.hostileTarget.objectId = 99;
+        copied.states[0].config.dockingTarget.kind = FleetTargetSelectorKind.Self;
+        copied.states[0].config.objectFilter.types.Add("Natural");
+        string clipboard = FleetBehaviorGraphFile.Copy(copied, "clipboard roundtrip");
+        FleetBehaviorGraphDocument pasted = FleetBehaviorGraphFile.Paste(clipboard);
+        Check(pasted.graph.Validate().Accepted
+            && pasted.graph.states[0].config.movementTargetDistance == 123f
+            && pasted.graph.states[0].config.collectionTargetDistance == 234f
+            && pasted.graph.states[0].config.hostileTargetDistance == 345f
+            && pasted.graph.states[0].config.movementTarget.kind == FleetTargetSelectorKind.Self
+            && pasted.graph.states[0].config.collectionTarget.kind == FleetTargetSelectorKind.Leader
+            && pasted.graph.states[0].config.hostileTarget.kind
+                == FleetTargetSelectorKind.SpecificSpaceObject
+            && pasted.graph.states[0].config.hostileTarget.objectId == 99
+            && pasted.graph.states[0].config.dockingTarget.kind == FleetTargetSelectorKind.Self
+            && pasted.graph.states[0].config.objectFilter.types.SequenceEqual(new[] { "Natural" })
+            && pasted.graph.states[0].config.cargoFilter != null,
+            "copy and paste use the same full Scribe graph document for nested behavior configuration");
+
+        FleetBehaviorGraph missingReference = FleetBehaviorGraph.SingleFollowLeader();
+        FleetBehaviorConfig missingConfig = missingReference.states[0].config;
+        missingConfig.movementTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue };
+        missingConfig.collectionTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 1 };
+        missingConfig.hostileTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 2 };
+        missingConfig.dockingTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 3 };
+        missingReference.states[0].transitions.Add(new FleetBehaviorTransition
+        {
+            targetStateId = "follow",
+            condition = new FleetBehaviorCondition
+            {
+                kind = FleetConditionKind.TargetReleased,
+                target = new FleetTargetSelector
+                    { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 4 }
+            }
+        });
+        Check(missingReference.NormalizeMissingReferences(universe) == 5
+            && missingConfig.Targets().All(target => target.kind == FleetTargetSelectorKind.Leader)
+            && missingReference.states[0].transitions[0].condition.target.kind
+                == FleetTargetSelectorKind.Leader,
+            "each missing behavior-group and condition target independently falls back to leader");
+
+        string catalogRoot = Path.Combine(Path.GetTempPath(), "DeltaV-FleetCatalog-" + Guid.NewGuid());
+        string userRoot = Path.Combine(catalogRoot, "user");
+        string commonRoot = Path.Combine(catalogRoot, "common");
+        Directory.CreateDirectory(Path.Combine(userRoot, "Drones"));
+        Directory.CreateDirectory(Path.Combine(commonRoot, "Drones"));
+        string userOverride = Path.Combine(userRoot, "Drones", "Combat.xml");
+        string commonOverride = Path.Combine(commonRoot, "Drones", "Combat.xml");
+        try
+        {
+            File.WriteAllText(userOverride, "user");
+            File.WriteAllText(commonOverride, "common");
+            string[] roots = { userRoot, commonRoot };
+            Check(DeltaVResourceCatalog.ListFiles(roots).SequenceEqual(new[] { "Drones/Combat.xml" })
+                && DeltaVResourceCatalog.Resolve(roots, "Drones/Combat.xml", "test") == userOverride,
+                "shared resource catalog recursively merges paths and gives user files precedence");
+            bool escaped = false;
+            try { DeltaVResourceCatalog.Resolve(roots, "../escape.xml", "test"); }
+            catch (ArgumentException) { escaped = true; }
+            Check(escaped, "shared resource catalog rejects relative path escape");
+        }
+        finally
+        {
+            File.Delete(userOverride);
+            File.Delete(commonOverride);
+            Directory.Delete(Path.Combine(userRoot, "Drones"));
+            Directory.Delete(Path.Combine(commonRoot, "Drones"));
+            Directory.Delete(userRoot);
+            Directory.Delete(commonRoot);
+            Directory.Delete(catalogRoot);
+        }
+
+        FleetBehaviorGraph invalidDistance = FleetBehaviorGraph.SingleFollowLeader();
+        invalidDistance.states[0].config.collectionTargetDistance = float.NaN;
+        Check(!invalidDistance.Validate().Accepted,
+            "fleet graph rejects non-finite behavior distances");
+        FleetBehaviorGraph invalidThreshold = FleetBehaviorGraph.SingleFollowLeader();
+        invalidThreshold.states[0].transitions.Add(new FleetBehaviorTransition
+        {
+            targetStateId = "follow",
+            condition = new FleetBehaviorCondition
+                { kind = FleetConditionKind.CargoAbove, threshold = float.PositiveInfinity }
+        });
+        Check(!invalidThreshold.Validate().Accepted,
+            "fleet graph rejects non-finite condition thresholds");
+
+        var deep = new FleetBehaviorCondition { kind = FleetConditionKind.TargetReleased };
+        for (int i = 0; i < 2000; i++)
+            deep = new FleetBehaviorCondition
+            {
+                kind = FleetConditionKind.All,
+                children = new List<FleetBehaviorCondition> { deep }
+            };
+        FleetBehaviorCondition deepClone = deep.Clone();
+        Check(deep.Validate().Accepted && deepClone.Validate().Accepted && !deepClone.Evaluate(),
+            "condition validation, cloning and evaluation accept deep finite trees without an arbitrary depth limit");
+
+        var personnelGraph = FleetBehaviorGraph.SingleFollowLeader();
+        personnelGraph.states[0].config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
+        Check(personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
+            "personnel may coordinate with its leader through the shared hostile-response mode");
+        personnelGraph.states[0].config.hostileResponse = FleetHostileResponse.PursueIndependently;
+        Check(personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
+            "personnel may independently pursue through the shared hostile-response mode");
+        personnelGraph.states[0].config.collection = FleetCollectionMode.CollectMatchingCargo;
+        Check(!personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
+            "personnel keeps only execution-specific collection and target-search restrictions");
+
+        var leader = new DriveSubject(0, 201, DriveSubjectKind.Foundation);
+        var follower = new DriveSubject(0, 202, DriveSubjectKind.Shuttle);
+        bool cargoHigh = false;
+        int transitions = 0;
+        var cargo = new FleetBehaviorCondition
+        {
+            kind = FleetConditionKind.CargoAbove,
+            target = new FleetTargetSelector { kind = FleetTargetSelectorKind.Self },
+            threshold = 1f
+        };
+        var recall = new FleetBehaviorCondition { kind = FleetConditionKind.TargetRecalled };
+        var root = new FleetBehaviorCondition
+        {
+            kind = FleetConditionKind.All,
+            children = new List<FleetBehaviorCondition> { cargo, recall }
+        };
+        var command = new FleetCommandState
+        {
+            behavior = new FleetBehaviorGraph
+            {
+                initialStateId = "work",
+                states = new List<FleetBehaviorState>
+                {
+                    new FleetBehaviorState
+                    {
+                        id = "work",
+                        transitions = new List<FleetBehaviorTransition>
+                        {
+                            new FleetBehaviorTransition { targetStateId = "home", condition = root }
+                        }
+                    },
+                    new FleetBehaviorState { id = "home" }
+                }
+            },
+            activeStateId = "work"
+        };
+        var hub = new FleetEventHub();
+        using var signals = new FleetBehaviorSignalService(universe, hub, follower, () => leader,
+            condition => condition.kind == FleetConditionKind.CargoAbove && cargoHigh,
+            (_, _, _) => transitions++);
+        signals.Bind(command);
+        hub.Publish(FleetEventKind.RecallRequested, leader);
+        Check(command.activeStateId == "work" && transitions == 0,
+            "recall pulse cannot satisfy an unmet persistent cargo condition");
+        cargoHigh = true;
+        hub.Publish(FleetEventKind.CargoChanged, follower);
+        Check(command.activeStateId == "work" && transitions == 0,
+            "later cargo change does not reuse an already-finished recall pulse");
+        hub.Publish(FleetEventKind.RecallRequested, leader);
+        Check(command.activeStateId == "home" && transitions == 1,
+            "fresh recall pulse combines with retained cargo fact and transitions once");
+
+        cargoHigh = true;
+        var untouchedRootCommand = new FleetCommandState
+        {
+            behavior = new FleetBehaviorGraph
+            {
+                initialStateId = "work",
+                states = new List<FleetBehaviorState>
+                {
+                    new FleetBehaviorState
+                    {
+                        id = "work",
+                        transitions = new List<FleetBehaviorTransition>
+                        {
+                            new FleetBehaviorTransition
+                            {
+                                targetStateId = "home",
+                                condition = new FleetBehaviorCondition
+                                {
+                                    kind = FleetConditionKind.CargoAbove,
+                                    target = new FleetTargetSelector { kind = FleetTargetSelectorKind.Self }
+                                }
+                            },
+                            new FleetBehaviorTransition
+                            {
+                                targetStateId = "home",
+                                condition = new FleetBehaviorCondition
+                                {
+                                    kind = FleetConditionKind.All,
+                                    children = new List<FleetBehaviorCondition>
+                                    {
+                                        new FleetBehaviorCondition { kind = FleetConditionKind.TargetRecalled },
+                                        new FleetBehaviorCondition
+                                        {
+                                            kind = FleetConditionKind.CargoBelow,
+                                            target = new FleetTargetSelector
+                                                { kind = FleetTargetSelectorKind.Self }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    new FleetBehaviorState { id = "home" }
+                }
+            },
+            activeStateId = "work"
+        };
+        signals.Bind(untouchedRootCommand);
+        hub.Publish(FleetEventKind.RecallRequested, leader);
+        Check(untouchedRootCommand.activeStateId == "work",
+            "an event evaluates only roots whose leaves consumed that signal");
+    }
+}

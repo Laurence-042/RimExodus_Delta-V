@@ -59,5 +59,32 @@ internal static partial class Program
                 && CollisionCalls(applyDocking).Any(call => call.Name == nameof(UniverseManager.SetFocused))
                 && !CollisionCalls(applyDocking).Any(call => call.Name == nameof(UniverseManager.SetFocusedWithCamera)),
             "business handoffs retain selection intent but no longer own camera snapshots");
+
+        Type nativeFrames = typeof(UniverseManager).Assembly.GetType("DeltaV.NativeMapShellRenderer");
+        MethodInfo configureFrames = AccessTools.Method(nativeFrames, "Configure");
+        MethodInfo collectFrames = AccessTools.Method(nativeFrames, "CollectViews");
+        Type customShells = typeof(UniverseManager).Assembly.GetType("DeltaV.MapOverlayRenderer");
+        MethodInfo collectShell = AccessTools.Method(customShells, "CollectShellCommands");
+        MethodInfo drawShell = AccessTools.Method(typeof(ShellRenderer), "DrawObjectShell");
+        MethodInfo drawNativeExtras = AccessTools.Method(typeof(ShellRenderer), "DrawNativeMapExtras");
+        MethodInfo drawNonFocused = AccessTools.Method(typeof(ShellRenderer),
+            nameof(ShellRenderer.DrawNonFocusedShells));
+        Check(configureFrames != null && collectFrames != null
+                && CollisionCalls(configureFrames).Any(call => call.Name == "SetProvider")
+                && CollisionCalls(collectFrames).Any(call => call.DeclaringType == typeof(UnityEngine.Matrix4x4)
+                    && call.Name == "get_identity")
+                && CollisionCalls(collectFrames).Any(call => call.Name == "Add"
+                    && call.DeclaringType?.IsGenericType == true
+                    && call.DeclaringType.GetGenericArguments().Any(type => type.Name == "MapRenderPlan")),
+            "REF original-map provider always contributes the identity frame-host plan");
+        Check(typeof(UniverseManager).GetField("UseNativeMapShellRendering", Private) != null
+                && CollisionCalls(collectFrames).Any(call => call.Name == "TryGetMapDisplayTransform"),
+            "the saved display-mode switch adds nonfocused source maps without gating the host frame");
+        Check(customShells != null && collectShell != null && drawShell != null
+                && drawNativeExtras != null && drawNonFocused != null
+                && CollisionCalls(drawShell).Any(call => call == collectShell)
+                && CollisionCalls(drawNonFocused).Any(call => call == drawShell)
+                && CollisionCalls(drawNonFocused).Any(call => call == drawNativeExtras),
+            "nonfocused ships select REF custom shells or REF original maps at one display-policy boundary");
     }
 }

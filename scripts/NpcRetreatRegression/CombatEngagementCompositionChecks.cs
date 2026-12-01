@@ -54,7 +54,7 @@ internal static partial class Program
         Impact("DeltaV_Impact_CannonVsSubstructure", cannonDef);
         SpaceImpactEffects.ResetCache();
         var cannon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon { projectileDef = cannonDef,
-            launchKineticEnergy = SpaceKinetics.Energy(32, 60), range = 120, intrinsicAimSkill = 20, topTurret = true }, safeFire = false };
+            launchKineticEnergy = SpaceKinetics.Energy(32, 60), range = 120, intrinsicAimSkill = 20, topTurret = true } };
         var gun = AddTestBuilding(own.map, player, 157001, TestBuildingDef("compositionGun"), cannon);
         MoveCombatFixture(gun, new IntVec3(9, 0, 12));
         gun.def.useHitPoints = true; gun.def.fillPercent = 1; Set(typeof(Thing), gun, "hitPointsInt", 300);

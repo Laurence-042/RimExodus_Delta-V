@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using RimWorld;
 using Verse;
+using Verse.AI;
 
 namespace DeltaV
 {
@@ -59,10 +60,16 @@ namespace DeltaV
     {
         internal static bool TryResolveExit(Pawn pawn, out PersonnelExitSite site)
         {
-            site = default;
             Map map = pawn?.Map;
             IntVec3 cell = pawn?.Position ?? IntVec3.Invalid;
-            if (pawn?.Spawned != true || map == null || map.Disposed || !cell.InBounds(map)) return false;
+            if (pawn?.Spawned != true) { site = default; return false; }
+            return TryResolveExitAt(map, cell, out site);
+        }
+
+        private static bool TryResolveExitAt(Map map, IntVec3 cell, out PersonnelExitSite site)
+        {
+            site = default;
+            if (map == null || map.Disposed || !cell.InBounds(map)) return false;
 
             if (MoonPoolUtility.IsMoonPoolAt(map, cell))
             {
@@ -106,6 +113,23 @@ namespace DeltaV
                 && current.portThingId == site.portThingId;
         }
 
+        internal static bool TryFindReachableExit(Pawn pawn, out PersonnelExitSite site)
+        {
+            site = default;
+            Map map = pawn?.Map;
+            if (pawn?.Spawned != true || map == null || map.Disposed) return false;
+            if (TryResolveExit(pawn, out site)) return true;
+            foreach (IntVec3 cell in map.AllCells
+                .OrderBy(candidate => candidate.DistanceToSquared(pawn.Position)))
+            {
+                if (!cell.Walkable(map)) continue;
+                if (!pawn.CanReach(cell, PathEndMode.OnCell, Danger.Deadly)) continue;
+                if (!TryResolveExitAt(map, cell, out site)) continue;
+                return true;
+            }
+            return false;
+        }
+
         internal static bool TryResolveLanding(Map map, IntVec3 cell,
             out PersonnelLandingSite site)
         {
@@ -130,8 +154,7 @@ namespace DeltaV
             out PersonnelLandingSite site)
         {
             site = default;
-            if (map == null || map.Disposed || !cell.InBounds(map) || !cell.Walkable(map)
-                || map.mapPawns.AllPawnsSpawned.Any(p => p.Position == cell)) return false;
+            if (map == null || map.Disposed || !cell.InBounds(map) || !cell.Walkable(map)) return false;
             if (kind == PersonnelAccessKind.MoonPool && MoonPoolUtility.IsMoonPoolAt(map, cell))
             {
                 site = new PersonnelLandingSite(map, cell, kind);

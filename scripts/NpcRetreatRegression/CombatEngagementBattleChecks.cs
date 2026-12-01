@@ -748,7 +748,7 @@ internal static partial class Program
             universe.RegisterObject(item.body);
             var gun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon {
                 projectileDef = laser, range = 120, intrinsicAimSkill = 20, topTurret = true,
-                cooldownTicks = 90, impactScale = item.body == own ? 4 : .25f }, safeFire = false };
+                cooldownTicks = 90, impactScale = item.body == own ? 4 : .25f } };
             var turret = Add(item.body.map, item.faction, new IntVec3(10, 0, 12), TestBuildingDef("battleGun" + id), 300, gun);
             turret.def.fillPercent = 1;
             var traverse = new CompSpaceWeaponTraverse { parent = turret,

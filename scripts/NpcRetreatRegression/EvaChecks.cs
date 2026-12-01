@@ -65,10 +65,12 @@ internal static partial class Program
             && !ship.RequiresHeadingAlignment && !ship.RequiresAngularVelocityMatch,
             "EVA capabilities relax docking orientation and forbid angular motion / intrusion");
         Check(ship.DefaultFireControlMode == ShipFireControlMode.Manual
-            && !ship.SupportsFireControlMode(ShipFireControlMode.Automatic)
-            && ship.SupportsFireControlMode(ShipFireControlMode.Disabled), "EVA exposes only manual / disabled fire control");
+            && ship.SupportsFireControlMode(ShipFireControlMode.Automatic)
+            && ship.SupportsFireControlMode(ShipFireControlMode.Disabled),
+            "EVA defaults to manual while supporting automatic and disabled fire control");
         eva.combat.fireControlMode = ShipFireControlMode.Automatic;
-        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Manual, "unsupported stored mode resolves through ship capability");
+        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Automatic,
+            "EVA accepts automatic fire control as a first-class mode");
         eva.combat.fireControlMode = ShipFireControlMode.Manual;
 
         var properties = new CompProperties_VirtualWeapons();
@@ -141,8 +143,9 @@ internal static partial class Program
             !universe.Weapons.ApplyControl(w, body, new WeaponControlCommand(new Vector2(3, 3), true))),
             "shared fire-control toggle disables every mounted tool at the execution boundary");
         universe.Controls.ToggleFireControl(ship);
-        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Manual
-            && groups == (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary), "EVA toggle skips automatic and preserves groups");
+        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Automatic
+            && groups == (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary),
+            "EVA fire-control cycle includes automatic mode and preserves groups");
         CheckEvaGeometry(ship, body);
         CheckEvaEffects(universe);
         CheckEvaCargo(universe, eva, weapons[2]);
@@ -195,15 +198,16 @@ internal static partial class Program
                 }
                 foreach (bool armed in new[] { true, false })
                 {
-                    // 自动任务：无 + 停火, not under manual control.
+                    // No automatic task + hold fire, not under manual control.
                     universe.Pilot.Exit(universe);
                     eva.combat.weaponsArmed = armed;
                     eva.combat.fireControlMode = ShipFireControlMode.Disabled;
                     universe.Controls.ActivateFocusedVessel(body.map);
                     Check(universe.Pilot.PilotedTarget(universe).Identity == ship.Identity,
                         $"focusing an idle EVA enters manual piloting through the real selection and entry paths (loaded={loaded}, armed={armed})");
-                    Check(eva.combat.weaponsArmed && ship.EffectiveFireControlMode == ShipFireControlMode.Manual,
-                        $"focusing an idle EVA enables combat and manual fire control (loaded={loaded}, armed={armed})");
+                    Check(eva.combat.weaponsArmed == armed
+                        && ship.EffectiveFireControlMode == ShipFireControlMode.Manual,
+                        $"focusing an idle EVA selects manual fire control without changing armament (loaded={loaded}, armed={armed})");
                 }
             }
             universe.Pilot.Exit(universe);

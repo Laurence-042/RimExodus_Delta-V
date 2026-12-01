@@ -323,7 +323,7 @@ namespace DeltaV
                 var shot = SpaceWeaponBallistics.Read(weapon, frame, energy, true);
                 if (!energy.ready || !weapon.MagazineAvailable(shot.magazine)) continue;
                 var props = shot.aim.Projectile?.GetCompProperties<CompProperties_SpaceProjectile>();
-                if (props == null || !props.guided && !SpaceWeaponShot.HasClearFixedPath(weapon, weapon.Layout.acceleration)) continue;
+                if (props == null || !props.guided && !ShipFireSafety.HasClearFixedPath(weapon, weapon.Layout.acceleration)) continue;
                 float damage = SpaceWeaponBallistics.ExpectedDamage(weapon, shot);
                 if (damage <= 0f) continue;
                 var traverse = weapon.parent.TryGetComp<CompSpaceWeaponTraverse>();

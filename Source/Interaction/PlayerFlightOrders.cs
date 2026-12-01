@@ -12,7 +12,8 @@ namespace DeltaV
         Sync,
         Combat,
         Navigate,
-        SoftDock
+        SoftDock,
+        Fleet
     }
 
     internal readonly struct PlayerNavigationTarget
@@ -101,6 +102,7 @@ namespace DeltaV
             PlayerAutoTaskKind.Combat => "DeltaV_AutoCombat".Translate(),
             PlayerAutoTaskKind.Navigate => "DeltaV_AutoNavigate".Translate(),
             PlayerAutoTaskKind.SoftDock => "DeltaV_AutoSoftDock".Translate(),
+            PlayerAutoTaskKind.Fleet => "DeltaV_AutoFleet".Translate(),
             _ => "DeltaV_AutoDrift".Translate()
         };
 
@@ -157,9 +159,14 @@ namespace DeltaV
                 new FloatMenuOption(TaskName(PlayerAutoTaskKind.Navigate),
                     () => universe.Pilot.BeginNavigationTargeting(panelTarget))
             };
+            bool hasFleetLeader = universe.Fleets.TryGetParent(OwnerId, out _);
+            if (hasFleetLeader)
+                options.Insert(1, new FloatMenuOption(TaskName(PlayerAutoTaskKind.Fleet),
+                    () => universe.Controls.SelectPlayerAutoTask(panelTarget.Vessel,
+                        PlayerAutoTaskKind.Fleet)));
             if (panelTarget.Vessel.IsPersonnel)
             {
-                options.RemoveAt(1); // personnel do not run ship-scale automatic combat tactics
+                options.RemoveAt(hasFleetLeader ? 2 : 1); // personnel do not run ship-scale automatic combat tactics
                 Find.WindowStack.Add(new FloatMenu(options));
                 return;
             }
@@ -189,6 +196,21 @@ namespace DeltaV
             navigationTarget = navigation;
             taskRevision++;
             if (activate && !ManualControl) ResumeAutoTask();
+            universe.Controls.ReconcileOwner(OwnerId);
+        }
+
+        /// <summary>
+        /// Restores an identity-owned automatic intent when a controllable flight representation
+        /// first appears. Unlike a player order this runs inside control-slot binding, so it must
+        /// not detach, resume or recursively reconcile the slot being constructed.
+        /// </summary>
+        internal bool InitializeAutoTask(PlayerAutoTaskKind next)
+        {
+            if (autoTask != PlayerAutoTaskKind.Drift || next == PlayerAutoTaskKind.Drift) return false;
+            autoTask = next;
+            navigationTarget = default;
+            taskRevision++;
+            return true;
         }
 
         internal void ClearAutoTask(PlayerAutoTaskKind expected)
@@ -248,6 +270,9 @@ namespace DeltaV
                     break;
                 case PlayerAutoTaskKind.SoftDock:
                     universe.SoftDock.ResumeSteeringFor(OwnerId);
+                    break;
+                case PlayerAutoTaskKind.Fleet:
+                    universe.Controls.ReconcileOwner(OwnerId);
                     break;
             }
         }

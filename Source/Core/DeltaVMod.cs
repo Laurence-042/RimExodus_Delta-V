@@ -307,6 +307,10 @@ namespace DeltaV
             list.CheckboxLabeled("DeltaV_SettingsLogCombat".Translate(), ref Settings.logCombat);
             list.CheckboxLabeled("DeltaV_SettingsLogAI".Translate(), ref Settings.logAI,
                 "DeltaV_SettingsLogAITip".Translate());
+            list.CheckboxLabeled("DeltaV_SettingsLogFleet".Translate(), ref Settings.logFleet,
+                "DeltaV_SettingsLogFleetTip".Translate());
+            list.CheckboxLabeled("DeltaV_SettingsLogEventHub".Translate(), ref Settings.logEventHub,
+                "DeltaV_SettingsLogEventHubTip".Translate());
             list.CheckboxLabeled("DeltaV_SettingsLogDevelopment".Translate(), ref Settings.logDevelopment,
                 "DeltaV_SettingsLogDevelopmentTip".Translate());
             list.CheckboxLabeled("DeltaV_SettingsLogPerformance".Translate(), ref Settings.logPerformance,

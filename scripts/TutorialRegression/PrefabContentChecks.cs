@@ -623,15 +623,16 @@ internal static partial class Program
             string[] roots = { local, shipped };
             Check(MapPrefab.ListPrefabFiles(roots).SequenceEqual(new[] { "Ships/Cargo.xml", "Shipyard.xml" }),
                 "catalog merges shipped and local assets once with portable paths");
-            Type treeType = typeof(MapPrefab).Assembly.GetType("DeltaV.PrefabTreeNode");
+            Type treeType = typeof(MapPrefab).Assembly.GetType("DeltaV.DeltaVResourceTreeNode");
             var tree = (TreeNode)HarmonyLib.AccessTools.Method(treeType, "Build",
-                new[] { typeof(IEnumerable<string>), typeof(int) }).Invoke(null,
-                new object[] { MapPrefab.ListPrefabFiles(roots), TreeOpenMasks.Default });
+                new[] { typeof(IEnumerable<string>), typeof(IEnumerable<string>), typeof(int) }).Invoke(null,
+                new object[] { MapPrefab.ListPrefabFiles(roots), MapPrefab.ListPrefabFiles(roots),
+                    TreeOpenMasks.Default });
             TreeNode ships = tree.children.Single(node =>
                 (string)HarmonyLib.AccessTools.Field(treeType, "label").GetValue(node) == "Ships");
             Check(ships.IsOpen(TreeOpenMasks.Default) && ships.children.Count == 1
                 && !ships.children[0].Openable,
-                "prefab selector builds an initially expanded native TreeNode directory with file leaves");
+                "shared resource selector builds an initially expanded native TreeNode directory with file leaves");
             Check(MapPrefab.ResolveRelativePath(roots, "Shipyard.xml") == a, "local override precedes shipped prefab");
             File.Delete(a);
             Check(MapPrefab.ResolveRelativePath(roots, "Shipyard.xml") == b, "catalog falls back to shipped prefab");

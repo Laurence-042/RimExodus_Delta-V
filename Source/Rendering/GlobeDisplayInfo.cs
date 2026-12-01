@@ -7,7 +7,7 @@ using Verse;
 
 namespace DeltaV
 {
-    /// <summary>Numerical display facts retained only while the source Map is unloaded.</summary>
+    /// <summary>Archive member facts shared by globe display and identity-sensitive services.</summary>
     public sealed class GlobeDisplaySummary : IExposable
     {
         public float area = -1f, environmentArea;
@@ -35,16 +35,23 @@ namespace DeltaV
     {
         public int key;
         public bool shuttle, station;
+        public DriveSubjectKind kind;
         public GlobeArmament armament = GlobeArmament.Unknown;
         public string label;
         public Faction faction;
         public Vector2 localCenter;
         public float localAngle, area;
+        public int fleetParentKey, fleetChildCount;
+        public DriveSubjectKind fleetParentKind;
+        public string fleetStateId;
+        public bool fleetEnabled;
+        internal DriveSubject Identity => new DriveSubject(0, key, kind);
         internal GlobeShipSummary Snapshot() => (GlobeShipSummary)MemberwiseClone();
         public void ExposeData()
         {
             Scribe_Values.Look(ref key, "key");
             Scribe_Values.Look(ref shuttle, "shuttle");
+            Scribe_Values.Look(ref kind, "kind", DriveSubjectKind.Foundation);
             Scribe_Values.Look(ref station, "station");
             Scribe_Values.Look(ref armament, "armament", GlobeArmament.Unknown);
             Scribe_Values.Look(ref label, "label");
@@ -52,6 +59,11 @@ namespace DeltaV
             Scribe_Values.Look(ref localCenter, "localCenter");
             Scribe_Values.Look(ref localAngle, "localAngle");
             Scribe_Values.Look(ref area, "area");
+            Scribe_Values.Look(ref fleetParentKey, "fleetParentKey");
+            Scribe_Values.Look(ref fleetParentKind, "fleetParentKind", DriveSubjectKind.Foundation);
+            Scribe_Values.Look(ref fleetChildCount, "fleetChildCount");
+            Scribe_Values.Look(ref fleetStateId, "fleetStateId");
+            Scribe_Values.Look(ref fleetEnabled, "fleetEnabled");
         }
     }
 
@@ -300,7 +312,8 @@ namespace DeltaV
                     {
                         if (cells.Count == 0) PlanetGlobeRenderer.ReleaseSilhouette(map, ship.Identity);
                         member.entry = new GlobeDisplayEntry { owner = obj,
-                            ship = new GlobeShipSummary { key = ship.Identity.key, shuttle = ship is ShuttleShip, area = cells.Count },
+                            ship = new GlobeShipSummary { key = ship.Identity.key, kind = ship.Identity.kind,
+                                shuttle = ship is ShuttleShip, area = cells.Count },
                             cells = cells, area = cells.Count, mapAnchor = anchor, craft = true,
                             projectionSide = ProjectionSide(cells, anchor) };
                     }
@@ -314,6 +327,12 @@ namespace DeltaV
                 facts.faction = ship.Faction;
                 facts.localCenter = SpaceTransform.MapToShipLocal(map, anchor);
                 facts.localAngle = ship.FrameAngle;
+                FleetNodeView fleet = universe.Fleets.Node(ship.Identity);
+                facts.fleetParentKey = fleet.Parent.key;
+                facts.fleetParentKind = fleet.Parent.kind;
+                facts.fleetChildCount = fleet.Command?.members?.Count ?? 0;
+                facts.fleetStateId = fleet.Command?.activeStateId;
+                facts.fleetEnabled = fleet.Command?.enabled == true;
                 facts.station = member.entry.station = false;
                 info.entries.Add(member.entry);
                 summary.ships.Add(facts);

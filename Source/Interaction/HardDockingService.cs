@@ -16,10 +16,13 @@ namespace DeltaV
     {
         internal readonly IntVec3 cell;
         internal readonly object state;
-        internal HardDockingDestination(IntVec3 cell, object state = null)
+        internal readonly HardDockingCompletion? completion;
+        internal HardDockingDestination(IntVec3 cell, object state = null,
+            HardDockingCompletion? completion = null)
         {
             this.cell = cell;
             this.state = state;
+            this.completion = completion;
         }
     }
 
@@ -100,6 +103,7 @@ namespace DeltaV
             internal Func<SpacePose, SpacePose> reference;
             internal CompSpaceWeapon captureTether;
             internal int captureToken;
+            internal HardDockingCompletion completion;
         }
 
         internal HardDockingService(UniverseManager universe) { this.universe = universe; }
@@ -120,15 +124,17 @@ namespace DeltaV
                 new List<KeyValuePair<int, Operation>>(active))
             {
                 Operation operation = pair.Value;
-                if (operation.executor.Completion != HardDockingCompletion.Arrival
-                    || operation.captureTether == null) continue;
+                if (operation.completion != HardDockingCompletion.Arrival) continue;
                 SpaceObject source = universe.ObjectById(pair.Key);
                 SpaceObject target = universe.ObjectById(operation.targetId);
-                if (source == null || target == null || !ArrivalValid(source, operation))
+                DriveSubject subject = DriveSubject.Of(operation.executor.Vessel);
+                if (source == null || target == null || !ArrivalValid(source, operation)
+                    || !universe.Autopilot.IsFollowing(subject, operation.reference))
                 {
                     Cancel(pair.Key, source);
                     continue;
                 }
+                if (operation.captureTether == null) continue;
                 Vector2 mapPoint = new Vector2(operation.destination.cell.x + .5f,
                     operation.destination.cell.z + .5f);
                 Vector2 arrivalLocal = SpaceTransform.MapToShipLocal(target.map, mapPoint);
@@ -215,6 +221,10 @@ namespace DeltaV
                     resolved.Container, resolved.Container.map, resolved.Pose.position);
                 if (!executor.TryResolveTarget(resolved.Container, point, out destination)) return false;
             }
+            HardDockingCompletion completion = destination.completion ?? executor.Completion;
+            if (completion == HardDockingCompletion.Arrival)
+                target = CombatTarget.ForContainer(resolved.Container,
+                    new Vector2(destination.cell.x + .5f, destination.cell.z + .5f));
             universe.Autopilot.Detach(DriveSubject.Of(PilotTarget.Of(vessel)), "hard docking intercept");
             if (universe.Pilot.PilotedTarget(universe).Identity == vessel.Identity)
                 universe.Pilot.Exit(universe);
@@ -226,19 +236,20 @@ namespace DeltaV
                 targetId = resolved.Container.objectId,
                 targetVersion = resolved.Container.RepresentationVersion,
                 destination = destination,
-                captureTether = executor.CaptureTether
+                captureTether = executor.CaptureTether,
+                completion = completion
             };
             if (operation.captureTether != null)
             {
                 operation.captureToken = nextCaptureToken++;
                 if (nextCaptureToken <= 0) nextCaptureToken = 1;
             }
-            bool engaged = executor.Completion == HardDockingCompletion.Collision
+            bool engaged = operation.completion == HardDockingCompletion.Collision
                 ? universe.Projectiles.AdoptHardDocker(source, executor, target)
                 : EngageArrival(source, operation);
             if (!engaged) return false;
             active[source.objectId] = operation;
-            if (executor.Completion == HardDockingCompletion.Arrival)
+            if (operation.completion == HardDockingCompletion.Arrival)
                 executor.NotifyHardDockingActive(true);
             Messages.Message("DeltaV_HardDockEngaged".Translate(resolved.Container.label),
                 MessageTypeDefOf.NeutralEvent, false);
@@ -299,7 +310,7 @@ namespace DeltaV
         private void Cancel(int sourceId, SpaceObject source)
         {
             if (!active.TryGetValue(sourceId, out Operation operation)) return;
-            if (operation.executor.Completion == HardDockingCompletion.Collision)
+            if (operation.completion == HardDockingCompletion.Collision)
                 universe.Projectiles.ReleaseHardDocker(source);
             else ReleaseArrival(source, operation, sourceId);
         }

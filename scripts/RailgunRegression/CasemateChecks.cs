@@ -150,7 +150,7 @@ internal static partial class Program
             Check(!universe.Weapons.ApplyControl(weapon, hull, aim) && casemateReject == WeaponReject.Safety && mag.HeadCount == 10
                 && mag.PropellantCount == 10 && universe.Projectiles.InFlightCount == 0,
                 "hull safety rejects the entire fan with no expenditure");
-            weapon.safeFire = false;
+            console.combat.avoidFriendlyFire = false;
             bool fired = universe.Weapons.ApplyControl(weapon, hull, aim);
             Check(fired && mag.HeadCount == 9 && mag.PropellantCount == 9 && tune.RemainingTicks == tune.Settings.defaultInterval
                 && universe.Projectiles.InFlightCount == 5 && casemateVisuals == 1,

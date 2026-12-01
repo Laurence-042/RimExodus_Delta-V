@@ -34,7 +34,8 @@ namespace DeltaV
             CommonDocument shared = MapPrefabs.Capture(map, new CellSelection(selected), name,
                 include: thing => ShouldExportThing(thing, plants, blights),
                 order: OrderExportThings);
-            string target = Path.Combine(MapPrefab.PrefabDirectory, name + ".xml");
+            string target = new DeltaVResourceCatalog("Map prefab", "Prefabs", "Prefabs")
+                .ExportPath(name);
             path = ExportFileService.Write("map prefab", target, shared.Save, UniverseManager.MapTag(map));
             return shared;
         }
@@ -104,7 +105,13 @@ namespace DeltaV
                 BeforeSpawn = (thing, entry, root, rotation) =>
                 {
                     if (thing.TryGetComp<CompDeltaVPilotConsole>() is { } console)
-                    { console.shipId = -1; console.isMain = false; }
+                    {
+                        ClearExternalFleetLinks(console.fleetCommand);
+                        console.shipId = -1;
+                        console.isMain = false;
+                    }
+                    if (thing.TryGetComp<CompSpaceShuttle>() is { } shuttle)
+                        ClearExternalFleetLinks(shuttle.fleetCommand);
                     foreach (CompSpaceWeapon weapon in CompSpaceWeapon.On(thing as ThingWithComps))
                     {
                         weapon.ResetPrefabIdentity();
@@ -171,6 +178,32 @@ namespace DeltaV
                             finalizeElapsed, workBefore, structure.Topology.WorkOf(map));
                 }
             }
+        }
+
+        private static void ClearExternalFleetLinks(FleetCommandState command)
+        {
+            if (command == null) return;
+            command.members?.Clear();
+            foreach (FleetBehaviorState state in command.behavior?.states
+                ?? Enumerable.Empty<FleetBehaviorState>())
+            {
+                foreach (FleetTargetSelector target in state.config?.Targets()
+                    ?? Enumerable.Empty<FleetTargetSelector>())
+                    ClearSpecificTarget(target);
+                foreach (FleetBehaviorTransition edge in state.transitions
+                    ?? Enumerable.Empty<FleetBehaviorTransition>())
+                    foreach (FleetBehaviorCondition condition in edge.condition?.Traverse()
+                        ?? Enumerable.Empty<FleetBehaviorCondition>())
+                        ClearSpecificTarget(condition.target);
+            }
+            command.Touch();
+        }
+
+        private static void ClearSpecificTarget(FleetTargetSelector target)
+        {
+            if (target?.kind != FleetTargetSelectorKind.SpecificSpaceObject) return;
+            target.kind = FleetTargetSelectorKind.Leader;
+            target.objectId = 0;
         }
 
     }

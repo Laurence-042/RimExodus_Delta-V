@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <LanguageData>
+  <DeltaV_AutoFleet>服从主舰</DeltaV_AutoFleet>
   <DeltaV_PilotNeedShipFocus>请先聚焦到一艘飞船的地图。</DeltaV_PilotNeedShipFocus>
   <DeltaV_PilotOn>已开始手动驾驶：{0}</DeltaV_PilotOn>
   <DeltaV_PilotOff>已停止手动驾驶：{0}</DeltaV_PilotOff>
@@ -104,6 +105,10 @@
   <DeltaV_SettingsLogCombat>日志：战斗事件（发射/命中/拦截/跳弹/放行）</DeltaV_SettingsLogCombat>
   <DeltaV_SettingsLogAI>日志：AI 决策与机动</DeltaV_SettingsLogAI>
   <DeltaV_SettingsLogAITip>记录自动战斗的目标、规则、换位进度、路线阻挡和飞控执行变化。排查机动只需开启此项，可用 [DeltaV:AI] 筛选。</DeltaV_SettingsLogAITip>
+  <DeltaV_SettingsLogFleet>日志：舰队自动机</DeltaV_SettingsLogFleet>
+  <DeltaV_SettingsLogFleetTip>记录舰队条件更新、状态迁移、意图仲裁和执行结果。可用 [DeltaV:Fleet] 筛选。</DeltaV_SettingsLogFleetTip>
+  <DeltaV_SettingsLogEventHub>日志：EventHub 事件</DeltaV_SettingsLogEventHub>
+  <DeltaV_SettingsLogEventHubTip>记录统一事件信封、分发顺序及 eventId／traceId／causeEventId 因果链。可用 [DeltaV:EventHub] 筛选。</DeltaV_SettingsLogEventHubTip>
   <DeltaV_SettingsLogDevelopment>日志：开发调试</DeltaV_SettingsLogDevelopment>
   <DeltaV_SettingsLogDevelopmentTip>通用临时排障日志，记录当前正在调试的问题。可用 [DeltaV:Development] 筛选日志。</DeltaV_SettingsLogDevelopmentTip>
   <DeltaV_SettingsLogPerformance>性能分析：每 5 秒输出探针</DeltaV_SettingsLogPerformance>
@@ -394,7 +399,7 @@
   <DeltaV_FireControlManual>手动集火</DeltaV_FireControlManual>
   <DeltaV_ManualFireStandard>常规</DeltaV_ManualFireStandard>
   <DeltaV_ManualFirePrecisionStrike>精确打击</DeltaV_ManualFirePrecisionStrike>
-  <DeltaV_PanelFireControlTip>武装启用后选择自动、手动集火或停火。手动集火下拉可选常规或精确打击；精确打击会在鼠标指定距离尝试命中非太空地形。手动时左键射击主套激活组，右键射击副套激活组。停火仍保持武装、供电和炮手岗位，但停止所有武器，包括点防和持续工具；武器组设置不变。EVA 仅支持手动与停火。</DeltaV_PanelFireControlTip>
+  <DeltaV_PanelFireControlTip>武装启用后选择自动、手动集火或停火。手动集火下拉可选常规或精确打击；精确打击会在鼠标指定距离尝试命中非太空地形。手动时左键射击主套激活组，右键射击副套激活组。停火仍保持武装、供电和炮手岗位，但停止所有武器，包括点防和持续工具；武器组设置不变。人员与 EVA 也支持自动火控。</DeltaV_PanelFireControlTip>
   <DeltaV_PanelAutoManeuver>自动战斗机动：{0}</DeltaV_PanelAutoManeuver>
   <DeltaV_PanelAutoManeuverTip>自动围绕敌对飞船选择战斗站位。开启时替换现有自动驾驶任务（包括对接或航点制导），但保留对接计划；驾驶键可接管手操。读档后此开关复位。</DeltaV_PanelAutoManeuverTip>
   <DeltaV_PanelWeaponGroupTip>{0}套 第 {1} 组。点击切换该组是否激活；只有激活组会被射击，人手不足时也会优先分配炮手。</DeltaV_PanelWeaponGroupTip>
@@ -466,8 +471,9 @@
   <DeltaV_RailAcceleratorStatus>本发加速段：{0}</DeltaV_RailAcceleratorStatus>
   <DeltaV_RailAcceleratorActive>电量充足，本发可加速</DeltaV_RailAcceleratorActive>
   <DeltaV_RailAcceleratorSkipped>未连接或电量不足，本发不加速</DeltaV_RailAcceleratorSkipped>
-  <DeltaV_SafeFire>舱壁安全限制</DeltaV_SafeFire>
-  <DeltaV_SafeFireTip>炮廓炮的低位射线可能被本船舱壁挡住。关闭后，炮弹可击中本船。</DeltaV_SafeFireTip>
+  <DeltaV_AvoidFriendlyFireOn>避免误射友方：开</DeltaV_AvoidFriendlyFireOn>
+  <DeltaV_AvoidFriendlyFireOff>避免误射友方：关</DeltaV_AvoidFriendlyFireOff>
+  <DeltaV_AvoidFriendlyFireTip>启用时，低位或固定射界武器不会穿过本船船壳开火；自动火控还会在弹道将命中同阵营或盟友的空间对象时停火。</DeltaV_AvoidFriendlyFireTip>
   <DeltaV_PointDefenseTargets>配置近防目标</DeltaV_PointDefenseTargets>
   <DeltaV_PointDefenseProjectiles>导弹／有图弹体</DeltaV_PointDefenseProjectiles>
   <DeltaV_PointDefenseShuttles>穿梭机</DeltaV_PointDefenseShuttles>
@@ -593,7 +599,7 @@
   <DeltaV_MissileMagazineStored>导弹：{0} / {1}</DeltaV_MissileMagazineStored>
   <DeltaV_MissileMagazineCountEntry>{0}：{1}</DeltaV_MissileMagazineCountEntry>
   <DeltaV_CoordinateGridToggle>显示宇宙坐标网格</DeltaV_CoordinateGridToggle>
-  <DeltaV_NativeMapShellToggle>使用真实地图绘制非聚焦船体：开启后由 REF 在原版地图绘制回调中显示完整地图内容，不再使用 Delta-V 自定义船壳。默认关闭，状态随当前存档保存。</DeltaV_NativeMapShellToggle>
+    <DeltaV_NativeMapShellToggle>使用 REF 原样地图绘制非聚焦船体：开启后显示源 Map 的完整原版内容；关闭后使用 REF 自定义地图绘制 Delta-V 船壳。两种模式共用同一 REF 后端，状态随当前存档保存。</DeltaV_NativeMapShellToggle>
   <DeltaV_SettingsCoordinateGridTransparency>坐标网格透明度：{0}</DeltaV_SettingsCoordinateGridTransparency>
   <DeltaV_SettingsResetUiPanel>重置左侧面板布局</DeltaV_SettingsResetUiPanel>
   <DeltaV_CombatAIEdit>编辑战斗策略</DeltaV_CombatAIEdit>

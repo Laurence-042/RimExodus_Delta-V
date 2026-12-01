@@ -108,6 +108,7 @@ namespace DeltaV
             stationTrade?.Forget(previous.map);
             PlanetGlobeRenderer.InvalidateSilhouette(previous.map);
             objects[index] = current;
+            fleetMining?.Invalidate();
             globeNavigation?.InvalidateEntries();
             if (objectById != null) objectById[current.objectId] = current;
             if (objectByMap != null)
@@ -130,6 +131,8 @@ namespace DeltaV
                 foreach (ShipBase ship in current.Ships) Controls.For(ship);
             }
             MapStates.NotifyRepresentationChanged(previous, current);
+            fleets?.NotifyRepresentationChanged(previous, current);
+            controls?.NotifyRepresentationReady(current);
             try { Autopilot.Detach(previous); previous.ClearDrive(); }
             catch (Exception ex) { Log.Error($"[DeltaV] Representation #{current.objectId} changed, but old drive cleanup failed: {ex}"); }
             finally
@@ -152,6 +155,26 @@ namespace DeltaV
         [NonSerialized] private MapTransitionCoordinator mapTransitions;
         internal MapTransitionCoordinator MapTransitions =>
             mapTransitions ??= new MapTransitionCoordinator(this);
+
+        private List<FleetRecoveryProposal> fleetRecoveries = new List<FleetRecoveryProposal>();
+        internal List<FleetRecoveryProposal> FleetRecoveries =>
+            fleetRecoveries ??= new List<FleetRecoveryProposal>();
+        [NonSerialized] private FleetEventHub fleetEvents;
+        internal FleetEventHub FleetEvents => fleetEvents ??= new FleetEventHub(this);
+        [NonSerialized] private FleetCommandService fleets;
+        internal FleetCommandService Fleets => fleets ??= new FleetCommandService(this);
+        [NonSerialized] private FleetPlanner fleetPlanner;
+        internal FleetPlanner FleetPlanner => fleetPlanner ??= new FleetPlanner(this);
+        [NonSerialized] private FleetMiningService fleetMining;
+        internal FleetMiningService FleetMining => fleetMining ??= new FleetMiningService(this);
+        [NonSerialized] private FleetFormationService fleetFormation;
+        internal FleetFormationService FleetFormation =>
+            fleetFormation ??= new FleetFormationService(this);
+        [NonSerialized] private FleetDroneService fleetDrones;
+        internal FleetDroneService FleetDrones => fleetDrones ??= new FleetDroneService();
+        [NonSerialized] private FleetLaunchFollowerService fleetLaunchFollowers;
+        internal FleetLaunchFollowerService FleetLaunchFollowers =>
+            fleetLaunchFollowers ??= new FleetLaunchFollowerService(this);
 
         [NonSerialized] private ShipStructureIndex shipStructure;
         internal ShipStructureIndex ShipStructure => shipStructure ??= new ShipStructureIndex(
@@ -287,6 +310,7 @@ namespace DeltaV
         internal bool ConfirmSplitWarnings = true;
         internal bool ShowWeaponArcOverlay;
         internal bool ShowCollisionDebugOverlay;
+        // 非聚焦显示策略：两种路径都由 REF 提供，不是后端选择。
         internal bool UseNativeMapShellRendering;
         [NonSerialized] private OrbitalWorkService worksites;
         public OrbitalWorkService Worksites => worksites ?? (worksites = new OrbitalWorkService(this));
@@ -552,6 +576,7 @@ namespace DeltaV
                 }
             }
             objects.Add(obj);
+            fleetMining?.Invalidate();
             objectById?.Add(obj.objectId, obj);
             if (obj.map != null && objectByMap != null) objectByMap[obj.map] = obj;
             if (obj.map != null && obj.map == Find.CurrentMap) ApplyCameraZoomScope();
@@ -567,6 +592,8 @@ namespace DeltaV
             }
             MapStates.NotifyObjectRegistered(obj);
             Personnel.NotifyRegistered(obj);
+            fleets?.NotifyObjectRegistered(obj);
+            controls?.NotifyRepresentationReady(obj);
             return true;
         }
 
@@ -590,6 +617,8 @@ namespace DeltaV
             Projectiles.NotifyContainerRemoving(obj);
             tractorLinks?.ForgetObject(obj.objectId);
             objects.Remove(obj);
+            fleetMining?.Invalidate();
+            fleets?.NotifyObjectUnregistered(obj);
             globeNavigation?.ForgetObject(obj.objectId);
             if (globeNavigation == null) globeBookmarks?.RemoveAll(b => b.objectId == obj.objectId);
             objectById?.Remove(obj.objectId);
@@ -794,6 +823,8 @@ namespace DeltaV
             OrbitalPoiRegistry.Synchronize(this);
             Weapons.RebuildWeaponIndex();
             Controls.Rebuild();
+            Fleets.RebuildAndValidate();
+            _ = FleetLaunchFollowers;
             // 开局出生星区在世界生成时预生成（星区架构 §4 触发时机）。
             Map current = Find.CurrentMap;
             if (current != null && current.Tile.Valid && current.Tile.LayerDef.isSpace)
@@ -837,6 +868,8 @@ namespace DeltaV
             MapStates.ExposeData();
             Scribe_Deep.Look(ref missionState, "missions");
             missionState ??= new SpaceMissionState();
+            Scribe_Collections.Look(ref fleetRecoveries, "fleetRecoveries", LookMode.Deep);
+            fleetRecoveries ??= new List<FleetRecoveryProposal>();
             Scribe_Collections.Look(ref globeBookmarks, "globeBookmarks", LookMode.Deep);
             Scribe_Deep.Look(ref GlobeFilters, "globeFilters");
             GlobeFilters ??= new GlobeFilters();
@@ -915,6 +948,8 @@ namespace DeltaV
             SweepEmptyDepartedMaps();
             Weapons.RebuildWeaponIndex();
             Controls.Rebuild();
+            Fleets.RebuildAndValidate();
+            _ = FleetLaunchFollowers;
             if (SoftDockEnabled) SoftDock.RestoreEnabled();
             ApplyCameraZoomScope();
             Missions.Resume();
@@ -1026,7 +1061,7 @@ namespace DeltaV
             Pilot.DrawNavigationPreview();
             WorldShipSectorOverlay.DrawPlayerShipSectors(this);
             ThrusterEffects.Draw(this);
-            // 月池力场（墙壁式连接图；聚焦图每帧绘制，外壳路径在 MapOverlayRenderer）。
+            // 月池力场（墙壁式连接图；聚焦图走原样 Map，非聚焦船壳走 REF 自定义绘制）。
             // 推进器/船体范围调试叠加（右下角 PlaySettings 开关控制）。
             ThrusterDebugOverlay.DrawFocused(this);
             if (ShowWeaponArcOverlay) WeaponArcOverlay.DrawFocused(this);
@@ -1100,6 +1135,7 @@ namespace DeltaV
             //（IsActive 跳过防双驱动，计划判据看到本 tick 最新位姿）。
             long stageStart = Performance.Start();
             NpcShips.Tick();
+            fleetDrones?.Tick();
             Performance.Record(PerformanceStage.Npc, stageStart);
             Personnel.Tick();
             HardDocking.Tick();
@@ -1276,7 +1312,7 @@ namespace DeltaV
                 }
                 // 聚焦图内容遮挡（2026-09-26 用户报障）：背景船壳无条件位于聚焦图内容
                 // 之下——点击处聚焦图自身渲染了内容（甲板/结构；ContainsVisibleContent
-                // 与外壳渲染同一语义）时，被覆盖的船壳在视觉上不可见，点击不穿透切焦。
+                // 与船壳内容策略同一语义）时，被覆盖的船壳在视觉上不可见，点击不穿透切焦。
                 // 空 Space 格透明（dontRender 不画），照常点击穿通选择后方船壳。
                 if (mouseCell.InBounds(current)
                     && MapOverlayRenderer.ContainsVisibleContent(current, mouseCell))
@@ -1397,6 +1433,7 @@ namespace DeltaV
 
         private void DestroySceneObjects()
         {
+            fleetRecoveries?.Clear();
             foreach (SpaceObject obj in objects.ToList())
             {
                 if (obj.map != null) MapStates.DestroyPocketMap(obj.map);
@@ -1430,6 +1467,19 @@ namespace DeltaV
             tutorial = null;
             missions = null;
             npcShips = null;
+            fleets = null;
+            fleetPlanner?.Reset();
+            fleetPlanner = null;
+            fleetMining?.Reset();
+            fleetMining = null;
+            fleetFormation?.Reset();
+            fleetFormation = null;
+            fleetDrones?.Reset();
+            fleetDrones = null;
+            fleetLaunchFollowers?.Dispose();
+            fleetLaunchFollowers = null;
+            fleetEvents?.Dispose();
+            fleetEvents = null;
             globeDisplay?.Clear();
             globeDisplay = null;
             globeNavigation = null;

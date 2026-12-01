@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using RimWorld;
 using Verse;
 using UnityEngine;
 
@@ -426,7 +427,7 @@ namespace DeltaV
                     return;
                 }
                 var footprint = new List<IntVec3>();
-                foreach (IntVec3 cell in building.OccupiedRect())
+                foreach (IntVec3 cell in MembershipFootprint(building))
                 {
                     if (!cell.InBounds(map)) continue;
                     footprint.Add(cell);
@@ -436,6 +437,22 @@ namespace DeltaV
                 }
                 footprints.Add(building, footprint);
                 RefreshDomain(building, footprintChanged: true);
+            }
+
+            /// <summary>
+            /// Mirrors Building_GravEngine.OnValidSubstructure: a wall attachment belongs to
+            /// the supporting wall's structure, not to the adjacent cell it visually occupies.
+            /// </summary>
+            private static IEnumerable<IntVec3> MembershipFootprint(Building building)
+            {
+                if (building.def.building?.isAttachment == true)
+                {
+                    Thing support = GenConstruct.GetWallAttachedTo(building);
+                    if (support == null) yield break;
+                    foreach (IntVec3 cell in support.OccupiedRect()) yield return cell;
+                    yield break;
+                }
+                foreach (IntVec3 cell in building.OccupiedRect()) yield return cell;
             }
 
             private void RemoveBuildingDomain(Building building)

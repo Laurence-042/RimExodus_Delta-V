@@ -54,8 +54,24 @@ namespace DeltaV
             base.OnDeSpawn(destroyMode, deSpawnMode);
         }
 
-        private void GainMass(Thing item) => Mass.NotifyItem(item, true);
-        private void LoseMass(Thing item) => Mass.NotifyItem(item, false);
+        private void GainMass(Thing item)
+        {
+            Mass.NotifyItem(item, true);
+            NotifyFleetCargoChanged();
+        }
+        private void LoseMass(Thing item)
+        {
+            Mass.NotifyItem(item, false);
+            NotifyFleetCargoChanged();
+        }
+
+        private void NotifyFleetCargoChanged()
+        {
+            ShipBase ship = Spawned ? ShipRegistry.ShipOf(this) : ShipBase.Invalid;
+            if (ship.IsValid)
+                Current.Game?.GetComponent<UniverseManager>()?.FleetEvents.Publish(
+                    FleetEventKind.CargoChanged, ship.Identity);
+        }
 
         public bool TryStore(Thing thing)
         {

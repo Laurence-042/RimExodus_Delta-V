@@ -106,9 +106,11 @@ internal static partial class Program
 
         Type taskType = typeof(ShipAutopilot).Assembly.GetType("DeltaV.PlayerAutoTaskKind", true);
         Type controllerType = typeof(PlayerShipController);
+        var taskOwner = new DriveSubject(0, 49990);
+        var taskRuntime = new ShipControlRuntime(universe, taskOwner);
         object controller = controllerType.GetConstructor(Private, null,
-            new[] { typeof(UniverseManager), typeof(DriveSubject) }, null)
-            .Invoke(new object[] { universe, new DriveSubject(0, 49990) });
+            new[] { typeof(UniverseManager), typeof(DriveSubject), typeof(ShipControlRuntime) }, null)
+            .Invoke(new object[] { universe, taskOwner, taskRuntime });
         MethodInfo replace = controllerType.GetMethod("ReplaceAutoTask", Private);
         MethodInfo clear = controllerType.GetMethod("ClearAutoTask", Private);
         MethodInfo resume = controllerType.GetMethod("ResumeAutoTask", Private);
@@ -126,6 +128,7 @@ internal static partial class Program
         Check(current() == "SoftDock", "failed soft docking guidance preserves the player's selected task");
         replace.Invoke(controller, new[] { task("Drift"), Activator.CreateInstance(goalType), false });
         Check(current() == "Drift", "the player can replace stopped soft docking guidance");
+        taskRuntime.Dispose();
     }
 
     static void CheckPlayerControlAuthority(UniverseManager universe)
@@ -166,6 +169,12 @@ internal static partial class Program
                 Check(universe.Controls.For(own.Vessel) is PlayerShipController
                     && universe.Controls.For(foreign.Vessel) is NpcShipController,
                     "God Mode alone leaves foreign ships under NPC control=" + godMode);
+                ShipControlSlot foreignSlot = ControlSlots(universe)[foreign.Vessel.Identity];
+                ShipControlRuntime foreignRuntime = foreignSlot.Runtime;
+                Check(ReferenceEquals(foreignSlot.Player.Runtime, foreignRuntime)
+                    && ReferenceEquals(foreignSlot.Npc.Runtime, foreignRuntime)
+                    && ReferenceEquals(foreignSlot.Player.FireControl, foreignSlot.Npc.FireControl),
+                    "player and NPC entries share one stable ship-control runtime");
                 var npc = universe.Controls.ExistingFor(foreign.Vessel);
                 var panel = typeof(ShipBase).GetProperty("PanelController", Private).GetValue(foreign.Vessel);
                 var before = new List<PilotPanelAction>(); var after = new List<PilotPanelAction>();
@@ -191,12 +200,18 @@ internal static partial class Program
                     "explicit foreign ship takeover requires God Mode=" + godMode);
                 if (takeover is PlayerShipController debugController)
                 {
+                    Check(ReferenceEquals(debugController, foreignSlot.Player)
+                        && ReferenceEquals(ControlSlots(universe)[foreign.Vessel.Identity], foreignSlot)
+                        && ReferenceEquals(debugController.Runtime, foreignRuntime),
+                        "God Mode takeover switches the existing slot without replacing its runtime");
                     debugController.Enter(PilotTarget.Of(foreign.Vessel));
                     Set(universe.Pilot, "activePlayerController", debugController);
                     Check(ReferenceEquals(universe.Controls.For(foreign.Vessel), debugController),
                         "active God Mode takeover survives controller lookup");
                     DebugSettings.godMode = false;
                     Check(universe.Controls.For(foreign.Vessel) is NpcShipController
+                        && ReferenceEquals(ControlSlots(universe)[foreign.Vessel.Identity], foreignSlot)
+                        && ReferenceEquals(ControlSlots(universe)[foreign.Vessel.Identity].Runtime, foreignRuntime)
                         && !universe.Pilot.PilotedTarget(universe).IsValid,
                         "turning off God Mode releases the foreign ship and clears manual control");
                 }

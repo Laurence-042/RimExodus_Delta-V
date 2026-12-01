@@ -67,7 +67,6 @@ namespace DeltaV
         public override bool ReserveRotationBounds => true;
         public override bool HasGunnerStations => false;
         public override ShipFireControlMode DefaultFireControlMode => ShipFireControlMode.Manual;
-        public override bool SupportsFireControlMode(ShipFireControlMode mode) => mode != ShipFireControlMode.Automatic;
         public override ShipAimHandler CreateAimHandler(UniverseManager universe) => new ArcadeShipAimHandler(universe, this);
 
         private CompSpaceWeapon CaptureTether => Weapons

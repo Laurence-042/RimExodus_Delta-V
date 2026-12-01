@@ -175,6 +175,16 @@ namespace DeltaV
         internal bool IsFollowing(DriveSubject subject, Func<SpacePose, SpacePose> reference)
             => active.TryGetValue(subject, out Flight flight) && flight.reference == reference;
 
+        internal bool IsTracking(DriveSubject subject, SpaceObject host, Vector2 hostOffset,
+            float relativeAngle)
+        {
+            if (host == null || !active.TryGetValue(subject, out Flight flight)
+                || !flight.tracked || flight.reference != null || flight.combatOrbit
+                || flight.hostId != host.objectId) return false;
+            return (flight.hostOffset - hostOffset).sqrMagnitude <= 1e-6f
+                && Mathf.Abs(SpaceTransform.WrapAngle(flight.relativeAngle - relativeAngle)) <= 1e-5f;
+        }
+
         internal void Intercept(DriveSubject subject, Func<SpacePose, SpacePose> reference,
             Func<bool> valid, Action onFailed)
             => Register(new Flight { subject = subject, tracked = true, reference = reference,

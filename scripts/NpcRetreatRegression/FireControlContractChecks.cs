@@ -77,7 +77,7 @@ internal static partial class Program
             defenderEffect = new ImpactOutcomePart { kind = ImpactEffectKind.DamageMap, damage = 100 } });
         SpaceImpactEffects.ResetCache();
         var weapon = new CompSpaceWeapon { parent = hull.parent,
-            props = new CompProperties_SpaceWeapon { projectileDef = projectileDef, range = 500f, baseSpreadDeg = 0f }, safeFire = false };
+            props = new CompProperties_SpaceWeapon { projectileDef = projectileDef, range = 500f, baseSpreadDeg = 0f } };
         var traverse = new CompSpaceWeaponTraverse { parent = hull.parent, props = new CompProperties_SpaceWeaponTraverse() };
         AddFixtureComponents(hull.parent, weapon, traverse);
         var resolveProbe = new Harmony("DeltaV.Regression.AccelerationTiming");
@@ -304,6 +304,29 @@ internal static partial class Program
         hull.parent.thingIDNumber = 1961;
         Current.Game.GetComponent<UniverseManager>().ShipStructure.InvalidateAll();
         fire.TickPointDefense(hull.Vessel, own, false);
+        Map friendlyMap = TestMap(1980), protectedTargetMap = TestMap(1981);
+        AddTestConsole(friendlyMap, player, 1982);
+        AddTestConsole(protectedTargetMap, enemy, 1983);
+        var friendly = new MapSpaceObject(1980, friendlyMap,
+            new SpacePose(OrbitSphere.Move(own.pose.position, new Vector2(20f, 0f)), 0f));
+        var protectedTarget = new MapSpaceObject(1981, protectedTargetMap,
+            new SpacePose(OrbitSphere.Move(own.pose.position, new Vector2(40f, 0f)), 0f));
+        universe.objects.Add(friendly); universe.objects.Add(protectedTarget);
+        hull.combat.avoidFriendlyFire = true;
+        hull.combat.fireControlMode = ShipFireControlMode.Automatic;
+        Check(!ShipFireSafety.ClearAutomaticAllies(universe, hull.Vessel,
+                own.pose.position, protectedTarget.pose.position),
+            "automatic fire control with ship safety enabled refuses a same-faction object in the firing line");
+        hull.combat.fireControlMode = ShipFireControlMode.Manual;
+        Check(ShipFireSafety.ClearAutomaticAllies(universe, hull.Vessel,
+                own.pose.position, protectedTarget.pose.position),
+            "manual fire control does not acquire the automatic allied-object gate");
+        hull.combat.fireControlMode = ShipFireControlMode.Automatic;
+        hull.combat.avoidFriendlyFire = false;
+        Check(ShipFireSafety.ClearAutomaticAllies(universe, hull.Vessel,
+                own.pose.position, protectedTarget.pose.position),
+            "disabling the ship safety setting releases the automatic allied-object gate");
+        hull.combat.avoidFriendlyFire = true;
         universe.Controls.Reset();
         Check(locks.Count == 0, "controller disposal and game reset clear all point-defense target state");
         universe.objects.Clear(); Find.Maps.Clear();
@@ -446,7 +469,7 @@ internal static partial class Program
         projectileDef.comps.Add(props);
         var weapon = new CompSpaceWeapon { parent = (ThingWithComps)attacker.Anchor,
             props = new CompProperties_SpaceWeapon { projectileDef = projectileDef, range = 500f,
-                topTurret = true, intrinsicAimSkill = 10 }, safeFire = false };
+                topTurret = true, intrinsicAimSkill = 10 } };
         BindWeaponOwnerFixture(weapon, attacker);
         Check(weapon.OwnerShip.IsValid && weapon.Armed && weapon.HasFireControl,
             "guided-shot fixture has an armed ship and an intrinsic fire-control source");
@@ -465,7 +488,7 @@ internal static partial class Program
             props = new CompProperties_SpaceWeapon { projectileDef = directDef, topTurret = false,
                 fireArcDeg = 0f, lockArcDeg = 360f, minRange = 20f, range = 500f,
                 intrinsicAimSkill = 10 },
-            fireDeviationDeg = 1f, manualFireDeviationDeg = 180f, safeFire = false };
+            fireDeviationDeg = 1f, manualFireDeviationDeg = 180f };
         BindWeaponOwnerFixture(fixedWeapon, attacker);
         Vector2 fixedMuzzle = SpaceWeaponGeometry.MuzzleMapPoint(fixedWeapon);
         float fixedAxis = ShipOrientation.AngleFromRot4(fixedWeapon.parent.Rotation);
@@ -478,6 +501,12 @@ internal static partial class Program
             fixedMuzzle + axisDirection * 600f);
         var axisShot = new SpaceWeaponShot(universe, fixedWeapon, own,
             new WeaponFireRequest(behindCursor, manualFire: true));
+        Check(axisShot.manualFire
+            && typeof(WeaponFireRequest).GetField("RequireFleetFireSafety") == null
+            && typeof(SpaceWeaponShot).GetField("requireFleetFireSafety", Private) == null
+            && !typeof(FleetFireCommand).GetFields(Private | System.Reflection.BindingFlags.Instance)
+                .Any(field => field.Name.Contains("Safety", StringComparison.OrdinalIgnoreCase)),
+            "fire requests no longer carry controller- or fleet-specific safety metadata");
         Check((bool)Call(axisShot, "Prepare")
             && Mathf.Abs(SpaceTransform.WrapAngle(axisShot.launchMapAngle - fixedAxis)) < 0.0001f,
             "manual 180-degree fixed-axis fire ignores a cursor behind the weapon and keeps its mounting axis");
@@ -726,7 +755,7 @@ internal static partial class Program
         var pellet = TestBuildingDef("AdapterFanPellet");
         var props = new CompProperties_SpaceProjectile { speed = 60, timeoutTicks = 60, collisionRadius = .1f };
         pellet.comps.Add(props);
-        var weapon = new CompSpaceWeapon { parent = source.wall, safeFire = false,
+        var weapon = new CompSpaceWeapon { parent = source.wall,
             props = new CompProperties_SpaceWeapon { projectileDef = pellet, projectilesPerShot = 5,
                 projectileFanHalfAngle = 4, range = 60, baseSpreadDeg = 0 } };
         AddFixtureComponents(source.wall, weapon);

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DeltaVFleetBehavior>
+  <document>
+    <version>1</version>
+    <displayName>DeltaV_FleetPresetMiningDrone</displayName>
+    <graph>
+      <initialStateId>docked</initialStateId>
+      <states>
+        <li>
+          <id>docked</id><label>DeltaV_FleetPresetDocked</label>
+          <config><movement>Stay</movement><hostileResponse>Ignore</hostileResponse><docking>DockImmediately</docking></config>
+          <transitions><li><targetStateId>mine</targetStateId><condition><kind>TargetReleased</kind></condition></li></transitions>
+        </li>
+        <li>
+          <id>mine</id><label>DeltaV_FleetPresetMining</label>
+          <config><movement>SeekNearestMatchingTarget</movement><movementTargetDistance>300</movementTargetDistance><collection>CollectMatchingCargo</collection><collectionTargetDistance>300</collectionTargetDistance><hostileResponse>Flee</hostileResponse><launch>LaunchImmediately</launch><objectFilter><requireAny>Container, Marker</requireAny><exclude>Projectile</exclude><relations>All</relations><types><li>Natural</li></types></objectFilter></config>
+          <transitions>
+            <li><targetStateId>docked</targetStateId><condition><kind>Any</kind><children><li><kind>CargoAbove</kind><target><kind>Self</kind></target><cargoMetric>CapacityRatio</cargoMetric><threshold>1</threshold></li><li><kind>TargetRecalled</kind></li></children></condition></li>
+          </transitions>
+        </li>
+      </states>
+    </graph>
+  </document>
+</DeltaVFleetBehavior>
