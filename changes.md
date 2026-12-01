@@ -64,6 +64,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@开发测试反馈：非聚焦船壳能显示建筑涂色，但地板和裸露基架仍显示默认颜色。
+- 非聚焦船壳的地板、裸露基架和屋顶甲板面现在与原版地图共用逐格地形材质与喷漆颜色，不再回落到地形定义的默认色。
+  Floors, exposed gravship substructure, and roof deck surfaces in non-focused ship shells now use the same per-cell terrain material and paint color as the native map instead of falling back to the terrain definition's default color.
+
 @理性蒸发A+：教程惊艳到我了。然后在试用逆重引擎的时候发现会摧毁原地图。再上天就直接闪退了。bug有点吓人，但是真的很好玩，加油啊！
 - 逆重起飞现在完全沿用原版及其他 Mod 对源图是否销毁的决定：无逆重锚时由原版摧毁实际源图，有锚或外部补丁保留时 Delta-V 不再补删。切换 `CurrentMap` 时不再强制重建目标图全部网格，避免删图后的旧地图索引被第三方 SectionLayer 读取而闪退；1.7 Dev 已实测确认教程直接起飞及再次起飞正常。
   Gravship launch now fully respects vanilla and other mods' decision to destroy or preserve the source map: vanilla destroys the actual source map without a grav anchor, while Delta-V no longer performs a second deletion when an anchor or external patch preserves it. Switching `CurrentMap` no longer forces a full target-map mesh rebuild, avoiding crashes when third-party section layers read a stale map index after deletion. In-game testing on 1.7 Dev confirms both the tutorial's direct launch and subsequent relaunch work normally.

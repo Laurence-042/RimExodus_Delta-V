@@ -158,7 +158,7 @@ internal static partial class Program
         Check(Call(hull, "RoofSurfaceTerrain", map, origin) == deck,
             "ordinary roof over dontRender moon pool uses standard substructure material source");
         CheckTerrainSurfaces(map, origin, null, deck, true);
-        Check(Call(typeof(MapOverlayRenderer), "MaterialFor", pool) == null,
+        Check(Call(typeof(MapOverlayRenderer), "MaterialFor", map, origin, pool) == null,
             "dontRender foundation cannot leak its missing-texture material into the shell");
         map.roofGrid.SetRoof(origin, field);
         Check(Call(hull, "RoofSurfaceTerrain", map, origin) == null,
@@ -172,6 +172,7 @@ internal static partial class Program
         Check(Call(hull, "RoofSurfaceTerrain", map, origin) == floor,
             "roof surface preserves actual visible floor when one is present");
         CheckTerrainSurfaces(map, origin, floor, floor, false);
+        CheckTerrainPaintMaterial(map, origin, floor, deck, space);
         map.terrainGrid.topGrid[roofIndex] = space;
         under[roofIndex] = null;
         map.terrainGrid.foundationGrid[roofIndex] = deck;
@@ -451,6 +452,90 @@ internal static partial class Program
         bool result = (bool)Call(typeof(MapOverlayRenderer), "TerrainSurfacesAt", args);
         Check(result == pool && ReferenceEquals(args[2], deck) && ReferenceEquals(args[3], cover),
             $"terrain surfaces: deck={deck?.defName}, cover={cover?.defName}, pool={pool}");
+    }
+
+    private static TerrainDef capturedTerrainMaterialDef;
+    private static ColorDef capturedTerrainMaterialColor;
+
+    private static bool CaptureTerrainMaterial(TerrainDef def, bool polluted, ColorDef color,
+        ref Material __result)
+    {
+        capturedTerrainMaterialDef = def;
+        capturedTerrainMaterialColor = color;
+        __result = null;
+        return false;
+    }
+
+    private static IEnumerable<CodeInstruction> BypassTerrainMaterialUnityResources(
+        IEnumerable<CodeInstruction> instructions)
+    {
+        FieldInfo badGraphic = AccessTools.Field(typeof(BaseContent), nameof(BaseContent.BadGraphic));
+        int replaced = 0;
+        foreach (CodeInstruction instruction in instructions)
+        {
+            if (instruction.LoadsField(badGraphic))
+            {
+                instruction.opcode = OpCodes.Ldnull;
+                instruction.operand = null;
+                replaced++;
+            }
+            yield return instruction;
+        }
+        Check(replaced == 1, "offline terrain paint fixture bypasses only the Unity missing-graphic sentinel");
+    }
+
+    private static void CheckTerrainPaintMaterial(Map map, IntVec3 cell, TerrainDef floor,
+        TerrainDef foundation, TerrainDef space)
+    {
+        int index = map.cellIndices.CellToIndex(cell);
+        var under = (TerrainDef[])AccessTools.Field(typeof(TerrainGrid), "underGrid").GetValue(map.terrainGrid);
+        var paint = (ColorDef)Raw(typeof(ColorDef));
+        paint.defName = "shell paint";
+        Graphic floorGraphic = floor.graphic;
+        Graphic foundationGraphic = foundation.graphic;
+        floor.graphic = (Graphic)Raw(typeof(Graphic_Single));
+        foundation.graphic = (Graphic)Raw(typeof(Graphic_Single));
+        var harmony = new Harmony("DeltaV.TerrainPaintRegression");
+        harmony.Patch(AccessTools.Method(typeof(MapOverlayRenderer), "MaterialFor"),
+            transpiler: new HarmonyMethod(typeof(Program), nameof(BypassTerrainMaterialUnityResources)));
+        harmony.Patch(AccessTools.Method(typeof(TerrainGrid), nameof(TerrainGrid.GetMaterial)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(CaptureTerrainMaterial)));
+        try
+        {
+            map.roofGrid.SetRoof(cell, null);
+            under[index] = space;
+            map.terrainGrid.topGrid[index] = floor;
+            map.terrainGrid.foundationGrid[index] = foundation;
+            map.terrainGrid.colorGrid[index] = paint;
+            capturedTerrainMaterialDef = null;
+            capturedTerrainMaterialColor = null;
+            object[] args = { map, cell, null, null };
+            Call(typeof(MapOverlayRenderer), "TerrainMaterialsAt", args);
+            Check(capturedTerrainMaterialDef == floor && capturedTerrainMaterialColor == paint,
+                "painted floor shell material uses the cell ColorDef through TerrainGrid");
+
+            under[index] = null;
+            map.terrainGrid.topGrid[index] = space;
+            capturedTerrainMaterialDef = null;
+            capturedTerrainMaterialColor = null;
+            Call(typeof(MapOverlayRenderer), "TerrainMaterialsAt", args);
+            Check(capturedTerrainMaterialDef == foundation && capturedTerrainMaterialColor == paint,
+                "painted exposed foundation shell material uses the same cell ColorDef");
+
+            map.terrainGrid.colorGrid[index] = null;
+            capturedTerrainMaterialDef = null;
+            capturedTerrainMaterialColor = paint;
+            Call(typeof(MapOverlayRenderer), "TerrainMaterialsAt", args);
+            Check(capturedTerrainMaterialDef == foundation && capturedTerrainMaterialColor == null,
+                "unpainted shell terrain preserves the native default material color");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            map.terrainGrid.colorGrid[index] = null;
+            floor.graphic = floorGraphic;
+            foundation.graphic = foundationGraphic;
+        }
     }
 
     private static void CheckTerrainMesh()

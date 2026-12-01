@@ -217,7 +217,6 @@ namespace DeltaV
 
         private static readonly Dictionary<Map, MapCache> Caches = new Dictionary<Map, MapCache>();
         private static readonly Dictionary<ThingDef, ShellRenderRuleDef> Rules = new Dictionary<ThingDef, ShellRenderRuleDef>();
-        private static readonly Dictionary<TerrainDef, Material> TerrainMaterials = new Dictionary<TerrainDef, Material>();
         private static ConditionalWeakTable<Texture2D, TexturePixels> TopDamageBodyPixels =
             new ConditionalWeakTable<Texture2D, TexturePixels>();
         private static ConditionalWeakTable<Texture2D, TexturePixels> TopDamageScratchPixels =
@@ -738,8 +737,8 @@ namespace DeltaV
         private static bool TerrainMaterialsAt(Map map, IntVec3 cell, out Material deck, out Material cover)
         {
             bool moonPool = TerrainSurfacesAt(map, cell, out TerrainDef deckTerrain, out TerrainDef coverTerrain);
-            deck = MaterialFor(deckTerrain);
-            cover = deckTerrain != null ? (coverTerrain != null ? deck : null) : MaterialFor(coverTerrain);
+            deck = MaterialFor(map, cell, deckTerrain);
+            cover = deckTerrain != null ? (coverTerrain != null ? deck : null) : MaterialFor(map, cell, coverTerrain);
             return moonPool;
         }
 
@@ -1051,7 +1050,6 @@ namespace DeltaV
                 cache.Dispose();
             Caches.Clear();
             Rules.Clear();
-            TerrainMaterials.Clear();
             TopDamageBodyPixels = new ConditionalWeakTable<Texture2D, TexturePixels>();
             TopDamageScratchPixels = new ConditionalWeakTable<Texture2D, TexturePixels>();
             powerConnectorWireTexture = null;
@@ -1071,19 +1069,16 @@ namespace DeltaV
             return cache;
         }
 
-        private static Material MaterialFor(TerrainDef terrain)
+        private static Material MaterialFor(Map map, IntVec3 cell, TerrainDef terrain)
         {
             // dontRender terrains keep vanilla's BadGraphic: never copy that
             // placeholder into an apparently valid shell material.
-            if (terrain == null || terrain.dontRender || terrain.graphic == BaseContent.BadGraphic
-                || terrain.DrawMatSingle?.mainTexture == null) return null;
-            if (!TerrainMaterials.TryGetValue(terrain, out Material material))
-            {
-                material = MaterialPool.MatFrom(new MaterialRequest(terrain.DrawMatSingle.mainTexture,
-                    ShaderDatabase.Transparent, terrain.DrawColor));
-                TerrainMaterials[terrain] = material;
-            }
-            return material;
+            if (map?.terrainGrid == null || terrain == null || terrain.dontRender
+                || terrain.graphic == BaseContent.BadGraphic) return null;
+            // Use the same per-cell paint source as vanilla's SectionLayer_Terrain. TerrainGrid
+            // owns the material cache keyed by terrain, pollution and ColorDef, so floors and
+            // exposed foundations do not need a second shell-specific color implementation.
+            return map.terrainGrid.GetMaterial(terrain, polluted: false, map.terrainGrid.ColorAt(cell));
         }
 
         private static Mesh CellMeshFor(IntVec3 cell)
