@@ -145,6 +145,11 @@ The customization available for automated combat AI has not been tested thorough
 
 [h1]Changelog[/h1]
 
+未发布 / Unreleased
+
+- 地图绘制统一以 RimExodus Framework 为唯一后端。当前宿主始终使用 REF 原样地图 identity 帧；右下角开关继续在 REF 原样地图与 REF 自定义地图船壳之间选择非聚焦显示，包括连接、补角、阴影／高光与屋顶破损，但不再控制宿主帧或切换后端。地图事务统一保持连续镜头，待 1.6、1.7 游戏内复测。
+　Map rendering now uses RimExodus Framework as its sole backend. The current host always uses an identity frame through REF's original-map path. The bottom-right toggle still selects REF original-map rendering or REF custom-map Delta-V shells for non-focused objects, including links, corner completion, shadows/highlights, and damaged roof edges, but it no longer controls the host frame or changes backend. Shared map transactions preserve camera continuity; in-game verification on 1.6 and 1.7 is pending.
+
 0.1.1
 
 - 右下角新增真实地图船体渲染开关。开启后由 RimExodus Framework 使用源地图的原版绘制流程渲染非聚焦船体，完整显示建筑与地图内容；默认的 Delta-V 自定义船壳仍可随时切回。

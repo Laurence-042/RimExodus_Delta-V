@@ -9,7 +9,7 @@
 
 `NpcRetreatRegression/run.ps1 -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>` 默认全套包括 `NonCombatCruiseChecks.cs`：无敌舰快照早退与首次／零推力基线、敌舰进出、展示读取不检查硬件、实执行重新检查动力，以及批内距离复用／当前位姿／失效和恢复门槛。舰队专项另由 `FleetFormationChecks.cs` 检查不限数量的布局、可调船壳净距、真实主舰而非共享容器几何、前后软排位、静止保持航向和运动平滑转向；`FleetCommandTreeChecks.cs` 检查跨 Personnel／飞船类型关系及布局净距随树操作保持；`FleetLaunchFollowerChecks.cs` 检查共享人员出口不做排他预约；`FleetBehaviorGraphChecks.cs` 检查内建目录图、各行为组独立目标／距离、递归用户覆盖、Scribe 复制／粘贴及逐引用失效回退；`ShipControlSlotChecks.cs` 从玩家控制器的确定性齐射意图运行真实控制 tick，并观察从舰提交给 `SpaceWeaponService.ApplyControl` 的命令，成对检查协同／无视敌人、舰队自动任务门禁、主副组、纯瞄准和会话清理；同时断言手动火控不创建机动且保持普通编队航行对象，自动策略的跟随机动与协同火控资格互相独立，相同机动不重建 MPC，切换为手动火控会淘汰旧策略输出，不再以内部方法调用关系或规划器字典代替行为验收；`FireControlContractChecks.cs` 检查火控命令不携带舰队专用安全标志、整船开关下自动火控拒绝同阵营挡线且手动火控不增加跨船门禁；`PawnSpaceflightChecks.cs` 检查人员支持自动火控、把共同目标换算到本地图并调用真实武器、纯自动瞄准复用手控四向转身且只在当前命令 tick 压过原版空闲旋转、自动射击使用整船安全门禁、硬对接参考所有权、共同升格自动征召与活动飞行空闲自动解征召门禁。这是 1.6 DLL 的离线场景检查，两版编译及游戏内验收分别记录。
 
-`MapTransitionBoundaryChecks.cs` 随 `NpcRetreatRegression` 默认全套运行，核对统一地图事务入口、外部 `CurrentMap` 交接、连续相机恢复，以及共享搬运核心的事务门禁；只验证生产接线和离线边界，不替代两版游戏内镜头连续性验收。
+`MapTransitionBoundaryChecks.cs` 随 `NpcRetreatRegression` 默认全套运行，核对统一地图事务入口、外部 `CurrentMap` 交接、连续相机恢复、REF 原样宿主 identity 计划、非聚焦显示开关分别进入 REF 原样地图和 REF 自定义船壳路径，以及共享搬运核心的事务门禁；同时断言该开关不控制宿主帧。它只验证生产接线和离线边界，不替代两版游戏内镜头连续性验收。
 
 隔离微基准在已编译的同一驱动上设置环境变量 `DELTAV_CRUISE_BENCHMARK=1`，然后运行 `dotnet Source/obj/NpcRetreatRegression/NpcRetreatRegression.dll <1.6 Managed目录>`；正式全套不设该变量。旧 DLL 与新 DLL 分目录运行，各自预热三轮、串行计时三轮，比较时统一关闭分层编译（`DOTNET_TieredCompilation=0`）。原始输出在忽略目录 `Source/obj/NonCombatCruiseBaseline/`，场景、结果与限制集中于[轮询审计](../doc/轮询审计.md#非战斗巡航前三项优化2026-11-18)。
 

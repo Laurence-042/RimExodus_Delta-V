@@ -78,7 +78,8 @@ internal static partial class Program
                     && call.DeclaringType.GetGenericArguments().Any(type => type.Name == "MapRenderPlan")),
             "REF original-map provider always contributes the identity frame-host plan");
         Check(typeof(UniverseManager).GetField("UseNativeMapShellRendering", Private) != null
-                && CollisionCalls(collectFrames).Any(call => call.Name == "TryGetMapDisplayTransform"),
+                && CollisionCalls(collectFrames).Any(call => call.Name == "TryGetMapDisplayTransform")
+                && CollisionCalls(collectFrames).Any(call => call.Name == nameof(SpaceObject.HasTag)),
             "the saved display-mode switch adds nonfocused source maps without gating the host frame");
         Check(customShells != null && collectShell != null && drawShell != null
                 && drawNativeExtras != null && drawNonFocused != null
