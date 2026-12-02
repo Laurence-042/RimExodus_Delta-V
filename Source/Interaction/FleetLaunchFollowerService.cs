@@ -41,8 +41,13 @@ namespace DeltaV
 
         private void RequestPersonnel(DriveSubject child, FleetEventEnvelope cause)
         {
-            Pawn pawn = PawnsFinder.AllMaps.FirstOrDefault(candidate =>
-                candidate?.thingIDNumber == child.key);
+            ShipBase ship = ShipRegistry.ShipByIdentity(child);
+            if (ship is not PawnSpaceflightShip personnel || personnel.Anchor is not Pawn pawn)
+            {
+                Blocked(child, cause, "personnel identity unavailable for launch");
+                return;
+            }
+            if (personnel.HasActiveRepresentation) return;
             if (pawn?.Spawned != true || pawn.Dead || pawn.Downed || pawn.HarmedByVacuum
                 || pawn.carryTracker?.CarriedThing != null
                 || pawn.CurJob?.playerForced == true || pawn.jobs.jobQueue.AnyPlayerForced

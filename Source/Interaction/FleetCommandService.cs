@@ -155,9 +155,7 @@ namespace DeltaV
             if (!host.IsValid) return false;
             if (subject == hostSubject) return true;
             ShipBase vessel = ShipRegistry.ShipByIdentity(subject);
-            Thing thing = vessel.IsValid ? vessel.Anchor
-                : subject.kind == DriveSubjectKind.Personnel ? ResolvePersonnel(subject.key) : null;
-            return ShipRegistry.IsPhysicallyAboard(host, thing);
+            return vessel.IsValid && ShipRegistry.IsPhysicallyAboard(host, vessel.Anchor);
         }
 
         internal FleetCommandState StateFor(DriveSubject subject) =>
@@ -171,11 +169,6 @@ namespace DeltaV
             if (active != null) return active;
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
             if (ship?.IsValid == true) return universe.FrameOf(ship.Map);
-            if (subject.kind == DriveSubjectKind.Personnel)
-            {
-                Pawn pawn = ResolvePersonnel(subject.key);
-                if (pawn?.MapHeld != null) return universe.FrameOf(pawn.MapHeld);
-            }
             return universe.ObjectById(subject.objectId);
         }
 
@@ -492,15 +485,6 @@ namespace DeltaV
                 yield return new FleetSubjectFacts(ship.Identity, FleetSubjectRepresentation.Live,
                     ship.Faction, ship.Label, ship.FleetCommand);
             }
-            foreach (Pawn pawn in LivePersonnel())
-            {
-                DriveSubject subject = new DriveSubject(0, pawn.thingIDNumber, DriveSubjectKind.Personnel);
-                if (!seen.Add(subject)) continue;
-                CompPawnFleetCommand comp = pawn.TryGetComp<CompPawnFleetCommand>();
-                if (comp == null) continue;
-                yield return new FleetSubjectFacts(subject, FleetSubjectRepresentation.Live,
-                    pawn.Faction, pawn.LabelCap, comp.command);
-            }
         }
 
         private FleetSubjectFacts ResolveLive(DriveSubject subject)
@@ -509,31 +493,7 @@ namespace DeltaV
             if (ship.IsValid && ship.Identity == subject)
                 return new FleetSubjectFacts(subject, FleetSubjectRepresentation.Live,
                     ship.Faction, ship.Label, ship.FleetCommand);
-            if (subject.kind == DriveSubjectKind.Personnel)
-            {
-                Pawn pawn = ResolvePersonnel(subject.key);
-                if (pawn != null)
-                    return new FleetSubjectFacts(subject, FleetSubjectRepresentation.Live,
-                        pawn.Faction, pawn.LabelCap, pawn.TryGetComp<CompPawnFleetCommand>()?.command);
-            }
             return new FleetSubjectFacts(subject, FleetSubjectRepresentation.Missing, null, subject.ToString());
         }
-
-        private static IEnumerable<Pawn> LivePersonnel()
-        {
-            var seen = new HashSet<int>();
-            foreach (Pawn pawn in PawnsFinder.AllMaps)
-                if (pawn != null && pawn.thingIDNumber > 0 && !pawn.Dead && !pawn.Destroyed
-                    && pawn.MapHeld != null && seen.Add(pawn.thingIDNumber))
-                    yield return pawn;
-            if (Find.CurrentGravship == null) yield break;
-            foreach (Pawn pawn in Find.CurrentGravship.Pawns)
-                if (pawn != null && pawn.thingIDNumber > 0 && !pawn.Dead && !pawn.Destroyed
-                    && seen.Add(pawn.thingIDNumber))
-                    yield return pawn;
-        }
-
-        private static Pawn ResolvePersonnel(int thingId) =>
-            thingId > 0 ? LivePersonnel().FirstOrDefault(pawn => pawn.thingIDNumber == thingId) : null;
     }
 }

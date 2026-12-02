@@ -44,7 +44,8 @@ namespace DeltaV
 
         public ShipController For(ShipBase ship, bool debugTakeover = false)
         {
-            if (!ship.IsValid || universe.FrameOf(ship.Map)?.HasTag(SpaceObjectTag.Ship) != true) return null;
+            if (!ship.IsValid || !ship.HasActiveRepresentation
+                || universe.FrameOf(ship.Map)?.HasTag(SpaceObjectTag.Ship) != true) return null;
             universe.ShipStructure.BindIdentity(ship);
             Faction faction = ship.Faction;
             if (faction == null) return null;
@@ -217,8 +218,15 @@ namespace DeltaV
             ShipBase ship = ResolveShip(ownerId);
             changedMap ??= ship.Map;
             universe.Fleets.NotifySubjectChanged(ownerId);
-            if (ship.IsValid && ship.Faction != null) For(ship);
+            if (ship.IsValid && ship.HasActiveRepresentation && ship.Faction != null) For(ship);
             else Remove(ownerId);
+            universe.Weapons.QueuePower(changedMap);
+        }
+
+        internal void DeactivateRepresentation(DriveSubject ownerId, Map changedMap = null)
+        {
+            if (ownerId.key <= 0) return;
+            Remove(ownerId);
             universe.Weapons.QueuePower(changedMap);
         }
 
@@ -289,7 +297,11 @@ namespace DeltaV
             SyncManualAimSelection();
             universe.Performance.Record(PerformanceStage.ControlSelection, stageStart);
             tickBuffer.Clear();
-            foreach (ShipControlSlot slot in controlSlots.Values) tickBuffer.Add(slot.Active);
+            foreach (ShipControlSlot slot in controlSlots.Values)
+            {
+                ShipBase ship = ShipRegistry.ShipByIdentity(slot.OwnerId);
+                if (ship.IsValid && ship.HasActiveRepresentation) tickBuffer.Add(slot.Active);
+            }
             int now = Find.TickManager.TicksGame;
             int interval = UnityEngine.Mathf.Clamp(
                 DeltaVMod.CurrentSettings?.npcDecisionIntervalTicks ?? 60, 1, 600);

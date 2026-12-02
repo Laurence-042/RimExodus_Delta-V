@@ -59,6 +59,18 @@ internal static partial class Program
             Check(!universe.Fleets.All.Any(node => node.Subject
                     == new DriveSubject(0, mothballed.thingIDNumber, DriveSubjectKind.Personnel)),
                 "fleet management excludes mothballed world pawns from live personnel");
+            MethodInfo enumerateLive = typeof(FleetCommandService).GetMethod("EnumerateLiveSubjects",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo enumerateLiveMoveNext = enumerateLive.DeclaringType
+                .GetNestedTypes(BindingFlags.NonPublic)
+                .Single(type => type.Name.Contains("<EnumerateLiveSubjects>"))
+                .GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Check(typeof(FleetCommandService).GetMethod("LivePersonnel",
+                    BindingFlags.Static | BindingFlags.NonPublic) == null
+                && typeof(FleetCommandService).GetMethod("ResolvePersonnel",
+                    BindingFlags.Static | BindingFlags.NonPublic) == null
+                && CollisionCalls(enumerateLiveMoveNext).Any(method => method.Name == "get_AllLiveShips"),
+                "fleet management discovers parked personnel through the common ShipBase identity index");
 
             MethodInfo compatible = typeof(FleetCommandService).GetMethod("Compatible",
                 BindingFlags.Static | BindingFlags.NonPublic);

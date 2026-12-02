@@ -33,7 +33,8 @@ namespace DeltaV
             if (Kind == CombatTargetKind.Point)
             { result = new ResolvedCombatTarget(null, null, new SpacePose(Point, 0f)); return true; }
             ShipBase ship = Kind == CombatTargetKind.Ship ? ShipRegistry.ShipByIdentity(Ship) : null;
-            if (Kind == CombatTargetKind.Ship && ship?.IsValid != true) return false;
+            if (Kind == CombatTargetKind.Ship
+                && (ship?.IsValid != true || !ship.HasActiveRepresentation)) return false;
             SpaceObject container = Kind == CombatTargetKind.Ship ? universe.FrameOf(ship.Map)
                 : Kind == CombatTargetKind.Container ? universe.ObjectById(ObjectId) : null;
             if (container == null || container.map?.Disposed == true

@@ -20,6 +20,41 @@ namespace DeltaV
 
         internal PawnSpaceflightService(UniverseManager universe) { this.universe = universe; }
 
+        internal IEnumerable<PawnSpaceflightShip> LiveShips
+        {
+            get
+            {
+                foreach (Pawn pawn in LivePersonnel())
+                    if (pawn.TryGetComp<CompPawnFleetCommand>() is { } holder)
+                        yield return holder.Vessel;
+            }
+        }
+
+        internal PawnSpaceflightShip ResolveShip(DriveSubject identity)
+        {
+            if (identity.kind != DriveSubjectKind.Personnel || identity.key <= 0) return null;
+            Pawn pawn = LivePersonnel().FirstOrDefault(candidate => candidate.thingIDNumber == identity.key);
+            return pawn?.TryGetComp<CompPawnFleetCommand>()?.Vessel;
+        }
+
+        private IEnumerable<Pawn> LivePersonnel()
+        {
+            var seen = new HashSet<int>();
+            foreach (Pawn pawn in PawnsFinder.AllMaps)
+                if (pawn != null && pawn.thingIDNumber > 0 && !pawn.Dead && !pawn.Destroyed
+                    && pawn.MapHeld != null && seen.Add(pawn.thingIDNumber))
+                    yield return pawn;
+            if (Find.CurrentGravship != null)
+                foreach (Pawn pawn in Find.CurrentGravship.Pawns)
+                    if (pawn != null && pawn.thingIDNumber > 0 && !pawn.Dead && !pawn.Destroyed
+                        && seen.Add(pawn.thingIDNumber))
+                        yield return pawn;
+            foreach (SpaceObject obj in universe.objects)
+                if (obj?.Payload?.Entity is Pawn pawn && pawn.thingIDNumber > 0
+                    && !pawn.Dead && !pawn.Destroyed && seen.Add(pawn.thingIDNumber))
+                    yield return pawn;
+        }
+
         internal bool IsActive(Pawn pawn) => pawn?.Spawned == true
             && universe.FrameOf(pawn.Map) is MapSpaceObject { PersonnelPawn: { } active }
             && active == pawn;
@@ -93,6 +128,7 @@ namespace DeltaV
                 throw new InvalidOperationException("Personnel representation changed during grapple handoff.");
             universe.UnregisterObject(target);
             universe.ShipTransitions.QueueEmptyDepartedMapCleanup(universe, map);
+            pawn.TryGetComp<CompPawnFleetCommand>()?.SetSpaceflightActive(false);
             pendingPromotion.Remove(target.objectId);
             pendingTransition.Remove(target.objectId);
             return true;
@@ -258,6 +294,12 @@ namespace DeltaV
             out bool retryable)
         {
             retryable = false;
+            CompPawnFleetCommand holder = pawn.TryGetComp<CompPawnFleetCommand>();
+            if (holder == null)
+            {
+                promotionStatus[previous.objectId] = "personnel identity unavailable";
+                return false;
+            }
             // Resolve the runtime-only collision contract before consuming the abstract payload.
             // Accessing Projectiles also installs the synchronous representation listener.
             if (!universe.Projectiles.PersonnelProxyDefinitionAvailable)
@@ -323,6 +365,7 @@ namespace DeltaV
                 Log.Error($"[DeltaV] Personnel promotion #{previous.objectId} publication failed: {ex}");
                 promotionStatus[previous.objectId] = "mapped representation publication failed (retryable)";
                 retryable = true;
+                holder.SetSpaceflightActive(false);
                 previous.Payload = payload;
                 if (pawn.Spawned && pawn.Map == map)
                     payload.Capture(pawn, map, pawn.Position, null);
@@ -359,6 +402,7 @@ namespace DeltaV
                 var current = new SpaceObject(previous.objectId, previous.pose) { Payload = payload };
                 previous.CopyFactsTo(current);
                 universe.ReplaceRepresentation(previous, current);
+                pawn.TryGetComp<CompPawnFleetCommand>()?.SetSpaceflightActive(false);
                 universe.ShipTransitions.QueueEmptyDepartedMapCleanup(universe, map);
                 pendingPromotion.Remove(current.objectId);
                 return true;

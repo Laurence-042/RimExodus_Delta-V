@@ -17,15 +17,19 @@ namespace DeltaV
         private int rolesVersion = -1;
         private Pawn personnelPawn;
         private PawnSpaceflightSnapshot personnelSnapshot;
-        [Unsaved] private PawnSpaceflightShip personnelShip;
         internal Pawn PersonnelPawn => personnelPawn;
-        internal PawnSpaceflightSnapshot PersonnelSnapshot => personnelSnapshot;
-        internal PawnSpaceflightShip PersonnelShip => personnelPawn == null || personnelSnapshot == null
-            ? null : personnelShip ??= new PawnSpaceflightShip(personnelPawn, personnelSnapshot);
+        private CompPawnFleetCommand PersonnelHolder => personnelPawn?.TryGetComp<CompPawnFleetCommand>();
+        private bool PersonnelRepresentationActive => PersonnelHolder?.SpaceflightActive == true
+            && personnelPawn.Spawned && personnelPawn.Map == interior
+            && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(interior) == this;
+        internal PawnSpaceflightSnapshot PersonnelSnapshot => PersonnelRepresentationActive
+            ? personnelSnapshot : null;
+        internal PawnSpaceflightShip PersonnelShip => PersonnelRepresentationActive
+            ? PersonnelHolder.Vessel : null;
         public override Map map
         {
             get => interior;
-            internal set { interior = value; rolesVersion = membersVersion = -1; members = System.Array.Empty<ShipBase>(); personnelShip = null; }
+            internal set { interior = value; rolesVersion = membersVersion = -1; members = System.Array.Empty<ShipBase>(); }
         }
         public MapSpaceObject() { }
         public MapSpaceObject(int id, Map map, SpacePose pose) : base(id, pose) { interior = map; }
@@ -33,7 +37,7 @@ namespace DeltaV
         {
             personnelPawn = pawn;
             personnelSnapshot = snapshot;
-            personnelShip = null;
+            PersonnelHolder?.SetSpaceflightActive(pawn != null && snapshot != null);
             ClearMemberCaches();
         }
         public override IEnumerable<ShipBase> Ships
@@ -205,7 +209,8 @@ namespace DeltaV
             Scribe_References.Look(ref interior, "map");
             Scribe_References.Look(ref personnelPawn, "personnelPawn");
             Scribe_Deep.Look(ref personnelSnapshot, "personnelFlight");
-            if (Scribe.mode == LoadSaveMode.PostLoadInit) personnelShip = null;
+            if (Scribe.mode == LoadSaveMode.PostLoadInit)
+                PersonnelHolder?.SetSpaceflightActive(personnelSnapshot != null);
         }
     }
 

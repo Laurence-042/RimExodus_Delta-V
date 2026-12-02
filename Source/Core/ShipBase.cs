@@ -11,6 +11,11 @@ namespace DeltaV
     {
         public static readonly ShipBase Invalid = new FoundationShip(Ship.Invalid);
         public abstract bool IsValid { get; }
+        /// <summary>
+        /// Whether this live identity currently has a physical spaceflight representation.
+        /// Parked personnel keep their identity but do not enter control, combat, collision or physics.
+        /// </summary>
+        public virtual bool HasActiveRepresentation => IsValid;
         public abstract Map Map { get; }
         public abstract DriveSubject Identity { get; }
         public abstract Thing Anchor { get; }

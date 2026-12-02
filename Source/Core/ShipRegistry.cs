@@ -67,10 +67,13 @@ namespace DeltaV
         internal static int LiveShipRevision =>
             Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.LiveShipRevision ?? 0;
 
-        /// <summary>跨 Map 的活动船只唯一枚举；来源是结构身份索引，不从 SpaceObject 反向拼装。</summary>
+        /// <summary>跨 Map 的活体船只身份枚举；结构船来自结构索引，停放人员来自 Pawn Comp。</summary>
         internal static IReadOnlyList<ShipBase> AllLiveShips =>
-            Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.LiveShips
-            ?? (IReadOnlyList<ShipBase>)System.Array.Empty<ShipBase>();
+            Current.Game?.GetComponent<UniverseManager>() is { } universe
+                ? universe.ShipStructure.LiveShips.Concat<ShipBase>(universe.Personnel.LiveShips)
+                    .Where(ship => ship?.IsValid == true)
+                    .GroupBy(ship => ship.Identity).Select(group => group.First()).ToList()
+                : (IReadOnlyList<ShipBase>)System.Array.Empty<ShipBase>();
 
         /// <summary>驾驶台身份只取组件（含子类）；建筑 Def 不参与身份判定。</summary>
         internal static IEnumerable<CompDeltaVPilotConsole> ConsolesOnMap(Map map)
@@ -105,8 +108,15 @@ namespace DeltaV
                 if (shuttle.Vessel.IsValid) yield return shuttle.Vessel;
         }
 
-        public static ShipBase ShipByIdentity(DriveSubject identity) =>
-            Current.Game?.GetComponent<UniverseManager>()?.Controls.ResolveShip(identity) ?? ShipBase.Invalid;
+        public static ShipBase ShipByIdentity(DriveSubject identity)
+        {
+            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            ShipBase indexed = universe?.Controls.ResolveShip(identity);
+            if (indexed?.IsValid == true) return indexed;
+            if (identity.kind == DriveSubjectKind.Personnel)
+                return universe?.Personnel.ResolveShip(identity) ?? ShipBase.Invalid;
+            return ShipBase.Invalid;
+        }
 
         public static ShipBase ShipOf(Thing thing, bool requireWholeFootprint = false)
         {
@@ -364,7 +374,8 @@ namespace DeltaV
         /// </summary>
         public static SpacePose ShipPose(ShipBase ship)
         {
-            if (ship?.IsValid != true) return new SpacePose(Vector3.right, 0f);
+            if (ship?.IsValid != true || !ship.HasActiveRepresentation)
+                return new SpacePose(Vector3.right, 0f);
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             SpaceObject frame = universe?.FrameOf(ship.Map);
             if (frame == null) return new SpacePose(Vector3.right, 0f);

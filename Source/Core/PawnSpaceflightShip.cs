@@ -196,48 +196,54 @@ namespace DeltaV
             HardDockingService.LightArrivalVelocityTolerance;
         internal const float BoardingApproachSpeed = HardDockingService.LightApproachSpeed;
 
-        internal readonly Pawn pawn;
-        internal readonly PawnSpaceflightSnapshot snapshot;
+        internal readonly CompPawnFleetCommand holder;
+        internal Pawn pawn => holder?.Pawn;
+        internal PawnSpaceflightSnapshot snapshot => HasActiveRepresentation
+            ? (Current.Game?.GetComponent<UniverseManager>()?.FrameOf(pawn.Map)
+                as MapSpaceObject)?.PersonnelSnapshot : null;
         private Vector2 weaponAimDirection = Vector2.right;
         private int automaticAimFacingTick = int.MinValue;
 
-        internal PawnSpaceflightShip(Pawn pawn, PawnSpaceflightSnapshot snapshot)
-        {
-            this.pawn = pawn;
-            this.snapshot = snapshot;
-        }
+        internal PawnSpaceflightShip(CompPawnFleetCommand holder) { this.holder = holder; }
 
-        public override bool IsValid => pawn?.Spawned == true && !pawn.Destroyed && Map?.Disposed == false
+        public override bool IsValid => pawn != null && holder?.parent == pawn
+            && !pawn.Destroyed && !pawn.Dead;
+        public override bool HasActiveRepresentation => IsValid && holder.SpaceflightActive
+            && pawn.Spawned && Map?.Disposed == false
             && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(Map) is MapSpaceObject frame
-            && frame.PersonnelPawn == pawn && frame.PersonnelSnapshot == snapshot;
-        public override Map Map => pawn?.Map;
+            && frame.PersonnelPawn == pawn;
+        public override Map Map => pawn?.MapHeld;
         public override DriveSubject Identity => new DriveSubject(0, pawn?.thingIDNumber ?? 0,
             DriveSubjectKind.Personnel);
         public override Thing Anchor => pawn;
         public override float FrameAngle => pawn == null ? 0f : ShipOrientation.AngleFromRot4(pawn.Rotation);
-        public override Vector2 HullCenter => pawn == null ? Vector2.zero
+        public override Vector2 HullCenter => !HasActiveRepresentation ? Vector2.zero
             : new Vector2(pawn.Position.x + 0.5f, pawn.Position.z + 0.5f);
-        public override IEnumerable<IntVec3> HullCells => pawn?.Spawned == true
+        public override IEnumerable<IntVec3> HullCells => HasActiveRepresentation
             ? new[] { pawn.Position } : System.Array.Empty<IntVec3>();
         public override Faction Faction => pawn?.Faction;
         public override string Label => pawn?.LabelCap ?? string.Empty;
-        public override ShipDerivedState State => ShipDerivedState.FreeFlight;
+        public override ShipDerivedState State => HasActiveRepresentation
+            ? ShipDerivedState.FreeFlight : ShipDerivedState.Docked;
         public override ShipCombatState Combat => snapshot?.combat;
         public override FleetCommandState FleetCommand => pawn?.TryGetComp<CompPawnFleetCommand>()?.command;
-        public override bool CanDriveIn(SpaceObject container) => IsValid && container?.map == Map
+        public override bool CanDriveIn(SpaceObject container) => HasActiveRepresentation && container?.map == Map
             && container.HasTag(SpaceObjectTag.Personnel);
         public override bool Contains(Thing thing) => IsValid && (thing == pawn
             || thing?.ParentHolder == pawn.inventory || thing?.ParentHolder == pawn.carryTracker);
         public override IEnumerable<ShipPhysics.Thruster> BuildThrusters()
         {
+            if (!HasActiveRepresentation) yield break;
             foreach (ShipPhysics.Thruster thruster in StructuralState?.VirtualThrusters
                 ?? System.Array.Empty<ShipPhysics.Thruster>())
                 yield return thruster.NominalSnapshot();
         }
         internal override IEnumerable<ShipPhysics.Thruster> CreateVirtualThrusters() =>
-            snapshot?.CreateThrusters(pawn) ?? System.Array.Empty<ShipPhysics.Thruster>();
+            HasActiveRepresentation ? snapshot?.CreateThrusters(pawn)
+                ?? System.Array.Empty<ShipPhysics.Thruster>() : System.Array.Empty<ShipPhysics.Thruster>();
         protected override IEnumerable<CompSpaceWeapon> CollectWeapons()
         {
+            if (!HasActiveRepresentation) return System.Array.Empty<CompSpaceWeapon>();
             CompSpaceWeapon grapple = snapshot?.GrappleFor(pawn);
             return grapple == null ? System.Array.Empty<CompSpaceWeapon>() : new[] { grapple };
         }
@@ -245,7 +251,7 @@ namespace DeltaV
         {
             get
             {
-                if (pawn?.Spawned == true)
+                if (HasActiveRepresentation)
                     yield return new SpaceCollisionCell(pawn.Position, SpaceCellKind.Building, pawn);
             }
         }
@@ -307,6 +313,7 @@ namespace DeltaV
         }
 
         public override void NotifyManualControlEntered() => NotifySpaceflightEntered();
+        public override void NotifyLanded() => holder?.SetSpaceflightActive(false);
 
         ShipBase IHardDockingExecutor.Vessel => this;
         Thing IHardDockingExecutor.Body => pawn;

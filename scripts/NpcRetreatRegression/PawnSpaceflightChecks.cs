@@ -249,6 +249,59 @@ internal static partial class Program
         Check(personnel.personnel && !personnel.shuttle && personnel.ToString() == "pawn:77",
             "personnel drive identity reports its explicit kind");
 
+        var persistentPawn = (Pawn)Raw(typeof(Pawn));
+        persistentPawn.def = (ThingDef)Raw(typeof(ThingDef));
+        persistentPawn.def.defName = "persistentPersonnelShip";
+        persistentPawn.thingIDNumber = 65001;
+        persistentPawn.health = (Pawn_HealthTracker)Raw(typeof(Pawn_HealthTracker));
+        Set(persistentPawn.health, "healthState", PawnHealthState.Mobile);
+        var persistentHolder = new CompPawnFleetCommand { parent = persistentPawn };
+        Set(typeof(ThingWithComps), persistentPawn, "comps", new System.Collections.Generic.List<ThingComp>
+            { persistentHolder });
+        PawnSpaceflightShip persistentVessel = persistentHolder.Vessel;
+        Check(ReferenceEquals(persistentVessel, persistentHolder.Vessel)
+            && persistentVessel.Identity == new DriveSubject(0, 65001, DriveSubjectKind.Personnel)
+            && !persistentVessel.HasActiveRepresentation,
+            "a Pawn identity comp retains one parked personnel ShipBase without activating simulation");
+        persistentHolder.SetSpaceflightActive(true);
+        Check(persistentHolder.SpaceflightActive
+            && ReferenceEquals(persistentHolder.Vessel, persistentVessel),
+            "activating personnel simulation retains the same comp-held ShipBase");
+        persistentHolder.SetSpaceflightActive(false);
+        Check(!persistentHolder.SpaceflightActive && ReferenceEquals(persistentHolder.Vessel, persistentVessel),
+            "landing stops simulation while retaining the personnel ShipBase identity");
+        FieldInfo activeField = typeof(CompPawnFleetCommand).GetField("spaceflightActive", Private);
+        Check(activeField?.GetCustomAttribute<UnsavedAttribute>() != null
+            && typeof(CompPawnFleetCommand).GetField("flightSnapshot", Private) == null
+            && typeof(CompPawnFleetCommand).GetField("deploymentPending", Private) == null,
+            "the Pawn comp keeps only an unsaved activity flag and no deployment state machine");
+        Check(typeof(MapSpaceObject).GetField("personnelSnapshot", Private) != null
+            && typeof(MapSpaceObject).GetField("personnelShip", Private) == null,
+            "MapSpaceObject retains the existing flight snapshot but not a second personnel ShipBase");
+
+        var lamp = new CompPawnFleetCommand { parent = persistentPawn };
+        var jack = new CompPawnFleetCommand { parent = persistentPawn };
+        DriveSubject lampId = new DriveSubject(0, 65002, DriveSubjectKind.Personnel);
+        DriveSubject jackId = new DriveSubject(0, 65003, DriveSubjectKind.Personnel);
+        persistentHolder.command.members = new System.Collections.Generic.List<FleetMemberLink>();
+        persistentHolder.command.members.Add(new FleetMemberLink(lampId, 2));
+        persistentHolder.command.members.Add(new FleetMemberLink(jackId, 3));
+        lamp.SetSpaceflightActive(true);
+        jack.SetSpaceflightActive(true);
+        Check(persistentHolder.command.members.Select(link => link.Subject)
+                .SequenceEqual(new[] { lampId, jackId })
+            && typeof(CompPawnFleetCommand).GetMethod("PostSpawnSetup")?.DeclaringType
+                != typeof(CompPawnFleetCommand)
+            && typeof(CompPawnFleetCommand).GetMethod("PostDeSpawn")?.DeclaringType
+                != typeof(CompPawnFleetCommand)
+            && CollisionCalls(typeof(CompPawnFleetCommand).GetMethod("SetSpaceflightActive",
+                    BindingFlags.Instance | BindingFlags.NonPublic))
+                .Any(method => method.Name == "DeactivateRepresentation")
+            && !CollisionCalls(typeof(ShipControlService).GetMethod("DeactivateRepresentation",
+                    BindingFlags.Instance | BindingFlags.NonPublic))
+                .Any(method => method.Name is "NotifySubjectChanged" or "RebuildAndValidate"),
+            "loading and personnel representation changes cannot rebuild away sibling fleet links");
+
         var obj = new SpaceObject(500, new SpacePose())
             { baseTag = SpaceObjectTag.Container | SpaceObjectTag.Personnel | SpaceObjectTag.Scattered };
         PropertyInfo targetTag = typeof(SpaceObject).GetProperty("InterceptionTargetTag",
@@ -257,7 +310,7 @@ internal static partial class Program
             "personnel never classify an interception target, regardless of object id or container shape");
         Check(ShipBase.Invalid.RolesIn(null) == (SpaceObjectTag.Ship | SpaceObjectTag.Foundation)
             && new ShuttleShip(null).RolesIn(null) == (SpaceObjectTag.Ship | SpaceObjectTag.Shuttle)
-            && new PawnSpaceflightShip(null, null).RolesIn(null) == (SpaceObjectTag.Ship | SpaceObjectTag.Personnel),
+            && new PawnSpaceflightShip(null).RolesIn(null) == (SpaceObjectTag.Ship | SpaceObjectTag.Personnel),
             "every hull returns the overall Ship role plus its own class role");
         Check(SpaceObject.IsVesselRole(ShipBase.Invalid.RolesIn(null))
             && SpaceObject.IsVesselRole(SpaceObjectTag.Ship | SpaceObjectTag.Shuttle)
@@ -476,7 +529,7 @@ internal static partial class Program
                     && ArcadeShipAimHandler.SelectMapFacing(facing, direction) == facing,
                 "map-local automatic personnel facing is correct and stable: " + facing.AsInt);
         }
-        Check(new PawnSpaceflightShip(null, null)
+        Check(new PawnSpaceflightShip(null)
                 .SupportsFireControlMode(ShipFireControlMode.Automatic),
             "personnel expose automatic fire control through the common ship contract");
         Check(typeof(PawnSpaceflightShip).GetProperty("WeaponAimDirection",
@@ -517,7 +570,7 @@ internal static partial class Program
             && rotationPrefix != null
             && CollisionCalls(rotationPrefix).Any(method => method.Name == "AimControlsFacing"),
             "manual sessions and current-tick automatic aim suppress only the vanilla drafted-pawn rotation fallback");
-        var automaticFacingAuthority = new PawnSpaceflightShip(null, null);
+        var automaticFacingAuthority = new PawnSpaceflightShip(null);
         Set(automaticFacingAuthority, "automaticAimFacingTick", Find.TickManager.TicksGame);
         Check(automaticFacingAuthority.AutomaticAimControlsFacing,
             "automatic personnel aim owns body facing during the consumed command tick");
