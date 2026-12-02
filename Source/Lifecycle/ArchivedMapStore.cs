@@ -14,7 +14,7 @@ namespace DeltaV
         internal sealed class FleetAnchor
         {
             internal readonly FleetSubjectFacts facts;
-            internal readonly List<FleetMemberLink> members;
+            internal List<FleetMemberLink> members;
 
             internal FleetAnchor(DriveSubject subject, Faction faction, string label, List<FleetMemberLink> members)
             {
@@ -54,50 +54,46 @@ namespace DeltaV
             foreach (var (subject, thing) in FleetThings(RimExodus.Maps.MapArchive.ReadPayload(archive.mapData)))
             {
                 factions.TryGetValue(thing["faction"]?.InnerText ?? "", out var faction);
-                var members = new List<FleetMemberLink>();
-                foreach (XmlElement link in thing.SelectNodes("fleetCommand/members/li"))
-                {
-                    int key = XmlConvert.ToInt32(link["subjectKey"].InnerText);
-                    var kind = (DriveSubjectKind)Enum.Parse(typeof(DriveSubjectKind),
-                        link["subjectKind"]?.InnerText ?? nameof(DriveSubjectKind.Foundation));
-                    int revision = XmlConvert.ToInt32(link["revision"]?.InnerText ?? "1");
-                    members.Add(new FleetMemberLink(new DriveSubject(0, key, kind), revision));
-                }
                 var summary = archive.globe?.ships?.FirstOrDefault(s => s.Identity == subject);
                 string label = summary?.label ?? thing["name"]?["nick"]?.InnerText ?? thing["id"].InnerText;
-                anchors.Add(subject, new FleetAnchor(subject, faction, label, members));
+                anchors.Add(subject, new FleetAnchor(subject, faction, label, ReadMembers(thing["fleetCommand"])));
             }
             return anchors;
         }
 
-        internal static bool ReplaceMembers(ArchivedSpaceObject archive, DriveSubject parent, List<FleetMemberLink> members)
+        private static List<FleetMemberLink> ReadMembers(XmlElement command) =>
+            command?.SelectNodes("members/li").Cast<XmlNode>().Select(node => new FleetMemberLink(node)).ToList()
+            ?? new List<FleetMemberLink>();
+
+        internal static bool EditMembers(ArchivedSpaceObject archive, DriveSubject parent, Action<FleetCommandState> edit)
         {
             try
             {
-                string updated = RimExodus.Maps.MapArchive.UpdatePayload(archive.mapData, document =>
+                List<FleetMemberLink> saved = null;
+                archive.mapData = RimExodus.Maps.MapArchive.UpdatePayload(archive.mapData, document =>
                 {
                     var thing = FleetThings(document).Single(entry => entry.subject == parent).thing;
                     XmlElement Element(XmlElement owner, string name) =>
                         owner[name] ?? (XmlElement)owner.AppendChild(document.CreateElement(name));
                     var command = Element(thing, "fleetCommand");
-                    command.RemoveAttribute("IsNull");
                     var revision = Element(command, "revision");
-                    int previous = int.TryParse(revision.InnerText, out int value) ? value : 1;
-                    revision.InnerText = XmlConvert.ToString(previous == int.MaxValue ? 1 : previous + 1);
+                    var state = new FleetCommandState { members = ReadMembers(command) };
+                    if (revision.HasChildNodes) state.revision = XmlConvert.ToInt32(revision.InnerText);
+                    edit(state);
+                    command.RemoveAttribute("IsNull");
+                    revision.InnerText = XmlConvert.ToString(state.revision);
                     var links = Element(command, "members");
                     links.RemoveAll();
-                    foreach (var member in members)
+                    using var writer = links.CreateNavigator().AppendChild();
+                    foreach (var member in state.members)
                     {
-                        var item = (XmlElement)links.AppendChild(document.CreateElement("li"));
-                        Element(item, "subjectKey").InnerText = XmlConvert.ToString(member.subjectKey);
-                        Element(item, "subjectKind").InnerText = member.subjectKind.ToString();
-                        Element(item, "revision").InnerText = XmlConvert.ToString(member.revision);
+                        writer.WriteStartElement("li");
+                        member.Write(writer);
+                        writer.WriteEndElement();
                     }
+                    saved = state.members;
                 });
-                archive.mapData = updated;
-                var cached = archive.FleetAnchors[parent].members;
-                cached.Clear();
-                cached.AddRange(members);
+                if (archive.fleetAnchors?.TryGetValue(parent, out var cached) == true) cached.members = saved;
                 return true;
             }
             catch (Exception ex)

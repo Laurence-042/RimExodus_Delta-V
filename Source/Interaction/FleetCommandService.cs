@@ -31,18 +31,15 @@ namespace DeltaV
 
     internal readonly struct FleetNodeView
     {
-        internal readonly DriveSubject Subject;
+        internal DriveSubject Subject => Facts.Subject;
         internal readonly DriveSubject Parent;
-        internal readonly FleetCommandState Command;
+        internal FleetCommandState Command => Facts.Command;
         internal readonly FleetSubjectFacts Facts;
         internal bool IsRoot => Parent.key <= 0;
 
-        internal FleetNodeView(DriveSubject subject, DriveSubject parent,
-            FleetCommandState command, FleetSubjectFacts facts)
+        internal FleetNodeView(DriveSubject parent, FleetSubjectFacts facts)
         {
-            Subject = subject;
             Parent = parent;
-            Command = command;
             Facts = facts;
         }
     }
@@ -107,7 +104,6 @@ namespace DeltaV
     internal sealed class FleetCommandService
     {
         private readonly UniverseManager universe;
-        private readonly Dictionary<DriveSubject, FleetCommandState> commands = new();
         private readonly Dictionary<DriveSubject, DriveSubject> parents = new();
         private readonly Dictionary<DriveSubject, List<DriveSubject>> children = new();
         private readonly Dictionary<DriveSubject, ArchivedSpaceObject> archivedOwners = new();
@@ -119,10 +115,11 @@ namespace DeltaV
 
         private void RefreshBehaviors()
         {
+            bool Live(DriveSubject id) => facts.TryGetValue(id, out var node) && node.Editable;
             foreach (DriveSubject id in behaviors.Keys.Where(id => !parents.ContainsKey(id)
-                || !commands.ContainsKey(id)).ToList())
+                || !Live(id)).ToList())
             {
-                if (!parents.ContainsKey(id) && commands.ContainsKey(id)
+                if (!parents.ContainsKey(id) && Live(id)
                     && !universe.MapTransitions.IsActive)
                     behaviors[id].SetActive(ShipRegistry.ShipByIdentity(id), false);
                 behaviors[id].Dispose();
@@ -130,7 +127,7 @@ namespace DeltaV
             }
             foreach (DriveSubject id in parents.Keys.ToList())
             {
-                if (!commands.ContainsKey(id)) continue;
+                if (!Live(id)) continue;
                 ShipBase ship = ShipRegistry.ShipByIdentity(id);
                 if (!ship.IsValid) continue;
                 if (!behaviors.TryGetValue(id, out var runtime))
@@ -171,11 +168,8 @@ namespace DeltaV
         internal FleetNodeView Node(DriveSubject subject)
         {
             EnsureLiveShipsCurrent();
-            commands.TryGetValue(subject, out FleetCommandState command);
             parents.TryGetValue(subject, out DriveSubject parent);
-            FleetSubjectFacts subjectFacts = Facts(subject);
-            if (command == null && subjectFacts.Editable) command = subjectFacts.Command;
-            return new FleetNodeView(subject, parent, command, subjectFacts);
+            return new FleetNodeView(parent, Facts(subject));
         }
 
         internal bool TryGetParent(DriveSubject subject, out DriveSubject parent) =>
@@ -194,7 +188,7 @@ namespace DeltaV
         }
 
         internal FleetCommandState StateFor(DriveSubject subject) =>
-            commands.TryGetValue(subject, out FleetCommandState command) ? command : ResolveLive(subject).Command;
+            facts.TryGetValue(subject, out var node) && node.Editable ? node.Command : ResolveLive(subject).Command;
 
         /// <summary>Fleet target semantics use the subject's real current container even while it is parked.</summary>
         internal SpaceObject ContainerFor(DriveSubject subject)
@@ -230,15 +224,9 @@ namespace DeltaV
             if (parents.TryGetValue(child, out DriveSubject existing))
                 return existing == parent ? (AcceptanceReport)true
                     : "DeltaV_FleetErrorAlreadyAssigned".Translate();
-            for (DriveSubject ancestor = parent; ancestor.key > 0;)
-            {
-                if (ancestor == child) return "DeltaV_FleetErrorCycle".Translate();
-                if (!parents.TryGetValue(ancestor, out ancestor)) break;
-            }
+            if (WouldCycle(parent, child)) return "DeltaV_FleetErrorCycle".Translate();
             using var batch = universe.FleetEvents.BeginBatch();
-            parentFacts.Command.members ??= new List<FleetMemberLink>();
-            parentFacts.Command.members.Add(new FleetMemberLink(child, parentFacts.Command.revision + 1));
-            parentFacts.Command.Touch();
+            parentFacts.Command.AddMembers(new[] { child });
             RebuildAndValidate();
             universe.FleetEvents.Publish(FleetEventKind.RelationChanged, parent, child, detail: "attach");
             universe.Controls.ReconcileOwner(child);
@@ -253,7 +241,7 @@ namespace DeltaV
             if (!parentFacts.Editable || authority == null || parentFacts.Faction != authority)
                 return "DeltaV_FleetErrorUnauthorized".Translate();
             using var batch = universe.FleetEvents.BeginBatch();
-            RemoveDirectLink(parentFacts.Command, child);
+            parentFacts.Command.RemoveMember(child);
             RebuildAndValidate();
             universe.FleetEvents.Publish(FleetEventKind.RelationChanged, parent, child, detail: "detach");
             universe.Controls.ReconcileOwner(child);
@@ -271,22 +259,16 @@ namespace DeltaV
             if (!Compatible(nextParent, child)) return "DeltaV_FleetErrorType".Translate();
             if (authority == null || nextFacts.Faction != authority || childFacts.Faction != authority)
                 return "DeltaV_FleetErrorFaction".Translate();
-            for (DriveSubject ancestor = nextParent; ancestor.key > 0;)
-            {
-                if (ancestor == child) return "DeltaV_FleetErrorCycle".Translate();
-                if (!parents.TryGetValue(ancestor, out ancestor)) break;
-            }
+            if (WouldCycle(nextParent, child)) return "DeltaV_FleetErrorCycle".Translate();
             using var batch = universe.FleetEvents.BeginBatch();
             if (previous.key > 0)
             {
                 FleetSubjectFacts oldFacts = Facts(previous);
                 if (!oldFacts.Editable || oldFacts.Faction != authority)
                     return "DeltaV_FleetErrorUnauthorized".Translate();
-                RemoveDirectLink(oldFacts.Command, child);
+                oldFacts.Command.RemoveMember(child);
             }
-            nextFacts.Command.members ??= new List<FleetMemberLink>();
-            nextFacts.Command.members.Add(new FleetMemberLink(child, nextFacts.Command.revision + 1));
-            nextFacts.Command.Touch();
+            nextFacts.Command.AddMembers(new[] { child });
             RebuildAndValidate();
             universe.FleetEvents.Publish(FleetEventKind.RelationChanged, nextParent, child,
                 detail: previous.key > 0 ? $"reparent:{previous}" : "attach");
@@ -313,11 +295,8 @@ namespace DeltaV
             Faction faction, FleetCommandState lostState, List<DriveSubject> children)
         {
             using var batch = universe.FleetEvents.BeginBatch();
-            if (formerParent.key > 0 && commands.TryGetValue(formerParent, out FleetCommandState parentState))
-                RemoveDirectLink(parentState, subject);
-            else if (archivedOwners.TryGetValue(formerParent, out var owner)
-                && !ArchivedMapStore.ReplaceMembers(owner, formerParent,
-                    owner.FleetAnchors[formerParent].members.Where(link => link.Subject != subject).ToList())) return;
+            if (facts.TryGetValue(formerParent, out var parent)
+                && !EditMembers(parent, command => command.RemoveMember(subject))) return;
             if (children.Count > 0)
             {
                 lostState.members?.Clear();
@@ -374,27 +353,11 @@ namespace DeltaV
                     return "DeltaV_FleetErrorFaction".Translate();
                 if (!Compatible(parent, child)) return "DeltaV_FleetErrorType".Translate();
                 if (parents.ContainsKey(child)) return "DeltaV_FleetErrorAlreadyAssigned".Translate();
-                for (DriveSubject ancestor = parent; ancestor.key > 0;)
-                {
-                    if (ancestor == child) return "DeltaV_FleetErrorCycle".Translate();
-                    if (!parents.TryGetValue(ancestor, out ancestor)) break;
-                }
+                if (WouldCycle(parent, child)) return "DeltaV_FleetErrorCycle".Translate();
             }
             if (children.Count == 0) return true;
             using var batch = universe.FleetEvents.BeginBatch();
-            if (archivedOwners.TryGetValue(parent, out var archive))
-            {
-                var members = archive.FleetAnchors[parent].members.ToList();
-                members.AddRange(children.Select(child => new FleetMemberLink(child)));
-                if (!ArchivedMapStore.ReplaceMembers(archive, parent, members)) return false;
-            }
-            else
-            {
-                parentFacts.Command.members ??= new List<FleetMemberLink>();
-                foreach (var child in children)
-                    parentFacts.Command.members.Add(new FleetMemberLink(child, parentFacts.Command.revision + 1));
-                parentFacts.Command.Touch();
-            }
+            if (!EditMembers(parentFacts, command => command.AddMembers(children))) return false;
             RebuildAndValidate();
             foreach (DriveSubject child in children)
             {
@@ -449,7 +412,6 @@ namespace DeltaV
                         return;
                     }
                 }
-                commands.Clear();
                 parents.Clear();
                 children.Clear();
                 facts.Clear();
@@ -458,7 +420,6 @@ namespace DeltaV
                 foreach (var candidate in EnumerateLiveSubjects())
                 {
                     if (candidate.Subject == omit || !candidate.Exists || candidate.Command == null) continue;
-                    commands[candidate.Subject] = candidate.Command;
                     facts[candidate.Subject] = candidate;
                     ValidateStateShape(candidate.Command);
                 }
@@ -475,7 +436,7 @@ namespace DeltaV
                 }
                 foreach (var parent in facts.Keys.OrderBy(id => id.kind).ThenBy(id => id.key))
                 {
-                    commands.TryGetValue(parent, out var command);
+                    var command = facts[parent].Command;
                     var members = command?.members;
                     if (command == null) members = archivedOwners[parent].FleetAnchors[parent].members;
                     if (members == null || members.Count == 0) continue;
@@ -504,10 +465,10 @@ namespace DeltaV
                         command.Touch();
                     }
                 }
-                foreach (KeyValuePair<DriveSubject, FleetCommandState> pair in commands)
-                    if ((pair.Value.members?.Count ?? 0) > 0 || parents.ContainsKey(pair.Key)
-                        || pair.Value.behavior != null)
-                        pair.Value.EnsureBehavior();
+                foreach (var node in facts.Values)
+                    if (node.Editable && (node.Command.members?.Count > 0 || parents.ContainsKey(node.Subject)
+                        || node.Command.behavior != null))
+                        node.Command.EnsureBehavior();
                 RefreshBehaviors();
                 universe.FleetRecoveries.RemoveAll(proposal => proposal == null || proposal.id <= 0
                     || proposal.FormerParent.key <= 0 || !Facts(proposal.FormerParent).Exists);
@@ -550,10 +511,13 @@ namespace DeltaV
             if (command.revision < 1) command.revision = 1;
         }
 
-        private static void RemoveDirectLink(FleetCommandState command, DriveSubject child)
+        private bool EditMembers(FleetSubjectFacts parent, Action<FleetCommandState> edit)
         {
-            if (command?.members == null) return;
-            if (command.members.RemoveAll(link => link?.Subject == child) > 0) command.Touch();
+            if (!parent.Editable)
+                return archivedOwners.TryGetValue(parent.Subject, out var archive)
+                    && ArchivedMapStore.EditMembers(archive, parent.Subject, edit);
+            edit(parent.Command);
+            return true;
         }
 
         private IEnumerable<FleetSubjectFacts> EnumerateLiveSubjects()

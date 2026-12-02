@@ -12,19 +12,24 @@ using DriveInfo = DeltaV.DriveInfo;
 
 internal static partial class Program
 {
-    static string FleetArchivePayload(ShipBase owner)
+    static string FleetArchivePayload(params ShipBase[] owners)
     {
         string path = Path.GetTempFileName();
         try
         {
             Scribe.saver.InitSaving(path, "archivedMap");
-            foreach (var name in new[] { "map", "things", "thing" }) Scribe.saver.EnterNode(name);
-            string id = owner.Anchor.ThingID, def = owner.Anchor.def.defName, faction = owner.Faction.GetUniqueLoadID();
-            Scribe_Values.Look(ref id, "id");
-            Scribe_Values.Look(ref def, "def");
-            Scribe_Values.Look(ref faction, "faction");
-            owner.Anchor.TryGetComp<CompDeltaVPilotConsole>().PostExposeData();
-            Scribe.saver.ExitNode();
+            Scribe.saver.EnterNode("map");
+            Scribe.saver.EnterNode("things");
+            foreach (var owner in owners)
+            {
+                Scribe.saver.EnterNode("thing");
+                string id = owner.Anchor.ThingID, def = owner.Anchor.def.defName, faction = owner.Faction.GetUniqueLoadID();
+                Scribe_Values.Look(ref id, "id");
+                Scribe_Values.Look(ref def, "def");
+                Scribe_Values.Look(ref faction, "faction");
+                owner.Anchor.TryGetComp<CompDeltaVPilotConsole>().PostExposeData();
+                Scribe.saver.ExitNode();
+            }
             Scribe.saver.ExitNode();
             Scribe.saver.ExitNode();
             Scribe.saver.FinalizeSaving();
@@ -42,18 +47,21 @@ internal static partial class Program
         string path = Path.GetTempFileName();
         try
         {
-            RimExodus.Maps.MapArchive.ReadPayload(archive.mapData).Save(path);
+            var map = RimExodus.Maps.MapArchive.ReadPayload(archive.mapData);
+            File.WriteAllText(path, map.SelectSingleNode($"/archivedMap/map/things/thing[shipId={console.shipId}]").OuterXml);
             Scribe.loader.InitLoading(path);
-            Scribe.EnterNode("map");
-            Scribe.EnterNode("things");
-            Scribe.EnterNode("thing");
             console.PostExposeData();
-            Scribe.ExitNode();
-            Scribe.ExitNode();
-            Scribe.ExitNode();
             Scribe.loader.FinalizeLoading();
         }
         finally { File.Delete(path); }
+    }
+
+    static string ArchiveExceptDirectMembers(ArchivedSpaceObject archive, int owner)
+    {
+        var map = RimExodus.Maps.MapArchive.ReadPayload(archive.mapData);
+        XmlNode command = map.SelectSingleNode($"/archivedMap/map/things/thing[shipId={owner}]/fleetCommand");
+        foreach (XmlNode field in command.SelectNodes("revision|members")) command.RemoveChild(field);
+        return map.OuterXml;
     }
 
     static Pawn ArchiveDeadPawn(int id)

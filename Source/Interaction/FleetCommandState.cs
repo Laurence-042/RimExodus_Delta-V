@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Xml;
 using Verse;
 
 namespace DeltaV
@@ -20,11 +21,22 @@ namespace DeltaV
             this.revision = revision;
         }
 
-        public void ExposeData()
+        internal FleetMemberLink(XmlNode node) => ExposeFields(source: node);
+        internal void Write(XmlWriter writer) => ExposeFields(writer: writer);
+        public void ExposeData() => ExposeFields();
+
+        private void ExposeFields(XmlNode source = null, XmlWriter writer = null)
         {
-            Scribe_Values.Look(ref subjectKey, "subjectKey");
-            Scribe_Values.Look(ref subjectKind, "subjectKind", DriveSubjectKind.Foundation);
-            Scribe_Values.Look(ref revision, "revision", 1);
+            Field(nameof(subjectKey), ref subjectKey, 0);
+            Field(nameof(subjectKind), ref subjectKind, DriveSubjectKind.Foundation);
+            Field(nameof(revision), ref revision, 1);
+
+            void Field<T>(string name, ref T value, T fallback)
+            {
+                if (source != null) value = source[name] is XmlNode node ? ParseHelper.FromString<T>(node.InnerText) : fallback;
+                else if (writer == null) Scribe_Values.Look(ref value, name, fallback);
+                else if (!EqualityComparer<T>.Default.Equals(value, fallback)) writer.WriteElementString(name, value.ToString());
+            }
         }
     }
 
@@ -80,6 +92,18 @@ namespace DeltaV
         public List<FleetMemberLink> members;
 
         public void Touch() => revision = revision == int.MaxValue ? 1 : revision + 1;
+
+        internal void AddMembers(IEnumerable<DriveSubject> children)
+        {
+            Touch();
+            members ??= new List<FleetMemberLink>();
+            foreach (var child in children) members.Add(new FleetMemberLink(child, revision));
+        }
+
+        internal void RemoveMember(DriveSubject child)
+        {
+            if (members?.RemoveAll(link => link?.Subject == child) > 0) Touch();
+        }
 
         public void ExposeData()
         {

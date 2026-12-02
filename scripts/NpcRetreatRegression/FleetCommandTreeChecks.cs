@@ -116,7 +116,9 @@ internal static partial class Program
         Check(universe.Fleets.Facts(parentId).Representation == FleetSubjectRepresentation.Archived
             && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId,
             "cold archive resolves the middle parent's own saved outgoing edge");
-        Check(universe.Fleets.Detach(faction, parentId).Accepted, "live parent can detach an archived child");
+        string beforeDetach = archive.mapData;
+        Check(universe.Fleets.Detach(faction, parentId).Accepted && beforeDetach == archive.mapData,
+            "detaching an archived child writes only the live parent's list");
         archive.fleetAnchors = null;
         universe.Fleets.RebuildAndValidate();
         Check(!universe.Fleets.TryGetParent(parentId, out _) && !universe.Fleets.Children(a.Identity).Contains(parentId)
@@ -133,18 +135,55 @@ internal static partial class Program
             && universe.Fleets.Children(parentId).SequenceEqual(new[] { c.Identity })
             && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId,
             "restoring the middle console through Scribe retains its graph and child after detachment");
-        archive.mapData = FleetArchivePayload(restored.Vessel);
+        var escort = AddTestConsole(a.Map, faction, 49974);
+        var survivor = AddTestHull(a.Map, faction, 49975);
+        ShipStructureChanges.Notify(a.Map);
+        Check(universe.Fleets.Attach(faction, parentId, escort.Vessel.Identity).Accepted
+            && universe.Fleets.Attach(faction, c.Identity, survivor.Vessel.Identity).Accepted,
+            "the middle console has another direct child and the lost child has a surviving shuttle");
+        var escortId = escort.Vessel.Identity;
+        var survivorId = survivor.Vessel.Identity;
+        int originalRevision = restored.fleetCommand.revision;
+        int escortRevision = restored.fleetCommand.members.Last().revision;
+        archive.mapData = FleetArchivePayload(escort.Vessel, restored.Vessel);
+        string untouched = ArchiveExceptDirectMembers(archive, parentId.key);
         archive.fleetAnchors = null;
+        RemoveFixtureBuilding((Building)escort.parent, a.Map);
         RemoveFixtureBuilding((Building)restored.parent, a.Map);
         universe.objects.Add(archive);
         ShipStructureChanges.Notify(a.Map);
         universe.Fleets.RebuildAndValidate();
+        string beforeFailedWrite = archive.mapData;
+        Check(!ArchivedMapStore.EditMembers(archive, parentId, command =>
+            {
+                command.RemoveMember(escortId);
+                throw new System.IO.InvalidDataException("Injected archive edit failure");
+            })
+            && archive.mapData == beforeFailedWrite
+            && archive.FleetAnchors[parentId].members.Select(link => link.Subject).SequenceEqual(new[] { c.Identity, escortId }),
+            "a failed archive edit leaves both the saved list and its lookup cache intact");
+        archive.FleetAnchors[parentId].members.Clear(); // A discarded projection must never overwrite the saved list.
         universe.Fleets.NotifyPermanentlyDestroyed(c.Identity, c.FleetCommand);
         archive.fleetAnchors = null;
         universe.Fleets.RebuildAndValidate();
-        Check(!universe.Fleets.TryGetParent(c.Identity, out _) && universe.Fleets.Children(parentId).Count == 0
-            && RimExodus.Maps.MapArchive.ReadPayload(archive.mapData).SelectSingleNode("//fleetCommand/behavior/states/li") != null,
-            "archived parent persists a permanent loss and preserves its behavior graph");
+        RestoreFleetConsole(archive, restored);
+        Check(!universe.Fleets.TryGetParent(c.Identity, out _) && universe.Fleets.Children(parentId).SequenceEqual(new[] { escortId })
+            && restored.fleetCommand.revision == originalRevision + 1
+            && restored.fleetCommand.members.Single().revision == escortRevision,
+            "archived loss removes only the lost child and increments the owner's revision once");
+        Check(universe.Fleets.ResolveRecovery(universe.Fleets.Recoveries.Single(), reconnect: true).Accepted,
+            "the archived owner can reconnect the surviving shuttle");
+        archive.fleetAnchors = null;
+        universe.Fleets.RebuildAndValidate();
+        RestoreFleetConsole(archive, restored);
+        var order = new[] { escortId, survivorId };
+        Check(restored.fleetCommand.revision == originalRevision + 2
+            && restored.fleetCommand.members.Select(link => link.Subject).SequenceEqual(order)
+            && restored.fleetCommand.members.Select(link => link.revision).SequenceEqual(new[] { escortRevision, originalRevision + 2 })
+            && universe.Fleets.Children(parentId).SequenceEqual(order)
+            && order.All(child => universe.Fleets.TryGetParent(child, out var owner) && owner == parentId)
+            && ArchiveExceptDirectMembers(archive, parentId.key) == untouched,
+            "the recovered archive round-trips member kinds, order and revisions without changing other XML");
         Check(universe.Fleets.Attach(faction, a.Identity, parentId).Accepted,
             "the first game has an active relationship before switching saves");
         var nextGame = CreateMapWorld();
