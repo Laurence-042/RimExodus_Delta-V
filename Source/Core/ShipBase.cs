@@ -42,9 +42,27 @@ namespace DeltaV
         public bool PlayerMayOperate => IsValid && PlayerAccess.CanOperate(PlayerAccessLevel);
         public abstract string Label { get; }
         public abstract ShipDerivedState State { get; }
-        public abstract ShipCombatState Combat { get; }
-        public abstract FleetCommandState FleetCommand { get; }
-        public CompShipCombatAI CombatAI => (Anchor as ThingWithComps)?.TryGetComp<CompShipCombatAI>();
+        private ShipControlState control;
+        private ShipCombatState combat;
+        private FleetCommandState fleetCommand;
+        public ShipControlState Control => control ??= new ShipControlState();
+        public ShipCombatState Combat => combat ??= new ShipCombatState
+        {
+            weaponsArmed = IsPersonnel,
+            fireControlMode = DefaultFireControlMode
+        };
+        public FleetCommandState FleetCommand => fleetCommand ??= new FleetCommandState();
+
+        internal void ExposeShipData()
+        {
+            Scribe_Deep.Look(ref control, "control");
+            Scribe_Deep.Look(ref combat, "combat");
+            Scribe_Deep.Look(ref fleetCommand, "fleetCommand");
+            // Authored prefabs store strategy beside the combat node on their Thing anchor.
+            if (combat != null || Scribe.mode == LoadSaveMode.LoadingVars
+                && Scribe.loader.curXmlParent["combatStrategy"] != null)
+                Combat.ExposeStrategy();
+        }
         public abstract bool CanDriveIn(SpaceObject container);
         public abstract bool Contains(Thing thing);
         /// <summary>数值布局使用容器 Map 的局部坐标；物理报告重建与出力前能力复核共用。</summary>
@@ -91,6 +109,7 @@ namespace DeltaV
                 return "CommandLaunchGroupFailUnderRoof".Translate();
             return true;
         }
+        internal virtual void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause) { }
         public virtual bool CanBoard => false;
         internal virtual IHardDockingExecutor HardDockingExecutor => null;
         public virtual bool IsPersonnel => false;
@@ -155,17 +174,19 @@ namespace DeltaV
     /// <summary>驾驶台认领的基架域；Ship 仅为现有结构查询快照。</summary>
     public class FoundationShip : ShipBase
     {
-        private readonly int ownerId;
+
         private CompDeltaVPilotConsole console;
-        public Ship Structure => new Ship(ownerId, console?.parent is { Spawned: true } parent
+        private readonly int originalOwnerId;
+        private int OwnerId => console?.shipId ?? originalOwnerId;
+        public Ship Structure => new Ship(OwnerId, console?.parent is { Spawned: true } parent
             ? parent.Map : null, console);
         private SpaceObject checkedContainer;
         private int hostVersion = -1;
         private bool hasSeparateHost;
         public FoundationShip(Ship structure)
         {
-            ownerId = structure.ownerId;
             console = structure.console;
+            originalOwnerId = structure.ownerId;
         }
 
         internal void Reanchor(CompDeltaVPilotConsole next)
@@ -176,7 +197,7 @@ namespace DeltaV
         }
         public override bool IsValid => Structure.IsValid;
         public override Map Map => Structure.map;
-        public override DriveSubject Identity => new DriveSubject(0, ownerId);
+        public override DriveSubject Identity => new DriveSubject(0, OwnerId);
         public override Thing Anchor => console?.parent;
         public override float FrameAngle => ShipRegistry.LocalFrameAngle(Structure);
         public override Vector2 HullCenter => ShipRegistry.HullCenter(Structure);
@@ -185,8 +206,6 @@ namespace DeltaV
         public override bool IsPublicFacility => Structure.console?.isPublicFacility == true;
         public override string Label => Current.Game?.GetComponent<UniverseManager>()?.LabelForOwner(Identity.key) ?? "";
         public override ShipDerivedState State => ShipRegistry.StateOf(Structure);
-        public override ShipCombatState Combat => Structure.console?.combat;
-        public override FleetCommandState FleetCommand => Structure.console?.fleetCommand;
         public override bool CanDriveIn(SpaceObject container) => IsValid && container?.map == Map;
         internal bool RequiresSeparatePocket(SpaceObject container, FoundationTopologyService topology)
         {
@@ -240,8 +259,6 @@ namespace DeltaV
         public override ShipDerivedState State => Current.Game?.GetComponent<UniverseManager>()?.FrameOf(Map)?.IsWorksite != true
             && CanDriveIn(Current.Game?.GetComponent<UniverseManager>()?.FrameOf(Map))
             ? ShipDerivedState.FreeFlight : ShipDerivedState.Docked;
-        public override ShipCombatState Combat => Hull.combat;
-        public override FleetCommandState FleetCommand => Hull.fleetCommand;
         public override bool CanDriveIn(SpaceObject container)
         {
             if (!IsValid || container?.map != Map || Map.Parent is not ShipPocketParent_DeltaV) return false;
@@ -306,6 +323,8 @@ namespace DeltaV
                 return "CommandLaunchGroupFailUnderRoof".Translate();
             return true;
         }
+        internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause) =>
+            universe.FleetLaunchFollowers.RequestShuttle(this, cause);
         public override bool CanBoard => Hull.CanBoard;
         internal override IHardDockingExecutor HardDockingExecutor => Hull;
         public override void NotifyLanded()
@@ -315,10 +334,60 @@ namespace DeltaV
         }
     }
 
+    internal sealed class ShipCombatOrder : IExposable
+    {
+        private DriveSubjectKind kind;
+        private int key, systemId;
+        public ShipCombatOrder() { }
+        internal ShipCombatOrder(CombatTarget target)
+        {
+            kind = target.Ship.kind;
+            key = target.Ship.key;
+            systemId = target.SystemId;
+        }
+        internal CombatTarget Target => CombatTarget.ForShip(new DriveSubject(0, key, kind), systemId);
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref kind, "kind");
+            Scribe_Values.Look(ref key, "key");
+            Scribe_Values.Look(ref systemId, "systemId");
+        }
+    }
+
     /// <summary>火控与武器组的唯一持久模型，由船体身份锚保存。</summary>
     public sealed class ShipCombatState : IExposable
     {
         private const int AllWeaponGroups = (1 << 6) - 1;
+
+        internal CombatStrategy strategy = new CombatStrategy();
+        internal ShipCombatOrder orderedTarget;
+        internal List<ShipCombatOrder> orderedParts = new List<ShipCombatOrder>();
+        internal string lastManeuverReason, lastFireReason, lastTargetReason, lastNpcReason;
+        internal CombatSelectionTrace lastManeuverSelection;
+        internal int lastNpcDecisionTick = -1;
+
+        internal void Replace(CombatStrategy replacement)
+        {
+            replacement.Validate();
+            strategy = replacement.Copy();
+            lastManeuverReason = lastFireReason = lastTargetReason = lastNpcReason = null;
+            lastManeuverSelection = null;
+            lastNpcDecisionTick = -1;
+        }
+
+        internal float initialThrust, initialFirepower, initialHullHp;
+        internal int initialMainConsoleId;
+        internal bool retreating;
+        internal void ExposeStrategy()
+        {
+            Scribe_Deep.Look(ref strategy, "combatStrategy");
+            strategy ??= new CombatStrategy();
+            Scribe_Values.Look(ref initialThrust, "combatInitialThrust");
+            Scribe_Values.Look(ref initialFirepower, "combatInitialFirepower");
+            Scribe_Values.Look(ref initialHullHp, "combatInitialHullHp");
+            Scribe_Values.Look(ref initialMainConsoleId, "combatInitialMainConsoleId");
+            Scribe_Values.Look(ref retreating, "combatRetreating");
+        }
 
         public bool weaponsArmed;
         public bool avoidFriendlyFire = true;
@@ -334,6 +403,9 @@ namespace DeltaV
         }
         public void ExposeData()
         {
+            Scribe_Deep.Look(ref orderedTarget, "orderedTarget");
+            Scribe_Collections.Look(ref orderedParts, "orderedParts", LookMode.Deep);
+            orderedParts ??= new List<ShipCombatOrder>();
             Scribe_Values.Look(ref weaponsArmed, "weaponsArmed", false);
             Scribe_Values.Look(ref avoidFriendlyFire, "avoidFriendlyFire", true);
             Scribe_Values.Look(ref fireControlMode, "fireControlMode", ShipFireControlMode.Automatic);

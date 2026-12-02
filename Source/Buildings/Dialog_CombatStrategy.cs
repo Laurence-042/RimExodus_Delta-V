@@ -10,8 +10,8 @@ namespace DeltaV
 {
     internal sealed partial class Dialog_CombatStrategy : Window
     {
-        private readonly CompShipCombatAI owner;
-        private readonly CompShipCombatAI[] owners;
+        private readonly ShipBase owner;
+        private readonly ShipBase[] owners;
         private CombatStrategy draft;
         private Vector2 scroll;
         private int tab = 5;
@@ -25,11 +25,11 @@ namespace DeltaV
         public override Vector2 InitialSize => new Vector2(820f, 690f);
         protected override float Margin => 12f;
 
-        internal Dialog_CombatStrategy(params CompShipCombatAI[] owners)
+        internal Dialog_CombatStrategy(params ShipBase[] owners)
         {
             this.owners = owners.Distinct().ToArray();
             owner = this.owners[0];
-            draft = owner.strategy.Copy();
+            draft = owner.Combat.strategy.Copy();
             forcePause = true;
             doCloseX = true;
             absorbInputAroundWindow = true;
@@ -94,9 +94,9 @@ namespace DeltaV
 
         internal void Apply()
         {
-            foreach (CompShipCombatAI target in owners)
-                if (target.CanEdit)
-                    target.Replace(draft);
+            foreach (ShipBase target in owners)
+                if (target.IsValid && (DebugSettings.godMode || target.Faction == Faction.OfPlayer))
+                    target.Combat.Replace(draft);
         }
 
         private float ContentHeight()
@@ -147,7 +147,7 @@ namespace DeltaV
                     if (advanced && Widgets.ButtonText(new Rect(8f, y, 190f, 28f),
                         "DeltaV_CombatAICurves".Translate()))
                     {
-                        ShipBase ship = ShipRegistry.ShipOf(owner.parent);
+                        ShipBase ship = owner;
                         float radius = ship?.IsValid == true
                             ? ShipFireControl.HullRadius(ship) : 20f;
                         float clearance = radius * 2f + 8f;

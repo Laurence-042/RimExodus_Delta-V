@@ -40,6 +40,7 @@ internal static partial class Program
                 "launch follower fixture stores a nested direct-child tree");
             foreach (CompSpaceShuttle follower in new[] { child, grandchild })
             {
+                follower.Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
                 follower.fleetCommand.EnsureBehavior();
                 follower.fleetCommand.enabled = true;
                 follower.fleetCommand.behavior.State(follower.fleetCommand.activeStateId)

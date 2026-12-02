@@ -23,7 +23,7 @@ namespace DeltaV
             if (!FreeFlightBootstrap.IsZeroGravity(universe, ship.Map))
                 return "DeltaV_PilotGravityRestricted".Translate();
             if (frame.projectileRoleOverride || FreeFlightTransitionPending()
-                || universe.Approach.AnyActive || !ship.Identity.shuttle && pendingSeparationOwnerIds.Contains(ship.Identity.key)
+                || universe.Approach.PlanFor(ship.Identity) != null || !ship.Identity.shuttle && pendingSeparationOwnerIds.Contains(ship.Identity.key)
                 || pendingShuttleSeparations.Contains(ship.Identity)
                 || Find.GravshipController == null || Find.GravshipController.LandingAreaConfirmationInProgress
                 || Find.GravshipController.IsGravshipTravelling || Current.Game.Gravship != null)
@@ -80,7 +80,7 @@ namespace DeltaV
                 }
                 ShipBase departed = ShipRegistry.ShipByIdentity(identity);
                 if (departed.IsValid && departed.Map != source && Find.CurrentMap == departed.Map
-                    && universe.Pilot.GetControlState(departed) != ShipControlState.Manual)
+                    && universe.Pilot.GetControlState(departed) != PilotControlStatus.Manual)
                     universe.Pilot.Enter(universe, departed);
             });
             Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation(text, Confirm, ClearPending));
@@ -830,7 +830,7 @@ namespace DeltaV
                 return;
             }
             if (!ship.IsValid) return;
-            if (universe.Approach.FlowTarget.Identity == ship.Identity)
+            if (universe.Approach.PlanFor(ship.Identity) != null)
             {
                 Messages.Message("DeltaV_RotateBlockedPlan".Translate(), MessageTypeDefOf.RejectInput, false);
                 return;

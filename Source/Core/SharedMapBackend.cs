@@ -106,12 +106,12 @@ namespace DeltaV
                 {
                     if (thing.TryGetComp<CompDeltaVPilotConsole>() is { } console)
                     {
-                        ClearExternalFleetLinks(console.fleetCommand);
+                        ClearPrefabOrders(console.AnchoredVessel);
                         console.shipId = -1;
                         console.isMain = false;
                     }
                     if (thing.TryGetComp<CompSpaceShuttle>() is { } shuttle)
-                        ClearExternalFleetLinks(shuttle.fleetCommand);
+                        ClearPrefabOrders(shuttle.Vessel);
                     foreach (CompSpaceWeapon weapon in CompSpaceWeapon.On(thing as ThingWithComps))
                     {
                         weapon.ResetPrefabIdentity();
@@ -180,8 +180,15 @@ namespace DeltaV
             }
         }
 
-        private static void ClearExternalFleetLinks(FleetCommandState command)
+        private static void ClearPrefabOrders(ShipBase ship)
         {
+            var control = ship.Control;
+            if (control.task is PlayerAutoTaskKind.Sync or PlayerAutoTaskKind.SoftDock
+                || control.task == PlayerAutoTaskKind.Navigate && control.navigationTarget?.Moving == true)
+                control.Select(PlayerAutoTaskKind.Drift);
+            ship.Combat.orderedTarget = null;
+            ship.Combat.orderedParts.Clear();
+            var command = ship.FleetCommand;
             if (command == null) return;
             command.members?.Clear();
             foreach (FleetBehaviorState state in command.behavior?.states

@@ -62,7 +62,8 @@ namespace DeltaV
         public bool TryDeploy()
         {
             if (body?.Spawned != true || body.Destroyed) return false;
-            return universe.Shuttles.Launch(body, cause, automatic: true);
+            return universe.FleetLaunchFollowers.CanLaunch(body.TryGetComp<CompSpaceShuttle>()?.Vessel, cause)
+                && universe.Shuttles.Launch(body, cause, automatic: true, fleetLaunch: true);
         }
     }
 }

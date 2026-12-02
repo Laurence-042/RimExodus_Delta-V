@@ -132,7 +132,6 @@ namespace DeltaV
             }
             MapStates.NotifyRepresentationChanged(previous, current);
             fleets?.NotifyRepresentationChanged(previous, current);
-            controls?.NotifyRepresentationReady(current);
             try { Autopilot.Detach(previous); previous.ClearDrive(); }
             catch (Exception ex) { Log.Error($"[DeltaV] Representation #{current.objectId} changed, but old drive cleanup failed: {ex}"); }
             finally
@@ -142,6 +141,8 @@ namespace DeltaV
                     ForgetFoundationTopology(previous.map);
                 }
             }
+            controls?.RestoreFollowersOf(current);
+            controls?.NotifyRepresentationReady(current);
             if (RepresentationChanged == null) return;
             foreach (Action<SpaceObject, SpaceObject> listener in RepresentationChanged.GetInvocationList())
             {
@@ -952,10 +953,10 @@ namespace DeltaV
             HostColonistBarVisibility.NotifyDockingStateChanged();
             SweepEmptyDepartedMaps();
             Weapons.RebuildWeaponIndex();
-            Controls.Rebuild();
-            Fleets.RebuildAndValidate();
-            _ = FleetLaunchFollowers;
             if (SoftDockEnabled) SoftDock.RestoreEnabled();
+            foreach (ShipBase ship in ShipRegistry.AllLiveShips) ship.Control.ValidateLoadedTargets(this);
+            Fleets.RebuildAndValidate();
+            Controls.Rebuild();
             ApplyCameraZoomScope();
             Missions.Resume();
             if (tutorialRun != null) Tutorial.Resume();
@@ -1260,7 +1261,7 @@ namespace DeltaV
         {
             ShipBase target = ShipRegistry.ShipByIdentity(identity);
             if (!target.IsValid || target.PlayerAccessLevel != PlayerAccessLevel.Player
-                || Approach.FlowTarget.Identity == identity)
+                || Approach.PlanFor(identity) != null)
             {
                 return;
             }
@@ -1472,6 +1473,7 @@ namespace DeltaV
             tutorial = null;
             missions = null;
             npcShips = null;
+            fleets?.Dispose();
             fleets = null;
             fleetPlanner?.Reset();
             fleetPlanner = null;
@@ -1481,7 +1483,6 @@ namespace DeltaV
             fleetFormation = null;
             fleetDrones?.Reset();
             fleetDrones = null;
-            fleetLaunchFollowers?.Dispose();
             fleetLaunchFollowers = null;
             fleetEvents?.Dispose();
             fleetEvents = null;

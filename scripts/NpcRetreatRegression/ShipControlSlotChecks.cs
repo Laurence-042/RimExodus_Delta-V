@@ -125,12 +125,13 @@ internal static partial class Program
                     == PlayerAutoTaskKind.Drift
                 && !followerHull.Vessel.Combat.weaponsArmed,
                 "manual non-foundation launch selects manual drive and fire control without changing armament");
+            followerHull.Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
             universe.Controls.PrepareNonFoundationLaunch(followerHull.Vessel, automatic: true);
             Check(followerHull.Vessel.EffectiveFireControlMode == ShipFireControlMode.Automatic
                 && ControlSlots(universe)[followerHull.Vessel.Identity].Player.AutoTask
                     == PlayerAutoTaskKind.Fleet
                 && !followerHull.Vessel.Combat.weaponsArmed,
-                "automatic non-foundation launch selects fleet driving and automatic fire control without changing armament");
+                "automatic non-foundation launch preserves the selected Fleet task and automatic fire control without changing armament");
             followerFlightMap = TestMap(49975);
             followerFlight = new MapSpaceObject(49975, followerFlightMap,
                 new SpacePose(Vector3.forward, 0f));

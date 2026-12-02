@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using RimWorld;
 using RimWorld.Planet;
 using UnityEngine;
@@ -71,17 +73,18 @@ namespace DeltaV
                 => sourceRoot + PrefabUtility.GetAdjustedLocalPosition(hostRoot - landingCell, InverseRotation);
         }
 
-        private DriftSyncPlan plan;
+        private readonly Dictionary<DriveSubject, DriftSyncPlan> plans = new();
+        private readonly List<DriveSubject> lost = new();
         internal static float HoldAngleWindow => Mathf.Max(0.0017f, (DeltaVMod.CurrentSettings?.dockingAngleWindowDeg ?? 1.15f) * Mathf.Deg2Rad);
         internal const float VelocityWindow = 0.1f;
         internal const float AngularVelocityWindow = 0.002f;
-        public DriftSyncPlan ActivePlan => plan;
-        public bool Ready => plan != null && plan.holdTicks >= Mathf.Max(1, DeltaVMod.CurrentSettings.dockingHoldTicks);
-        public bool ApproachActive => plan != null;
-        public bool AnyActive => plan != null;
-        internal PilotTarget ApproachTarget => plan?.Target ?? PilotTarget.Invalid;
-        internal PilotTarget FlowTarget => ApproachTarget;
-        internal Map ApproachShipMap => plan?.Target.Map;
+        internal DriftSyncPlan PlanFor(DriveSubject owner) =>
+            plans.TryGetValue(owner, out var plan) ? plan : null;
+        internal static bool Ready(DriftSyncPlan plan) =>
+            plan != null && plan.holdTicks >= Mathf.Max(1, DeltaVMod.CurrentSettings.dockingHoldTicks);
+        public bool AnyActive => plans.Count != 0;
+        internal bool UsesMap(Map map) => map != null && plans.Values.Any(p => p.sourceMap == map || p.targetMap == map);
+        internal bool FromMap(Map map) => map != null && plans.Values.Any(p => p.sourceMap == map);
 
         internal static DockingPlan NearestPlacement(UniverseManager universe, PilotTarget target, SpaceObject host)
         {
@@ -114,28 +117,31 @@ namespace DeltaV
         {
             SpaceObject own = universe.FrameOf(target.Map);
             if (own == null || host?.map == null) return;
-            if (!universe.Controls.SelectPlayerAutoTask(target.Vessel, PlayerAutoTaskKind.Sync,
-                activate: false)) return;
-            plan = new DriftSyncPlan(target, host, ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle));
-            EngageAutopilot(universe);
+            var sync = new SyncTarget { hostId = host.objectId,
+                relativeAngle = ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle) };
+            if (!universe.Controls.SelectPlayerAutoTask(target.Vessel, PlayerAutoTaskKind.Sync, sync: sync)) return;
             string messageKey = host.HasGravityRegion ? "DeltaV_SyncStartedGravity" : "DeltaV_SyncStarted";
             Messages.Message(messageKey.Translate(host.label), MessageTypeDefOf.NeutralEvent, false);
         }
 
-        public void EngageAutopilot(UniverseManager universe)
+        internal bool Restore(UniverseManager universe, ShipBase ship)
         {
-            if (plan == null) return;
-            DriftSyncPlan reference = plan;
-            universe.Autopilot.FollowReference(DriveSubject.Of(plan.Target), reference.reference,
-                true, () => IsValid(universe, reference), OnNavigationFailed);
-        }
-
-        public bool AutopilotEngaged(UniverseManager universe) => plan != null && universe.Autopilot.IsActive(DriveSubject.Of(plan.Target));
-        private static void OnNavigationFailed()
-        {
-            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            if (universe?.Approach.plan == null) return;
-            universe.Approach.CancelSelectionOrPlan(universe, "sync navigation failed");
+            SyncTarget saved = ship.Control.syncTarget;
+            SpaceObject host = saved != null ? universe.ObjectById(saved.hostId) : null;
+            if (host == null || host == universe.FrameOf(ship.Map)) return false;
+            if (host.map == null) return host.IsArchived;
+            DriftSyncPlan plan = PlanFor(ship.Identity);
+            if (plan == null || plan.host != host || plan.sourceMap != ship.Map || plan.targetMap != host.map
+                || plan.hostVersion != host.RepresentationVersion)
+                plans[ship.Identity] = plan = new DriftSyncPlan(PilotTarget.Of(ship), host, saved.relativeAngle);
+            if (!IsValid(universe, plan)) { Release(universe, ship.Identity); return false; }
+            if (ship.Control.controlMode == ShipControlMode.Automatic)
+                universe.Autopilot.FollowReference(ship.Identity, plan.reference, true,
+                    () => IsValid(universe, plan), () =>
+                    {
+                        if (PlanFor(ship.Identity) == plan) End(universe, ship.Identity);
+                    });
+            return true;
         }
 
         internal static bool MatchesMotion(SpacePose own, SpacePose host, ShipBase ship = null)
@@ -190,13 +196,15 @@ namespace DeltaV
         // Replaces the existing approach task tick; no discovery or map scan here.
         public void Tick(UniverseManager universe)
         {
-            if (plan == null) return;
-            if (!IsValid(universe, plan))
+            lost.Clear();
+            foreach (var entry in plans)
             {
-                CancelSelectionOrPlan(universe, "sync target lost");
-                return;
+                DriftSyncPlan plan = entry.Value;
+                if (!IsValid(universe, plan)) lost.Add(entry.Key);
+                else plan.holdTicks = InSyncWindow(plan) ? Mathf.Min(plan.holdTicks + 1,
+                    Mathf.Max(1, DeltaVMod.CurrentSettings.dockingHoldTicks)) : 0;
             }
-            plan.holdTicks = InSyncWindow(plan) ? Mathf.Min(plan.holdTicks + 1, Mathf.Max(1, DeltaVMod.CurrentSettings.dockingHoldTicks)) : 0;
+            foreach (DriveSubject owner in lost) End(universe, owner);
         }
 
         internal static bool LandingSiteStillValid(DockingPlan active)
@@ -228,19 +236,23 @@ namespace DeltaV
             finally { Current.Game.CurrentMap = original; }
         }
 
-        public void CancelSelectionOrPlan(UniverseManager universe, string reason = null, bool silent = false)
+        internal void Release(UniverseManager universe, DriveSubject owner)
         {
-            PilotTarget target = ApproachTarget;
-            DriftSyncPlan previous = plan;
-            plan = null;
-            if (target.IsValid)
-            {
-                universe?.Autopilot.DetachReference(DriveSubject.Of(target), previous.reference);
-                universe?.Controls.PlayerFor(target.Vessel)?.ClearAutoTask(PlayerAutoTaskKind.Sync);
-            }
-            if (!silent) Messages.Message("DeltaV_DockPlanCancelled".Translate(), MessageTypeDefOf.NeutralEvent, false);
+            if (plans.Remove(owner, out var plan))
+                universe.Autopilot.DetachReference(owner, plan.reference);
         }
 
-        public void ResetFlow(UniverseManager universe) => CancelSelectionOrPlan(universe, silent: true);
+        internal void End(UniverseManager universe, DriveSubject owner)
+        {
+            Release(universe, owner);
+            ShipBase ship = ShipRegistry.ShipByIdentity(owner);
+            if (ship.IsValid && ship.Control.task == PlayerAutoTaskKind.Sync)
+                ship.Control.Select(PlayerAutoTaskKind.Drift);
+        }
+
+        public void ResetFlow(UniverseManager universe)
+        {
+            foreach (DriveSubject owner in plans.Keys.ToArray()) Release(universe, owner);
+        }
     }
 }

@@ -25,16 +25,9 @@ namespace DeltaV
     }
     public class CompEvaSuit : CompSpaceShuttle
     {
-        private ShipBase eva;
-        private bool initialized;
-        public override ShipBase Vessel => eva ??= new EvaShip(this);
+        protected override ShuttleShip CreateVessel() => new EvaShip(this);
         public override void PostSpawnSetup(bool respawningAfterLoad)
         {
-            if (!initialized)
-            {
-                combat.fireControlMode = Vessel.DefaultFireControlMode;
-                initialized = true;
-            }
             base.PostSpawnSetup(respawningAfterLoad);
             var shuttle = parent.TryGetComp<CompShuttle>();
             if (shuttle != null)
@@ -47,11 +40,6 @@ namespace DeltaV
             }
             SpaceObject container = Container;
             if (Vessel.CanDriveIn(container)) container.pose.angularVelocity = 0f;
-        }
-        public override void PostExposeData()
-        {
-            base.PostExposeData();
-            Scribe_Values.Look(ref initialized, "evaInitialized", false);
         }
     }
     public sealed class EvaShip : ShuttleShip, IHardDockingExecutor

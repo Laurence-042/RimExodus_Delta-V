@@ -39,8 +39,8 @@ namespace DeltaV
 
     public class CompSpaceShuttle : ThingComp, IHardDockingExecutor
     {
-        public ShipCombatState combat = new ShipCombatState();
-        public FleetCommandState fleetCommand = new FleetCommandState();
+        public ShipCombatState combat => Vessel.Combat;
+        public FleetCommandState fleetCommand => Vessel.FleetCommand;
         private const int DefaultBoostRestartPercent = 50;
         private ShipBase vessel;
         internal static double TransportedMass(Thing item)
@@ -93,7 +93,8 @@ namespace DeltaV
             if (BoostTicksRemaining == 0) boostRestartPending = true;
             else if (!WaitingForBoost) boostRestartPending = false;
         }
-        public virtual ShipBase Vessel => vessel ??= new ShuttleShip(this);
+        public virtual ShipBase Vessel => vessel ??= CreateVessel();
+        protected virtual ShuttleShip CreateVessel() => new ShuttleShip(this);
         public override void PostSpawnSetup(bool respawningAfterLoad)
         {
             base.PostSpawnSetup(respawningAfterLoad);
@@ -112,12 +113,9 @@ namespace DeltaV
         public override void PostExposeData()
         {
             base.PostExposeData();
-            Scribe_Deep.Look(ref combat, "combat");
-            Scribe_Deep.Look(ref fleetCommand, "fleetCommand");
+            Vessel.ExposeShipData();
             Scribe_Values.Look(ref boostRestartPending, "boostRestartPending", true);
             Scribe_Values.Look(ref boostRestartPercent, "boostRestartPercent", DefaultBoostRestartPercent);
-            combat ??= new ShipCombatState();
-            fleetCommand ??= new FleetCommandState();
         }
 
         public CompProperties_SpaceShuttle ShuttleProps => (CompProperties_SpaceShuttle)props;
@@ -338,7 +336,7 @@ namespace DeltaV
         /// 单点）；起飞与停靠回落共用（§7.4「触发原版降落冷却」同入口）。
         /// </summary>
         public bool Launch(Building shuttleBody, FleetEventEnvelope cause = default,
-            bool automatic = false, Action<ShipBase> completed = null)
+            bool automatic = false, Action<ShipBase> completed = null, bool fleetLaunch = false)
         {
             CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
             CompLaunchable launchable = comp?.Launchable;
@@ -359,15 +357,17 @@ namespace DeltaV
             DriveSubject identity = comp.Vessel.Identity;
             int sourceId = host.objectId;
             int sourceVersion = host.RepresentationVersion;
+            universe.Controls.PrepareNonFoundationLaunch(comp.Vessel, automatic);
             void Execute()
             {
                 SpaceObject currentHost = universe.ObjectById(sourceId);
                 ShipBase current = ShipRegistry.ShipByIdentity(identity);
                 if (currentHost?.RepresentationVersion != sourceVersion || currentHost.map != sourceMap
                     || !current.IsValid || current.Anchor != shuttleBody || current.Map != sourceMap
-                    || current.CanDriveIn(currentHost)) return;
+                    || current.CanDriveIn(currentHost)
+                    || fleetLaunch && !universe.FleetLaunchFollowers.CanLaunch(current, cause)) return;
                 if (!universe.ShipTransitions.CanDepart(current)) return;
-                if (LaunchNow((Building)current.Anchor, cause, automatic, out ShipBase launched))
+                if (LaunchNow((Building)current.Anchor, cause, out ShipBase launched))
                     completed?.Invoke(launched);
             }
             if (universe.MapTransitions.IsActive) Execute();
@@ -375,7 +375,7 @@ namespace DeltaV
             return true;
         }
 
-        private bool LaunchNow(Building shuttleBody, FleetEventEnvelope cause, bool automatic,
+        private bool LaunchNow(Building shuttleBody, FleetEventEnvelope cause,
             out ShipBase launched)
         {
             universe.MapTransitions.RequireActive(nameof(LaunchNow));
@@ -395,7 +395,6 @@ namespace DeltaV
                 return false;
             }
             launched = ShipRegistry.ShipByIdentity(comp.Vessel.Identity);
-            universe.Controls.PrepareNonFoundationLaunch(launched, automatic);
             StartLaunchCooldown(launchable);
             DeltaVLog.Message(DeltaVLogModule.Combat,
                 $"shuttle launched: '{shuttleBody.LabelCap}' -> MiniShip container #{container.objectId} " +

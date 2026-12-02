@@ -110,6 +110,37 @@ namespace DeltaV
         private readonly Dictionary<DriveSubject, FleetCommandState> commands = new();
         private readonly Dictionary<DriveSubject, DriveSubject> parents = new();
         private readonly Dictionary<DriveSubject, FleetSubjectFacts> facts = new();
+        private readonly Dictionary<DriveSubject, FleetBehaviorRuntime> behaviors = new();
+        internal FleetBehaviorRuntime BehaviorFor(DriveSubject subject) =>
+            behaviors.TryGetValue(subject, out var behavior) ? behavior : null;
+
+        private void RefreshBehaviors()
+        {
+            foreach (DriveSubject id in behaviors.Keys.Where(id => !parents.ContainsKey(id)
+                || !commands.ContainsKey(id)).ToList())
+            {
+                behaviors[id].Dispose();
+                behaviors.Remove(id);
+            }
+            foreach (DriveSubject id in parents.Keys.ToList())
+            {
+                if (!commands.ContainsKey(id)) continue;
+                ShipBase ship = ShipRegistry.ShipByIdentity(id);
+                if (!ship.IsValid) continue;
+                if (!behaviors.TryGetValue(id, out var runtime))
+                    behaviors[id] = runtime = new FleetBehaviorRuntime(universe, id);
+                runtime.Bind(ship);
+                if (ship.HasActiveRepresentation) universe.Controls.For(ship);
+                runtime.SetActive(ship, ShipControlService.FleetSelected(ship));
+            }
+        }
+
+        internal void Dispose()
+        {
+            foreach (var behavior in behaviors.Values) behavior.Dispose();
+            behaviors.Clear();
+        }
+
         private int nextRecoveryId = 1;
         private int observedShipRevision = -1;
         private bool rebuilding;
@@ -417,6 +448,12 @@ namespace DeltaV
                     DriveSubject child = link?.Subject ?? default;
                     if (child.key <= 0 || child == parent || !direct.Add(child) || child == omit) continue;
                     FleetSubjectFacts childFacts = Facts(child);
+                    if (!childFacts.Exists && (universe.MapTransitions.IsActive || Scribe.mode != LoadSaveMode.Inactive))
+                    {
+                        // The anchor may be between maps or awaiting its load cross-reference.
+                        valid.Add(link);
+                        continue;
+                    }
                     if (!childFacts.Exists || childFacts.Faction != facts[parent].Faction
                         || !Compatible(parent, child) || parents.ContainsKey(child)
                         || WouldCycle(parent, child)) continue;
@@ -435,6 +472,7 @@ namespace DeltaV
                 if ((pair.Value.members?.Count ?? 0) > 0 || parents.ContainsKey(pair.Key)
                     || pair.Value.behavior != null)
                     pair.Value.EnsureBehavior();
+            RefreshBehaviors();
             universe.FleetRecoveries.RemoveAll(proposal => proposal == null || proposal.id <= 0
                 || proposal.FormerParent.key <= 0 || !Facts(proposal.FormerParent).Exists);
             if (universe.FleetRecoveries.Count > 0)

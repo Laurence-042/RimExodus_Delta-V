@@ -205,8 +205,8 @@ namespace DeltaV
                 if (ship?.IsValid != true || ship.Faction == null || ship.PlayerMayOperate
                     || !ship.SupportsFireControlMode(ShipFireControlMode.Automatic)) continue;
 
-                // A backup keeps its own settings when it eventually becomes the primary console.
-                ShipCombatState combat = console?.combat ?? ship.Combat;
+                if (console != null && !console.isMain) continue;
+                ShipCombatState combat = ship.Combat;
                 combat.fireControlMode = ShipFireControlMode.Automatic;
                 combat.SetWeaponGroupMask(SpaceWeaponSalvoSet.Main, allGroups);
                 combat.SetWeaponGroupMask(SpaceWeaponSalvoSet.Secondary, allGroups);

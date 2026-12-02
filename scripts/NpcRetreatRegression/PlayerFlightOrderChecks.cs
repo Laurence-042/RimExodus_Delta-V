@@ -23,6 +23,7 @@ internal static partial class Program
             && typeof(TractorLinkService).GetMethod("CancelDocking",
                 BindingFlags.Instance | BindingFlags.NonPublic) != null,
             "manual operator force and docking-owned capture links keep separate lifecycles");
+        CheckShipControlSave();
         CheckPlayerControlAuthority(universe);
         Type goalType = typeof(ShipAutopilot).Assembly.GetType("DeltaV.PlayerNavigationTarget", true);
         ConstructorInfo constructor = goalType.GetConstructor(Private, null,
@@ -108,6 +109,8 @@ internal static partial class Program
         Type controllerType = typeof(PlayerShipController);
         var taskOwner = new DriveSubject(0, 49990);
         var taskRuntime = new ShipControlRuntime(universe, taskOwner);
+        var anchor = new CompDeltaVPilotConsole { shipId = taskOwner.key, isMain = true };
+        taskRuntime.BindShip(anchor.AnchoredVessel);
         object controller = controllerType.GetConstructor(Private, null,
             new[] { typeof(UniverseManager), typeof(DriveSubject), typeof(ShipControlRuntime) }, null)
             .Invoke(new object[] { universe, taskOwner, taskRuntime });
@@ -115,20 +118,83 @@ internal static partial class Program
         MethodInfo clear = controllerType.GetMethod("ClearAutoTask", Private);
         MethodInfo resume = controllerType.GetMethod("ResumeAutoTask", Private);
         object task(string name) => Enum.Parse(taskType, name);
-        string current() => controllerType.GetField("autoTask", Private).GetValue(controller).ToString();
-        replace.Invoke(controller, new[] { task("Navigate"), fixedGoal, false });
+        string current() => anchor.AnchoredVessel.Control.task.ToString();
+        replace.Invoke(controller, new[] { task("Navigate"), fixedGoal, false, null, null });
         Check(current() == "Navigate", "confirmed navigation becomes the sole player auto task");
-        replace.Invoke(controller, new[] { task("Combat"), Activator.CreateInstance(goalType), false });
+        replace.Invoke(controller, new[] { task("Combat"), null, false, null, null });
         clear.Invoke(controller, new[] { task("Navigate") });
         Check(current() == "Combat", "replaced navigation cannot clear a newer combat task");
         resume.Invoke(controller, null);
-        Check(current() == "Drift", "invalid player ship cannot resume a paused auto task");
-        replace.Invoke(controller, new[] { task("SoftDock"), Activator.CreateInstance(goalType), false });
+        Check(current() == "Combat", "losing the flight representation preserves the selected task");
+        replace.Invoke(controller, new[] { task("SoftDock"), null, false, null, null });
         resume.Invoke(controller, null);
         Check(current() == "SoftDock", "failed soft docking guidance preserves the player's selected task");
-        replace.Invoke(controller, new[] { task("Drift"), Activator.CreateInstance(goalType), false });
+        replace.Invoke(controller, new[] { task("Drift"), null, false, null, null });
         Check(current() == "Drift", "the player can replace stopped soft docking guidance");
         taskRuntime.Dispose();
+    }
+
+    static void CheckShipControlSave()
+    {
+        ShipBase Vessel(ThingComp anchor) => anchor switch
+        {
+            CompDeltaVPilotConsole console => console.AnchoredVessel,
+            CompPawnFleetCommand pawn => pawn.Vessel,
+            CompSpaceShuttle shuttle => shuttle.Vessel,
+            _ => throw new ArgumentException()
+        };
+        string path = System.IO.Path.Combine(AppContext.BaseDirectory, "ship-control.xml");
+        foreach (ThingComp anchor in new ThingComp[] { new CompDeltaVPilotConsole { isMain = true },
+            new CompSpaceShuttle(), new CompEvaSuit(), new CompPawnFleetCommand() })
+        foreach (PlayerAutoTaskKind task in Enum.GetValues(typeof(PlayerAutoTaskKind)))
+        {
+            ShipBase original = Vessel(anchor);
+            original.Control.Select(task,
+                new PlayerNavigationTarget(Vector3.up, .6f, 21, Vector2.right, true, true),
+                new SyncTarget { hostId = 55, relativeAngle = .5f },
+                new SoftDockTarget { sourcePortId = 60, targetPortId = 61, targetObjectId = 62 });
+            original.Control.controlMode = ShipControlMode.Manual;
+            original.Control.collisionAvoidance = false;
+            var enemy = new DriveSubject(0, 121, DriveSubjectKind.Personnel);
+            original.Combat.orderedTarget = new ShipCombatOrder(CombatTarget.ForShip(enemy));
+            original.Combat.orderedParts.Clear();
+            original.Combat.orderedParts.Add(new ShipCombatOrder(CombatTarget.ForShip(enemy, 25)));
+            try
+            {
+                Scribe.saver.InitSaving(path, "anchor");
+                anchor.PostExposeData();
+                Scribe.saver.FinalizeSaving();
+                var restored = (ThingComp)Activator.CreateInstance(anchor.GetType());
+                Scribe.loader.InitLoading(path);
+                restored.PostExposeData();
+                Scribe.loader.FinalizeLoading();
+                ShipBase ship = Vessel(restored);
+                var control = ship.Control;
+                var nav = control.navigationTarget;
+                Check(control.task == task && control.controlMode == ShipControlMode.Manual
+                    && !control.collisionAvoidance && !ReferenceEquals(control, original.Control)
+                    && (task == PlayerAutoTaskKind.Navigate ? nav?.ReferenceObjectId == 21
+                        && nav.Position == Vector3.up && nav.Angle == .6f && nav.ReferenceOffset == Vector2.right
+                        && nav.LongRange && nav.TranslationOnly : nav == null)
+                    && (task == PlayerAutoTaskKind.Sync ? control.syncTarget?.hostId == 55
+                        && control.syncTarget.relativeAngle == .5f : control.syncTarget == null)
+                    && (task == PlayerAutoTaskKind.SoftDock ? control.softDockTarget?.sourcePortId == 60
+                        && control.softDockTarget.targetPortId == 61 && control.softDockTarget.targetObjectId == 62
+                        : control.softDockTarget == null)
+                    && ship.Combat.orderedTarget?.Target.Ship == enemy
+                    && ship.Combat.orderedParts.Single().Target == CombatTarget.ForShip(enemy, 25),
+                    $"real Scribe restores {task} and explicit combat orders on {ship.GetType().Name}");
+                if (task is PlayerAutoTaskKind.Sync or PlayerAutoTaskKind.Navigate or PlayerAutoTaskKind.SoftDock)
+                {
+                    control.ValidateLoadedTargets(Current.Game.GetComponent<UniverseManager>());
+                    Check(control.task == PlayerAutoTaskKind.Drift && control.syncTarget == null
+                        && control.navigationTarget == null && control.softDockTarget == null
+                        && control.controlMode == ShipControlMode.Manual,
+                        $"missing saved {task} target releases only that task on {ship.GetType().Name}");
+                }
+            }
+            finally { Scribe.ForceStop(); }
+        }
     }
 
     static void CheckPlayerControlAuthority(UniverseManager universe)
@@ -157,6 +223,11 @@ internal static partial class Program
             var foreignAi = new CompShipCombatAI { parent = foreign.parent };
             foreign.parent.AllComps.Add(foreignAi);
             ShipStructureChanges.Notify(map);
+            var mixedEditor = new Dialog_CombatStrategy(shuttle.Vessel);
+            Check(ReferenceEquals(AccessTools.Field(typeof(Dialog_CombatStrategy), "owner").GetValue(mixedEditor), shuttle.Vessel)
+                && !new[] { "DrawFilter", "DrawTacticOptions" }.SelectMany(method =>
+                    CollisionCalls(AccessTools.Method(typeof(Dialog_CombatStrategy), method))).Any(m => m.Name == "ShipOf"),
+                "strategy filters and pose preview retain the selected hull on a multi-ship map");
             CheckFlightKeysDoNotTakeOver(universe, own.Vessel);
             CheckFocusedFlightActivation(universe, own.Vessel, shuttle.Vessel);
             foreach (bool godMode in new[] { false, true })
@@ -185,14 +256,14 @@ internal static partial class Program
                     "enemy strategy edit and sidebar actions require God Mode=" + godMode);
                 if (godMode)
                 {
-                    var original = foreignAi.strategy;
-                    var editor = new Dialog_CombatStrategy(foreignAi);
-                    Check(ReferenceEquals(foreignAi.strategy, original)
+                    var original = foreign.Vessel.Combat.strategy;
+                    var editor = new Dialog_CombatStrategy(foreign.Vessel);
+                    Check(ReferenceEquals(foreign.Vessel.Combat.strategy, original)
                         && ReferenceEquals(universe.Controls.ExistingFor(foreign.Vessel), npc),
                         "opening enemy strategy editor neither applies a draft nor takes over NPC control");
                     DebugSettings.godMode = false;
                     editor.Apply();
-                    Check(ReferenceEquals(foreignAi.strategy, original), "revoking God Mode before confirmation prevents enemy strategy writes");
+                    Check(ReferenceEquals(foreign.Vessel.Combat.strategy, original), "revoking God Mode before confirmation prevents enemy strategy writes");
                     DebugSettings.godMode = true;
                 }
                 var takeover = Call(universe.Pilot, "ControllerFor", PilotTarget.Of(foreign.Vessel));
@@ -262,16 +333,14 @@ internal static partial class Program
             flightInputShip = shuttle;
             Call(universe.Controls, "ActivateFocusedVessel", shuttle.Map);
             Check(focusedPilotEntries == 1, "focusing an idle non-foundation craft enters manual piloting");
-            var controller = universe.Controls.ExistingFor(shuttle);
-            var taskField = AccessTools.Field(typeof(PlayerShipController), "autoTask");
             foreach (string task in new[] { "Navigate", "Sync", "Combat", "SoftDock" })
             {
-                taskField.SetValue(controller, Enum.Parse(taskField.FieldType, task));
+                shuttle.Control.Select((PlayerAutoTaskKind)Enum.Parse(typeof(PlayerAutoTaskKind), task));
                 Call(universe.Controls, "ActivateFocusedVessel", shuttle.Map);
-                Check(focusedPilotEntries == 1 && taskField.GetValue(controller).ToString() == task,
+                Check(focusedPilotEntries == 1 && shuttle.Control.task.ToString() == task,
                     "focusing a non-foundation craft preserves active automatic task=" + task);
             }
-            taskField.SetValue(controller, Enum.Parse(taskField.FieldType, "Drift"));
+            shuttle.Control.Select(PlayerAutoTaskKind.Drift);
         }
         finally
         {
@@ -308,7 +377,7 @@ internal static partial class Program
                 .All(i => i.operand is not MethodInfo method || method.Name != "SampleInput"),
                 "frame state maintenance never samples flight keys for implicit takeover");
             var controller = (PlayerShipController)Call(universe.Pilot, "ControllerFor", PilotTarget.Of(ship));
-            Check(universe.Pilot.GetControlState(ship) == ShipControlState.Autopilot,
+            Check(universe.Pilot.GetControlState(ship) == PilotControlStatus.Autopilot,
                 "non-piloted player ship starts in automatic control");
             suppress.SetValue(null, true);
             universe.Pilot.UpdateFrameState(universe);

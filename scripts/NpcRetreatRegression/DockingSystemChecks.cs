@@ -460,7 +460,8 @@ internal static partial class Program
             own.RepresentationVersion--;
 
             var plan = new LandingApproachController.DriftSyncPlan(target, host, 0f);
-            Set(universe.Approach, "plan", plan);
+            ((Dictionary<DriveSubject, LandingApproachController.DriftSyncPlan>)AccessTools.Field(
+                typeof(LandingApproachController), "plans").GetValue(universe.Approach))[target.Identity] = plan;
             Start();
             Check(worksiteRejection == "DeltaV_EVANotSynchronized" && worksiteRequestedSize == IntVec3.Zero
                 && worksiteDockMap == null, "a new plan waits for stability without expanding or docking");
@@ -468,7 +469,7 @@ internal static partial class Program
             own.pose.velocity = Vector2.right;
             Start();
             Check(worksiteRejection == "DeltaV_EVANotSynchronized" && plan.holdTicks == 0
-                && universe.Approach.ActivePlan == plan, "motion mismatch resets stability while keeping the explicit target");
+                && universe.Approach.PlanFor(target.Identity) == plan, "motion mismatch resets stability while keeping the explicit target");
             own.pose.velocity = Vector2.zero;
             for (int tick = 0; tick < DeltaVMod.CurrentSettings.dockingHoldTicks; tick++)
                 universe.Approach.Tick(universe);
@@ -492,26 +493,28 @@ internal static partial class Program
                 "overlapping third-party gravity does not block joint worksite preflight");
             host.RepresentationVersion++;
             Start();
-            Check(worksiteRejection == "DeltaV_EVASyncRequired" && universe.Approach.ActivePlan == null
+            Check(worksiteRejection == "DeltaV_EVASyncRequired" && universe.Approach.PlanFor(target.Identity) == null
                 && worksiteRequestedSize == IntVec3.Zero && worksiteDockMap == null, "representation change cancels the explicit plan");
             plan = new LandingApproachController.DriftSyncPlan(target, host, 0f);
-            Set(universe.Approach, "plan", plan);
+            ((Dictionary<DriveSubject, LandingApproachController.DriftSyncPlan>)AccessTools.Field(
+                typeof(LandingApproachController), "plans").GetValue(universe.Approach))[target.Identity] = plan;
             host.pose.position = OrbitSphere.Move(pose.position,
                 new Vector2(DeltaVMod.CurrentSettings.dockingCancelDistance + 10f, 0f));
             Start();
-            Check(worksiteRejection == "DeltaV_EVASyncRequired" && universe.Approach.ActivePlan == null,
+            Check(worksiteRejection == "DeltaV_EVASyncRequired" && universe.Approach.PlanFor(target.Identity) == null,
                 "leaving sync range requires a fresh explicit plan");
             host.pose = pose;
             plan = new LandingApproachController.DriftSyncPlan(target, host, 0f);
-            Set(universe.Approach, "plan", plan);
+            ((Dictionary<DriveSubject, LandingApproachController.DriftSyncPlan>)AccessTools.Field(
+                typeof(LandingApproachController), "plans").GetValue(universe.Approach))[target.Identity] = plan;
             host.map = null;
             Start();
-            Check(worksiteRejection == "DeltaV_EVASyncRequired" && universe.Approach.ActivePlan == null,
+            Check(worksiteRejection == "DeltaV_EVASyncRequired" && universe.Approach.PlanFor(target.Identity) == null,
                 "unloading the target map requires a fresh explicit plan");
         }
         finally
         {
-            Set(universe.Approach, "plan", null);
+            universe.Approach.Release(universe, target.Identity);
             Find.World.components = worldComponents;
             host.map = hostMap;
             patch.UnpatchAll(patch.Id);

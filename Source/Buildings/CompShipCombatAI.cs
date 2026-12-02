@@ -16,58 +16,18 @@ namespace DeltaV
         public CompProperties_ShipCombatAI() { compClass = typeof(CompShipCombatAI); }
     }
 
-    /// <summary>Per-console or per-shuttle combat instructions. Runtime decisions remain on the controller.</summary>
+    /// <summary>Resolves a ship for the combat strategy editor; backup consoles edit the same ship.</summary>
     public sealed class CompShipCombatAI : ThingComp
     {
-        public CombatStrategy strategy = new CombatStrategy();
-        public float initialThrust;
-        public float initialFirepower;
-        public float initialHullHp;
-        public int initialMainConsoleId;
-        public int baselineShipKey;
-        public bool retreating;
-        [Unsaved] public string lastManeuverReason;
-        [Unsaved] public string lastFireReason;
-        [Unsaved] public string lastTargetReason;
-        [Unsaved] internal CombatSelectionTrace lastManeuverSelection;
-        [Unsaved] internal string lastNpcReason;
-        [Unsaved] internal int lastNpcDecisionTick = -1;
-
-        public override void PostExposeData()
+        internal ShipBase Vessel
         {
-            base.PostExposeData();
-            Scribe_Deep.Look(ref strategy, "combatStrategy");
-            Scribe_Values.Look(ref initialThrust, "combatInitialThrust");
-            Scribe_Values.Look(ref initialFirepower, "combatInitialFirepower");
-            Scribe_Values.Look(ref initialHullHp, "combatInitialHullHp");
-            Scribe_Values.Look(ref initialMainConsoleId, "combatInitialMainConsoleId");
-            Scribe_Values.Look(ref baselineShipKey, "combatBaselineShipKey");
-            Scribe_Values.Look(ref retreating, "combatRetreating");
-            strategy ??= new CombatStrategy();
-        }
-
-        internal void Replace(CombatStrategy replacement)
-        {
-            replacement.Validate();
-            strategy = replacement.Copy();
-            lastManeuverReason = null;
-            lastFireReason = null;
-            lastTargetReason = null;
-            lastManeuverSelection = null;
-            lastNpcReason = null;
-            lastNpcDecisionTick = -1;
-        }
-
-        internal void EnsureBaselineFor(ShipBase ship)
-        {
-            int key = ship.Identity.key;
-            if (baselineShipKey == key) return;
-            initialThrust = 0f;
-            initialFirepower = 0f;
-            initialHullHp = 0f;
-            initialMainConsoleId = 0;
-            retreating = false;
-            baselineShipKey = key;
+            get
+            {
+                if (parent?.TryGetComp<CompSpaceShuttle>() is { } hull) return hull.Vessel;
+                if (parent?.TryGetComp<CompDeltaVPilotConsole>() is not { } console) return ShipBase.Invalid;
+                return console.isMain ? console.Vessel :
+                    ShipRegistry.MainConsoleForOwner(parent.Map, console.shipId)?.Vessel ?? ShipBase.Invalid;
+            }
         }
 
         public override IEnumerable<Gizmo> CompGetGizmosExtra()
@@ -76,32 +36,15 @@ namespace DeltaV
             if (parent.TryGetComp<CompDeltaVPilotConsole>() == null
                 && parent.TryGetComp<CompSpaceShuttle>() == null) yield break;
             yield return new Command_BatchSetting<CompShipCombatAI>("CombatStrategy", this,
-                selected => Find.WindowStack.Add(new Dialog_CombatStrategy(selected)))
+                selected => Find.WindowStack.Add(new Dialog_CombatStrategy(selected.Select(comp => comp.Vessel).ToArray())))
             {
                 defaultLabel = "DeltaV_CombatAIEdit".Translate(),
                 defaultDesc = "DeltaV_CombatAIEditTip".Translate(),
                 icon = TexCommand.Install
             };
-            CompDeltaVPilotConsole console = parent.TryGetComp<CompDeltaVPilotConsole>();
-            if (console?.isMain == false && console.shipId > 0)
-            {
-                CompDeltaVPilotConsole main = ShipRegistry.MainConsoleForOwner(parent.Map, console.shipId);
-                if (main != null && main != console && (DebugSettings.godMode || main.parent.Faction == Faction.OfPlayer))
-                    yield return new Command_Action
-                    {
-                        defaultLabel = "DeltaV_CombatAICopyMain".Translate(),
-                        defaultDesc = "DeltaV_CombatAICopyMainTip".Translate(),
-                        icon = TexCommand.Install,
-                        action = () =>
-                        {
-                            CompShipCombatAI source = main.parent.TryGetComp<CompShipCombatAI>();
-                            if (CanEdit && source != null) Replace(source.strategy);
-                        }
-                    };
-            }
         }
 
-        internal bool CanEdit => parent?.Spawned == true && !parent.Destroyed
+        internal bool CanEdit => Vessel?.IsValid == true && parent.Spawned && !parent.Destroyed
             && (DebugSettings.godMode || parent.Faction == Faction.OfPlayer);
     }
 

@@ -55,12 +55,11 @@ namespace DeltaV
                     yield return pawn;
         }
 
-        internal bool IsActive(Pawn pawn) => pawn?.Spawned == true
-            && universe.FrameOf(pawn.Map) is MapSpaceObject { PersonnelPawn: { } active }
-            && active == pawn;
+        internal bool IsActive(Pawn pawn) => ShipFor(pawn) != null;
 
-        internal PawnSpaceflightShip ShipFor(Pawn pawn) => IsActive(pawn)
-            ? (universe.FrameOf(pawn.Map) as MapSpaceObject)?.PersonnelShip : null;
+        internal PawnSpaceflightShip ShipFor(Pawn pawn) =>
+            pawn?.TryGetComp<CompPawnFleetCommand>()?.Vessel is { HasActiveRepresentation: true } ship
+                ? ship : null;
 
         internal void NotifyRegistered(SpaceObject obj)
         {
@@ -128,7 +127,7 @@ namespace DeltaV
                 throw new InvalidOperationException("Personnel representation changed during grapple handoff.");
             universe.UnregisterObject(target);
             universe.ShipTransitions.QueueEmptyDepartedMapCleanup(universe, map);
-            pawn.TryGetComp<CompPawnFleetCommand>()?.SetSpaceflightActive(false);
+            pawn.TryGetComp<CompPawnFleetCommand>()?.Vessel.NotifyLanded();
             pendingPromotion.Remove(target.objectId);
             pendingTransition.Remove(target.objectId);
             return true;
@@ -300,13 +299,6 @@ namespace DeltaV
                 promotionStatus[previous.objectId] = "personnel identity unavailable";
                 return false;
             }
-            // Resolve the runtime-only collision contract before consuming the abstract payload.
-            // Accessing Projectiles also installs the synchronous representation listener.
-            if (!universe.Projectiles.PersonnelProxyDefinitionAvailable)
-            {
-                promotionStatus[previous.objectId] = "proxy definition unavailable";
-                return false;
-            }
             promotionStatus[previous.objectId] = "creating 1x1 flight map";
             Map map = ShipPocketMapFactory.Generate(new IntVec3(1, 1, 1), universe);
             if (map == null)
@@ -348,16 +340,12 @@ namespace DeltaV
                 var current = new MapSpaceObject(previous.objectId, map, previous.pose);
                 previous.CopyFactsTo(current);
                 current.SetPersonnel(pawn, snapshot);
+                // Register the collision service's representation listener before publishing the map.
+                _ = universe.Projectiles;
                 previous.Payload = null;
                 universe.ReplaceRepresentation(previous, current);
                 current.PersonnelShip?.NotifySpaceflightEntered();
-                if (!universe.Projectiles.EnsurePersonnelProxy(current))
-                {
-                    Log.Error($"[DeltaV] Personnel promotion #{current.objectId} has no collision proxy; demoting it again.");
-                    promotionStatus[current.objectId] = "collision proxy attachment failed; demotion queued";
-                    RequestDemotion(current);
-                }
-                else promotionStatus[current.objectId] = "active mapped personnel";
+                promotionStatus[current.objectId] = "active mapped personnel";
                 return true;
             }
             catch (Exception ex)
@@ -365,10 +353,12 @@ namespace DeltaV
                 Log.Error($"[DeltaV] Personnel promotion #{previous.objectId} publication failed: {ex}");
                 promotionStatus[previous.objectId] = "mapped representation publication failed (retryable)";
                 retryable = true;
-                holder.SetSpaceflightActive(false);
                 previous.Payload = payload;
                 if (pawn.Spawned && pawn.Map == map)
                     payload.Capture(pawn, map, pawn.Position, null);
+                if (universe.ObjectById(previous.objectId) is MapSpaceObject published && published.map == map)
+                    universe.ReplaceRepresentation(published, previous);
+                holder.Vessel.NotifyLanded();
                 universe.MapStates.DestroyPocketMap(map);
                 return false;
             }
@@ -402,7 +392,7 @@ namespace DeltaV
                 var current = new SpaceObject(previous.objectId, previous.pose) { Payload = payload };
                 previous.CopyFactsTo(current);
                 universe.ReplaceRepresentation(previous, current);
-                pawn.TryGetComp<CompPawnFleetCommand>()?.SetSpaceflightActive(false);
+                pawn.TryGetComp<CompPawnFleetCommand>()?.Vessel.NotifyLanded();
                 universe.ShipTransitions.QueueEmptyDepartedMapCleanup(universe, map);
                 pendingPromotion.Remove(current.objectId);
                 return true;

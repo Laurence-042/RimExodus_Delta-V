@@ -235,6 +235,12 @@ internal static partial class Program
 
     static void CheckPawnSpaceflight(UniverseManager universe)
     {
+        if (DefDatabase<ThingDef>.GetNamedSilentFail("DeltaV_PawnSpaceflightProxy") == null)
+        {
+            var proxy = TestBuildingDef("DeltaV_PawnSpaceflightProxy");
+            proxy.comps.Add(new CompProperties_SpaceProjectile { hasMap = true });
+            DefDatabase<ThingDef>.Add(proxy);
+        }
         CheckSpaceDamageAttribution(universe);
         CheckPersonnelHitChance();
         CheckPersonnelImpactCell(universe);
@@ -263,40 +269,112 @@ internal static partial class Program
             && persistentVessel.Identity == new DriveSubject(0, 65001, DriveSubjectKind.Personnel)
             && !persistentVessel.HasActiveRepresentation,
             "a Pawn identity comp retains one parked personnel ShipBase without activating simulation");
-        persistentHolder.SetSpaceflightActive(true);
-        Check(persistentHolder.SpaceflightActive
-            && ReferenceEquals(persistentHolder.Vessel, persistentVessel),
-            "activating personnel simulation retains the same comp-held ShipBase");
-        persistentHolder.SetSpaceflightActive(false);
-        Check(!persistentHolder.SpaceflightActive && ReferenceEquals(persistentHolder.Vessel, persistentVessel),
-            "landing stops simulation while retaining the personnel ShipBase identity");
-        FieldInfo activeField = typeof(CompPawnFleetCommand).GetField("spaceflightActive", Private);
-        Check(activeField?.GetCustomAttribute<UnsavedAttribute>() != null
+        Check(typeof(CompPawnFleetCommand).GetField("spaceflightActive", Private) == null
             && typeof(CompPawnFleetCommand).GetField("flightSnapshot", Private) == null
             && typeof(CompPawnFleetCommand).GetField("deploymentPending", Private) == null,
-            "the Pawn comp keeps only an unsaved activity flag and no deployment state machine");
+            "the Pawn comp holds ship identity independently of the flight representation");
         Check(typeof(MapSpaceObject).GetField("personnelSnapshot", Private) != null
             && typeof(MapSpaceObject).GetField("personnelShip", Private) == null,
             "MapSpaceObject retains the existing flight snapshot but not a second personnel ShipBase");
 
-        var lamp = new CompPawnFleetCommand { parent = persistentPawn };
-        var jack = new CompPawnFleetCommand { parent = persistentPawn };
+        CompPawnFleetCommand Follower(int id)
+        {
+            var member = (Pawn)Raw(typeof(Pawn));
+            member.def = persistentPawn.def;
+            member.thingIDNumber = id;
+            member.Name = new NameSingle("Follower" + id);
+            member.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+            member.health = (Pawn_HealthTracker)Raw(typeof(Pawn_HealthTracker));
+            Set(member.health, "healthState", PawnHealthState.Mobile);
+            var holder = new CompPawnFleetCommand { parent = member };
+            Set(typeof(ThingWithComps), member, "comps", new System.Collections.Generic.List<ThingComp> { holder });
+            holder.Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
+            return holder;
+        }
+        var lamp = Follower(65002);
+        var jack = Follower(65003);
         DriveSubject lampId = new DriveSubject(0, 65002, DriveSubjectKind.Personnel);
         DriveSubject jackId = new DriveSubject(0, 65003, DriveSubjectKind.Personnel);
         persistentHolder.command.members = new System.Collections.Generic.List<FleetMemberLink>();
         persistentHolder.command.members.Add(new FleetMemberLink(lampId, 2));
         persistentHolder.command.members.Add(new FleetMemberLink(jackId, 3));
-        lamp.SetSpaceflightActive(true);
-        jack.SetSpaceflightActive(true);
+        var editor = new Dialog_CombatStrategy(jack.Vessel);
+        Check(ReferenceEquals(AccessTools.Field(typeof(Dialog_CombatStrategy), "owner").GetValue(editor), jack.Vessel),
+            "the strategy editor keeps the selected parked personnel identity");
+        var oldFactions = Find.World.factionManager;
+        var player = (Faction)Raw(typeof(Faction));
+        Find.World.factionManager = (FactionManager)Raw(typeof(FactionManager));
+        Set(Find.World.factionManager, "ofPlayer", player);
+        var followers = new[] { lamp, jack };
+        var frames = followers.Select(h => new MapSpaceObject(h.Pawn.thingIDNumber,
+            TestMap(h.Pawn.thingIDNumber, 1), new SpacePose(Vector3.forward, 0f))).ToArray();
+        Map host = TestMap(65004);
+        try
+        {
+            foreach (var pair in followers.Zip(frames))
+            {
+                var pawn = pair.First.Pawn;
+                InitializeScalePocketTile(pair.Second.map);
+                Set(typeof(Thing), pawn, "factionInt", player);
+                Set(typeof(Thing), pawn, "positionInt", IntVec3.Zero);
+                Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(host));
+                pair.Second.SetPersonnel(pawn, null);
+                universe.RegisterObject(pair.Second);
+                Check(!pair.Second.Ships.Any() && !pair.First.Vessel.HasActiveRepresentation,
+                    "a published frame referencing a Pawn still aboard does not activate its ship");
+            }
+            for (int release = 0; release < 2; release++)
+            {
+                foreach (var pair in followers.Zip(frames))
+                {
+                    var ship = pair.First.Vessel;
+                    universe.Controls.PrepareNonFoundationLaunch(ship, automatic: true);
+                    Set(typeof(Thing), ship.pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(pair.Second.map));
+                    Check(pair.Second.Ships.Single() == ship && ship.HasActiveRepresentation
+                        && pair.Second.PersonnelSnapshot.sources.Count == 0 && !ship.BuildThrusters().Any(),
+                        "a spawned Pawn resolves its own ship even with no recorded equipment or thrust");
+                    universe.Controls.NotifyRepresentationReady(pair.Second);
+                    Check(universe.Controls.ExistingFor(ship)?.OwnerId == ship.Identity,
+                        "the representation-ready path binds a distinct controller for each Pawn");
+                }
+                universe.Projectiles.RebuildPersonnelProxies();
+                universe.Projectiles.RebuildPersonnelProxies();
+                foreach (var pair in followers.Zip(frames))
+                {
+                    var ship = pair.First.Vessel;
+                    Check(universe.Projectiles.HasPersonnelProxy(pair.Second, ship.pawn)
+                        && CollisionValid(CollisionView(pair.Second)) && !ship.HardDockingExecutor.ValidFor(pair.Second),
+                        "a zero-thrust Pawn remains hittable while powered boarding is unavailable");
+                }
+                foreach (var pair in followers.Zip(frames))
+                {
+                    var ship = pair.First.Vessel;
+                    Set(typeof(Thing), ship.pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(host));
+                    ship.NotifyLanded();
+                    Check(!ship.HasActiveRepresentation && !pair.Second.Ships.Any()
+                        && universe.Controls.ExistingFor(ship) == null && ship.Control.task == PlayerAutoTaskKind.Fleet
+                        && ship.Control.controlMode == ShipControlMode.Automatic
+                        && ship.Combat.fireControlMode == ShipFireControlMode.Automatic,
+                        $"personnel follower {ship.Identity} retains Fleet after launch and return {release + 1}");
+                }
+                universe.Projectiles.RebuildPersonnelProxies();
+                Check(frames.All(frame => !universe.Projectiles.HasPersonnelProxy(frame)),
+                    "returning to the host releases both passive collision proxies");
+            }
+        }
+        finally
+        {
+            foreach (var frame in frames) universe.UnregisterObject(frame);
+            Find.Maps.Remove(host);
+            foreach (var frame in frames.Reverse()) Find.Maps.Remove(frame.map);
+            Find.World.factionManager = oldFactions;
+        }
         Check(persistentHolder.command.members.Select(link => link.Subject)
                 .SequenceEqual(new[] { lampId, jackId })
             && typeof(CompPawnFleetCommand).GetMethod("PostSpawnSetup")?.DeclaringType
                 != typeof(CompPawnFleetCommand)
             && typeof(CompPawnFleetCommand).GetMethod("PostDeSpawn")?.DeclaringType
                 != typeof(CompPawnFleetCommand)
-            && CollisionCalls(typeof(CompPawnFleetCommand).GetMethod("SetSpaceflightActive",
-                    BindingFlags.Instance | BindingFlags.NonPublic))
-                .Any(method => method.Name == "DeactivateRepresentation")
             && !CollisionCalls(typeof(ShipControlService).GetMethod("DeactivateRepresentation",
                     BindingFlags.Instance | BindingFlags.NonPublic))
                 .Any(method => method.Name is "NotifySubjectChanged" or "RebuildAndValidate"),

@@ -509,8 +509,7 @@ namespace DeltaV
                 var (obj, map, version, _) = candidate;
                 if (obj.RepresentationVersion != version || obj.map != map || universe.ObjectById(obj.objectId) != obj
                     || map.Disposed || !Find.Maps.Contains(map) || SpaceMapGovernance.MustStayActive(map, universe)
-                    || universe.Missions.Protects(obj) || universe.Approach.ApproachShipMap == map
-                    || universe.Approach.ActivePlan?.targetMap == map || universe.SoftDock.UsesMap(map)
+                    || universe.Missions.Protects(obj) || universe.Approach.UsesMap(map) || universe.SoftDock.UsesMap(map)
                     || !ArchivedMapStore.CanUnloadLosslessly(map)) continue;
                 if (obj.HasTag(SpaceObjectTag.Personnel))
                 {

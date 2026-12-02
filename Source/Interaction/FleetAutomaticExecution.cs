@@ -9,7 +9,13 @@ namespace DeltaV
             bool hostile, DriveSubject threat, FleetEventEnvelope cause, SpacePose? holdPose)
         {
             if (universe == null || !ship.IsValid || state?.config == null) return;
+            if (!ShipControlService.FleetSelected(ship)) return;
             FleetBehaviorConfig config = state.config;
+            if (!ship.HasActiveRepresentation || !ship.CanDriveIn(universe.FrameOf(ship.Map)))
+            {
+                universe.FleetLaunchFollowers.Request(ship, cause);
+                return;
+            }
             SpaceObject own = universe.FrameOf(ship.Map);
             if (universe.HardDocking.IsActive(own))
             {
@@ -28,14 +34,6 @@ namespace DeltaV
             else universe.FleetMining.ReleaseCollection(ship.Identity);
             string winner = "movement";
 
-            if (config.launch == FleetLaunchMode.LaunchImmediately
-                && ship is ShuttleShip && ship.Anchor is Building shuttle
-                && !ship.CanDriveIn(own))
-            {
-                universe.FleetDrones.Request(new ShuttleDeploymentHost(universe, shuttle));
-                LogIntent(ship, state, "launch", cause);
-                return;
-            }
             if (config.docking == FleetDockingMode.DockImmediately
                 && config.dockingTarget.ResolveObject(universe, ship.Identity, leader)
                     is SpaceObject dockingTarget

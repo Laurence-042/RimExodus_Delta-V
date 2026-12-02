@@ -22,7 +22,8 @@ namespace DeltaV
         internal readonly DriveSubject OwnerId;
         internal readonly ShipFireControl FireControl;
         internal readonly ShipAutoManeuverControl AutoManeuver;
-        internal bool CollisionAvoidanceEnabled { get; private set; } = true;
+        internal ShipBase Vessel { get; private set; }
+        internal bool CollisionAvoidanceEnabled => universe.Controls.CollisionAvoidanceEnabled(Vessel);
 
         internal ShipControlRuntime(UniverseManager universe, DriveSubject ownerId)
         {
@@ -34,6 +35,7 @@ namespace DeltaV
 
         internal void BindShip(ShipBase ship)
         {
+            Vessel = ship;
             FireControl.PrunePointDefense(ship, force: true);
             ShipStructure state = ship.StructuralState;
             if (state == null)
@@ -54,10 +56,11 @@ namespace DeltaV
 
         internal void SetCollisionAvoidanceEnabled(bool enabled)
         {
-            ShipBase ship = ShipRegistry.ShipByIdentity(OwnerId);
+            ShipBase ship = Vessel;
+            if (ship?.IsValid != true) return;
             if (!enabled && ship?.CanDisableCollisionAvoidance == false) return;
             if (CollisionAvoidanceEnabled == enabled) return;
-            CollisionAvoidanceEnabled = enabled;
+            ship.Control.collisionAvoidance = enabled;
             universe.Controls.NotifyHullAvoidanceChanged(OwnerId);
         }
 
@@ -87,7 +90,7 @@ namespace DeltaV
         internal readonly ShipControlRuntime Runtime;
         internal readonly PlayerShipController Player;
         internal readonly NpcShipController Npc;
-        internal readonly FleetBehaviorRuntime FleetBehavior;
+        internal FleetBehaviorRuntime FleetBehavior => universe.Fleets.BehaviorFor(OwnerId);
 
         internal ShipControlSource ActiveSource { get; private set; }
         internal ShipController Active => ActiveSource == ShipControlSource.Player ? Player : Npc;
@@ -103,7 +106,6 @@ namespace DeltaV
             {
                 Ai = new NpcCombatAi(universe, ownerId)
             };
-            FleetBehavior = new FleetBehaviorRuntime(universe, ownerId);
             ActiveSource = initialSource;
         }
 
@@ -112,7 +114,6 @@ namespace DeltaV
             Runtime.BindShip(ship);
             Player.BindShip(ship);
             Npc.BindShip(ship);
-            FleetBehavior.Bind(ship);
         }
 
         internal bool Activate(ShipControlSource source)
@@ -128,7 +129,6 @@ namespace DeltaV
             Player.EndAim("ship lost");
             Player.Exit();
             Npc.Exit();
-            FleetBehavior.Dispose();
             Runtime.Dispose();
         }
     }

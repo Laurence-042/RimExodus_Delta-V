@@ -93,30 +93,21 @@ namespace DeltaV
 
         private void RecordBaseline(ShipBase ship, SpaceObject own)
         {
-            if (!ship.IsValid || ship.CombatAI == null) return;
+            if (!ship.IsValid) return;
             own.npcFaction = ship.Faction;
             own.npcHadShip = true;
-            float thrust = ShipThrust(ship);
-            float firepower = universe.Weapons.EstimateFirepower(ship, 50f, 20f);
-            long consoleStart = universe.Performance.Start();
-            List<CompShipCombatAI> consoles = ship.StructuralState.CombatConsoles.ToList();
-            universe.Performance.Record(PerformanceStage.NpcRetreatConsoles, consoleStart);
-            foreach (CompShipCombatAI comp in consoles) comp.EnsureBaselineFor(ship);
-            CompShipCombatAI established = consoles.FirstOrDefault(c => c.initialMainConsoleId > 0);
-            foreach (CompShipCombatAI comp in consoles)
-            {
-                if (comp.initialMainConsoleId > 0) continue;
-                comp.initialThrust = established?.initialThrust ?? thrust;
-                comp.initialFirepower = established?.initialFirepower ?? firepower;
-                comp.initialMainConsoleId = established?.initialMainConsoleId ?? ship.Anchor.thingIDNumber;
-            }
+            ShipCombatState combat = ship.Combat;
+            if (combat.initialMainConsoleId > 0) return;
+            combat.initialThrust = ShipThrust(ship);
+            combat.initialFirepower = universe.Weapons.EstimateFirepower(ship, 50f, 20f);
+            combat.initialMainConsoleId = ship.Anchor.thingIDNumber;
         }
 
         internal bool EvaluateRetreat(ShipBase ship, SpaceObject own, out string reason)
         {
             using (universe.Performance.Measure(PerformanceStage.NpcRetreatBaseline))
                 RecordBaseline(ship, own);
-            CompShipCombatAI comp = ship.CombatAI;
+            ShipCombatState comp = ship.Combat;
             if (comp == null) { reason = null; return false; }
             bool result = EvaluateRetreat(comp.initialThrust, comp.initialFirepower,
                 comp.initialMainConsoleId, ShipThrust(ship),
@@ -132,7 +123,7 @@ namespace DeltaV
                 { result = true; reason = "strategy retreat condition"; }
             }
             comp.retreating = result;
-            own.npcRetreating = own.Ships.Any(s => s.CombatAI?.retreating == true);
+            own.npcRetreating = own.Ships.Any(s => s.Combat?.retreating == true);
             if (!own.npcRetreating) own.npcHomeObjectId = 0;
             return result;
         }
@@ -176,7 +167,7 @@ namespace DeltaV
                 && s.CanDriveIn(obj)))
             {
                 RecordBaseline(ship, obj);
-                CompShipCombatAI comp = ship.CombatAI;
+                ShipCombatState comp = ship.Combat;
                 archive.npcShips.Add(new NpcShipCombatSummary
                 {
                     shipId = ship.Identity.key,
@@ -365,7 +356,7 @@ namespace DeltaV
                 return NpcShipAiGate.NoNpcFaction;
             if (controller == null) return NpcShipAiGate.NoControllerAuthority;
             if (!ship.CanDriveIn(obj)) return NpcShipAiGate.InvalidPilotTarget;
-            if (obj.projectileRoleOverride || universe.Approach.FlowTarget.Identity == ship.Identity)
+            if (obj.projectileRoleOverride || universe.Approach.PlanFor(ship.Identity) != null)
                 return NpcShipAiGate.ApproachConflict;
             if (obj.HasTag(SpaceObjectTag.Ship) != true) return NpcShipAiGate.NotShipContainer;
             if (universe.MapStates.IsFrozen(obj.map))
@@ -447,7 +438,7 @@ namespace DeltaV
             using (performance.Measure(PerformanceStage.NpcTarget))
                 controller.FireControl.Decide(ship, own);
             CombatTarget target = controller.FireControl.Target;
-            bool wasRetreating = ship.CombatAI?.retreating == true;
+            bool wasRetreating = ship.Combat?.retreating == true;
             bool retreat;
             string retreatReason;
             using (performance.Measure(PerformanceStage.NpcRetreat))
@@ -521,12 +512,12 @@ namespace DeltaV
 
         private static void RecordDecision(ShipBase ship, string reason)
         {
-            if (ship.CombatAI == null) return;
-            if (DeltaVLog.Enabled(DeltaVLogModule.AI) && ship.CombatAI.lastNpcReason != reason)
+            if (ship.Combat == null) return;
+            if (DeltaVLog.Enabled(DeltaVLogModule.AI) && ship.Combat.lastNpcReason != reason)
                 DeltaVLog.Message(DeltaVLogModule.AI, $"npc-decision tick={Find.TickManager.TicksGame} ship={ship.Identity} "
                     + $"{UniverseManager.MapTag(ship.Map)} reason='{reason}'");
-            ship.CombatAI.lastNpcReason = reason;
-            ship.CombatAI.lastNpcDecisionTick = Find.TickManager.TicksGame;
+            ship.Combat.lastNpcReason = reason;
+            ship.Combat.lastNpcDecisionTick = Find.TickManager.TicksGame;
         }
 
 
@@ -569,8 +560,8 @@ namespace DeltaV
                 + SpaceCollision.OriginBoundsRadiusOf(own) + NpcShipAiService.ShipyardArrivalRadius;
             bool defending = home?.map != null
                 && OrbitSphere.ArcCells(own.pose.position, home.pose.position) <= radius + 20f;
-            if (ship.CombatAI != null)
-                ship.CombatAI.lastNpcReason += "\n" + (home == null
+            if (ship.Combat != null)
+                ship.Combat.lastNpcReason += "\n" + (home == null
                     ? "DeltaV_CombatDecisionEvade".Translate()
                     : (defending ? "DeltaV_CombatDecisionGuard" : "DeltaV_CombatDecisionReturn").Translate(home.label));
             // 火控不以推进能力为门禁；保守站位从不进入环绕追击或跳帮。

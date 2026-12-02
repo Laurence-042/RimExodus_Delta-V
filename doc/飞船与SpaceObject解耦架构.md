@@ -46,7 +46,7 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 
 驾驶、火控、武器组、完整 NPC 战术 AI、侧边栏、世界星区入口和星球仪都消费基类，不按船型排除。两类船共用 `ShipControlService` 的控制槽注册表及 `ShipCombatState`，状态由各自身份锚保存；shuttle 内置武器归于自身，不归于脚下宿主；武器必须完整落在本船脚印内，开火安全检查同样读取共同脚印，不以有无基架拒绝。`PilotTarget` 委托基类读取事实；共同转移不再提取具体船型，侵入服务通过船体能力选择实际艇体适配。停靠 shuttle 仍是船成员，起飞仍服从原版装载／燃料／冷却门禁，形成自己的容器后才可驾驶，不能用虚拟推进器推动宿主。一般船只操作不得读取结构专用视图来排除 shuttle。
 
-**船体能力的数据入口**：`ShipBase.BuildThrusters / Weapons / CollisionCells / CanDriveIn / RolesIn` 是各实现向容器提供能力的共同接口。`FoundationShip` 按控制域提供实际建造的推进器和武器；实体推进器的出力上限、方向与工作状态仍由 `ShipPhysics.BuildInstalledThruster` 和 `ThrusterPower` 唯一适配。`ShuttleShip` 从既有 XML 配置生成数值推进器，默认 Def 无武器；追加到艇体上的武器 Comp 直接进入共同武器事务，扩展也可覆写船体能力。`CompSpaceShuttle.Vessel`、`CompDeltaVPilotConsole.Vessel` 与 `CompPawnFleetCommand.Vessel` 默认复用各身份锚的运行时船体实例；基架船跨图或变更身份时重建查询快照，不保存该查询对象。人员运行时实例与活动标志不入档，读档后由 Comp 惰性重建并由活动 `MapSpaceObject` 在 `PostLoadInit` 重新接线；本次能力快照仍属于该活动地图表示。扩展武器数据源覆写 `CollectWeapons`，调用方统一读取带缓存的 `Weapons`。
+**船体能力的数据入口**：`ShipBase.BuildThrusters / Weapons / CollisionCells / CanDriveIn / RolesIn` 是各实现向容器提供能力的共同接口。`FoundationShip` 按控制域提供实际建造的推进器和武器；实体推进器的出力上限、方向与工作状态仍由 `ShipPhysics.BuildInstalledThruster` 和 `ThrusterPower` 唯一适配。`ShuttleShip` 从既有 XML 配置生成数值推进器，默认 Def 无武器；追加到艇体上的武器 Comp 直接进入共同武器事务，扩展也可覆写船体能力。`CompSpaceShuttle.Vessel`、`CompDeltaVPilotConsole.Vessel` 与 `CompPawnFleetCommand.Vessel` 默认复用各身份锚的运行时船体实例；基架船跨图或变更身份时重建查询快照，不保存该查询对象。读档后由 Comp 惰性创建人员船体，船体从 Pawn 与当前人员地图的归属关系读取活动状态；本次能力快照仍属于该活动地图表示。扩展武器数据源覆写 `CollectWeapons`，调用方统一读取带缓存的 `Weapons`。
 
 `MapSpaceObject` 只枚举 `Ships` 并汇总船体能力，不读取具体船型或虚拟推进器配置。物理报告重建时收集具有驾驶资格的成员推进器，质量、分配与积分仍由 `ShipPhysics` 唯一计算，归档保存这份实际布局的数值摘要。单建筑船的驾驶资格读取实际承载关系：处在独立船用口袋图、没有基架、其他建筑或脚下天然地面；停在宿主上的船不能提供宿主动力。真实出力由转移服务根据船体搬运规格进入共同拆分流程。
 
@@ -206,17 +206,17 @@ A、B、C 同图，即使只有 A 分别与 B、C 完成过对接，A 离开后 
 - 对接组合体不接受任何成员的主动推力，不能聚合所有船推进器进行拖航。
 - 自由飞行船经过必要分离后，其所在 SpaceObject 接受该船的真实推进器出力。
 - 所有 SpaceObject 的惯性运动按游戏 tick 积分；同图各驾驶台不得各自积分一次地图。
-- 控制状态继续由驾驶服务派生，不能因地图里出现第二艘船而误用 `ShipOnMap` 的单船假设。
+- 控制状态按选中船体的身份读取，不能因地图里出现第二艘船而误用 `ShipOnMap` 的单船假设。
 
 ### 5.4 Controller 继承架构（已定，强制约束）
 
 **NPC controller 与玩家 controller 必须是同一个 controller 基类的两个不同子类。** 不能只在单一 controller 中用派系、布尔标志或控制模式分支模拟这两种角色；明确的类型边界是后续敌舰 AI 接入的架构前提。每个带种类的 `DriveSubject` 由 `ShipControlSlot` 同时持有两个入口，但只持有一份 `ShipControlRuntime`；入口类型与当前激活来源是两个概念。
 
-以下名称为示意，继承与组合关系为强制契约：
+每艘船由主驾驶台、艇体建筑或 Pawn 组件锚定一个长期存在的 `ShipBase`。`Control` 保存手动／自动模式、当前任务（Drift、Sync、Combat、Navigate、SoftDock、Fleet）、该任务的目标和碰撞规避设置。同步保存宿主 ID 与相对角，导航保存确认的位姿与移动参照，软对接保存目标容器与双方接口 ID。起飞只设置控制与火控模式。读档、返舰和表示重建都从同一船体恢复任务，有效目标继续使用，已失效目标退回 Drift。`Combat` 保存武装、火控和武器组、战斗策略、能力基线、撤退状态及显式目标与部件队列。`FleetCommand` 保存成员关系和行为图。
 
 ```text
 ShipControlSlot（每个 DriveSubject 唯一）
-├─ ShipControlRuntime（火控、自动机动、碰撞规避、结构订阅）
+├─ ShipControlRuntime（索敌、点防、机动求解、结构订阅）
 ├─ PlayerShipController（手操输入、玩家自动任务）
 └─ NpcShipController（内部 AI 组件）
 
@@ -227,7 +227,7 @@ ShipControlSlot（每个 DriveSubject 唯一）
 - **玩家子类**承接手操与自动驾驶两种驱动来源，处理玩家按键接管、拆船及留置确认等交互。切入自动驾驶不把玩家 controller 换成 NPC controller。
 - **NPC 子类**内部持有 AI 组件，由该组件自动触发相关驾驶行为；AI 决定驾驶意图／任务，通过共同驾驶契约执行，不直接搬运结构、写推进器油门或积分轨道位姿。
 - **控制槽**同时保留两个入口并显式记录激活来源；普通玩家任务激活玩家入口，普通 NPC 激活 NPC 入口。God mode 接管只切换入口，结束后恢复 NPC 入口，不销毁共同运行时。后续玩家“服从主舰”也只能复用这个 NPC 入口，不另建玩家从舰 AI。
-- **共同运行时**是逐船火控、点防、自动机动、碰撞规避和武器结构订阅的唯一持有者；两个入口不得各自 tick 或各建缓存。换图与主台继任保留控制槽和运行时，身份移除／换档时统一释放。
+- **共同运行时**维护逐船火控观察、点防锁定、自动机动求解与武器结构订阅。两个入口共用这些缓存，从船体读取设置。换图与主台继任保留控制槽和运行时，身份移除／换档时统一释放。
 - **共同基类**定义双方一致的驾驶入口与生命周期契约；公共执行流程统一处理驾驶门禁、任务交接和出力。两子类不得分别实现一套结构查询、拆分、推力分配或物理。
 - **自动驾驶不等于 NPC AI**：自动驾驶负责执行机动任务及制导，玩家可以使用，NPC AI 也可通过共同驾驶入口调用；NPC AI 另负责何时选择、发起或停止这些行为。现有 `ShipAutopilot`／`IAutopilotGuidance` 继续承担任务编排／制导，不复制为敌舰专用版本。
 - **拆分公共机制不属于 controller**；玩家子类在执行前加确认交互，NPC 子类直接执行同一公共流程。派系仍用于权限与敌我关系，不替代 controller 类型。
@@ -237,7 +237,7 @@ ShipControlSlot（每个 DriveSubject 唯一）
 
 ### 5.5 舰队身份锚与嵌套树（2026-11-30）
 
-舰队不是独立持久实体。每个 Foundation 主驾驶台、shuttle／EVA 的 `CompSpaceShuttle` 和 humanlike Pawn 的 `CompPawnFleetCommand` 都保存自己的 `FleetCommandState`：其中的 `members` 只记录本节点的直属出边，行为图与活动状态只描述该单位自己。人员 Comp 同时是其 `PawnSpaceflightShip` 的长期身份锚。`FleetCommandService` 只从 `ShipRegistry.AllLiveShips` 读取全部身份；结构索引提供活动结构船，人员服务只从已加载 Map 与当前逆重飞船提供真实活体人员。WorldPawn、mothballed Pawn、临时 Pawn、尸体和已销毁 Pawn 不是管理节点。服务按完整 `DriveSubject(key, kind)` 派生每个节点至多一个入边；一个节点可以同时服从上级并带领任意直属成员，因此 A→B→C 中 B 的行为与 B→C 出边都不存入 A。改派 B 只移动入边，B 的行为游标和整棵子树保持不变。
+每艘船通过身份组件存取自己的 `ShipBase.FleetCommand`。其中的 `members` 只记录本节点的直属出边，行为图与活动状态只描述该单位自己。人员 Comp 同时是其 `PawnSpaceflightShip` 的长期身份锚。`FleetCommandService` 只从 `ShipRegistry.AllLiveShips` 读取全部身份；结构索引提供活动结构船，人员服务只从已加载 Map 与当前逆重飞船提供真实活体人员。WorldPawn、mothballed Pawn、临时 Pawn、尸体和已销毁 Pawn 不是管理节点。服务按完整 `DriveSubject(key, kind)` 派生每个节点至多一个入边；一个节点可以同时服从上级并带领任意直属成员，因此 A→B→C 中 B 的行为与 B→C 出边都不存入 A。改派 B 只移动入边，B 的行为游标和整棵子树保持不变。
 
 基架状态只认当前主驾驶台，`TakeVesselFrom` 在主台继任时连同舰队状态转移；shuttle／EVA 状态随艇体 Thing；人员状态和船体身份随 Pawn 跨地图、运输、登舰和再次出舱长期保留。登舰只把人员船体切为无活动表示：共同身份查询和舰队关系仍有效，控制、物理、武器、碰撞和战斗 tick 必须检查 `HasActiveRepresentation`。归档 `GlobeShipSummary` 只保存树显示所需的只读摘要，恢复后重新读取真实锚。具体目标选择器可以保存 `SpaceObject.objectId`，但关系边仍只保存成员 `DriveSubject`，不得用 Map、ownerId、controller 或容器反查代替成员身份。
 
@@ -509,8 +509,8 @@ ShipControlSlot（每个 DriveSubject 唯一）
 
 humanlike Pawn 的 `CompPawnFleetCommand` 惰性持有唯一 `PawnSpaceflightShip`，因此地面、舰内和舱外阶段都使用同一个 `DriveSubjectKind.Personnel` 身份。运行时船体实例不序列化，读档后由同一 Comp 重建；身份由 Pawn Thing ID 稳定派生，不需要在起飞分离、硬对接合并、抱起或返舰时迁移 `ShipBase`。舰内停放人员仍能由 `ShipRegistry.ShipByIdentity`、`AllLiveShips` 和舰队树找到，但 `HasActiveRepresentation` 为 false，不进入 `MapSpaceObject.Ships`、驾驶、物理、武器、碰撞、弹体代理或战斗 tick。
 
-每次出舱从当刻穿戴和主武器创建 `PawnSpaceflightSnapshot`，由既有一格 `MapSpaceObject` 活动表示保存；该对象只通过 Pawn Comp 取得长期持有的船体实例，并打开其运行时活动标志。没有待部署船体、提交阶段或第二份人员飞船状态。对象分类仍只由同一个全局 `SpaceObjectId` 上的 `SpaceObjectTag.Personnel` 表达，不存在人员专用 ID 域或键空间。抽象人员与有图飞行人员各自只生成一个星图条目，升降格保留对象 ID、完整 `SpacePose` 和长期事实。
+每次出舱从当刻穿戴和主武器创建 `PawnSpaceflightSnapshot`，由既有一格 `MapSpaceObject` 活动表示保存；该对象通过 Pawn Comp 取得长期持有的船体实例。没有待部署船体、提交阶段或第二份人员飞船状态。对象分类仍只由同一个全局 `SpaceObjectId` 上的 `SpaceObjectTag.Personnel` 表达，不存在人员专用 ID 域或键空间。抽象人员与有图飞行人员各自只生成一个星图条目，升降格保留对象 ID、完整 `SpacePose` 和长期事实。
 
-落脚、抱起或降格关闭活动标志；活动 `MapSpaceObject` 随既有表示生命周期释放本次能力快照、推进、武器冷却、抓钩和飞控运行时，Comp 所持船体身份不动。读档继续序列化既有 `personnelFlight`，Scribe 完成 Pawn 引用解析后由 `MapSpaceObject.PostLoadInit` 恢复活动接线，不增加 Comp 存档字段或加载补偿状态机。人员落脚仍使用共同 `CaptureDomain → StripDomain → PlaceIntoMap` 链，捕获域只有一格且搬运范围只含选定 Pawn 与其原版持有内容。
+落脚、抱起或降格改变 Pawn 的实际归属。活动 `MapSpaceObject` 随既有表示生命周期释放本次能力快照、推进、武器冷却、抓钩和飞控运行时，Comp 所持船体身份不动。`personnelFlight` 记录本次出舱的装备来源与抓钩冷却。装备记录缺席时按实际穿戴重建设备能力。控制服务读取活动船体的驾驶和战斗状态，碰撞服务从活动船体重建被动受击代理。人员落脚仍使用共同 `CaptureDomain → StripDomain → PlaceIntoMap` 链，捕获域只有一格且搬运范围只含选定 Pawn 与其原版持有内容。
 
-人员主动出舱仍严格经过“真实实体抛出 → 抽象对象发布 → 能力快照 → 有图表示发布”四个阶段；聚焦和驾驶交接只发生在最后一步成功之后。非基架单位的控制模式在起飞请求接受处确定：玩家手动起飞选择手动驾驶＋手动火控，状态机／系统自动起飞选择自动驾驶＋自动火控；表示尚不可解析时只按持久 `DriveSubject` 保存待决意图，公共“创建表示—搬运—完成”链不承载舰队专用数据。聚焦没有自动任务或硬对接流程的玩家可控非基架船（人员、EVA、shuttle）时，控制服务进入手动驾驶并选择手动火控，但不改写独立的持久武装开关；已有自动任务的单位保持原控制来源。该规则由 `CurrentMap` setter 补丁在切入地图时应用，读档收尾对当前图重新应用。人员与 EVA 支持共同自动火控；人员自动射击在调用真实 Pawn Verb 前使用整船友军安全门禁。人员返回与跳帮艇共用 `HardDockingService` 的命令生命周期，但人员执行器使用始终开启规避的到点完成，跳帮艇执行器继续使用关闭规避后的碰撞完成。
+人员主动出舱仍严格经过“真实实体抛出 → 抽象对象发布 → 能力快照 → 有图表示发布”四个阶段；聚焦和驾驶交接只发生在最后一步成功之后。非基架单位的控制模式在起飞请求接受处确定：玩家手动起飞选择手动驾驶＋手动火控，状态机／系统自动起飞选择自动驾驶＋自动火控；接受请求时直接写入该船的 `Control` 与 `Combat`。有图表示发布后，控制服务据此绑定执行任务的控制器。聚焦没有自动任务或硬对接流程的玩家可控非基架船（人员、EVA、shuttle）时，控制服务进入手动驾驶并选择手动火控，但不改写独立的持久武装开关；已有自动任务的单位保持原控制来源。该规则由 `CurrentMap` setter 补丁在切入地图时应用，读档收尾对当前图重新应用。人员与 EVA 支持共同自动火控；人员自动射击在调用真实 Pawn Verb 前使用整船友军安全门禁。人员返回与跳帮艇共用 `HardDockingService` 的命令生命周期，但人员执行器使用始终开启规避的到点完成，跳帮艇执行器继续使用关闭规避后的碰撞完成。

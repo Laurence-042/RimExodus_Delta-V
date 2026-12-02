@@ -94,6 +94,9 @@ namespace DeltaV
             signals.Bind(null);
             holdPose = null;
             holdStateId = null;
+            hostile = false;
+            threat = default;
+            cause = default;
             universe.FleetMining.Release(subject);
             universe.FleetMining.ReleaseCollection(subject);
             universe.FleetPlanner.Clear(subject);
@@ -134,6 +137,8 @@ namespace DeltaV
             contextSubscriptions.Add(universe.FleetEvents.Subscribe(
                 FleetEventKind.DangerCleared, subject, OnDangerCleared));
             if (leader.key <= 0) return;
+            contextSubscriptions.Add(universe.FleetEvents.Subscribe(
+                FleetEventKind.LaunchRequested, leader, ApplyCurrent));
             contextSubscriptions.Add(universe.FleetEvents.Subscribe(
                 FleetEventKind.HostileDetected, leader, OnHostile));
             contextSubscriptions.Add(universe.FleetEvents.Subscribe(
@@ -191,7 +196,8 @@ namespace DeltaV
             if (state?.config?.docking != FleetDockingMode.FollowLeaderDocking) return;
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
             SpaceObject target = universe.ObjectById(evt.targetObjectId) ?? evt.target.Resolve(universe);
-            if (ship.IsValid && target != null && ship is ShuttleShip or PawnSpaceflightShip)
+            if (ShipControlService.FleetSelected(ship) && ship.HasActiveRepresentation
+                && target != null && ship is ShuttleShip or PawnSpaceflightShip)
                 universe.HardDocking.Engage(ship,
                     CombatTarget.ForContainer(target, evt.hasPoint ? evt.point : null), false);
         }
@@ -212,13 +218,8 @@ namespace DeltaV
 
         public void Dispose()
         {
-            active = false;
-            universe.FleetMining.Release(subject);
-            universe.FleetMining.ReleaseCollection(subject);
-            universe.FleetPlanner.Clear(subject);
+            if (active) Deactivate(ShipRegistry.ShipByIdentity(subject));
             signals.Dispose();
-            foreach (IDisposable subscription in contextSubscriptions) subscription.Dispose();
-            contextSubscriptions.Clear();
         }
     }
 }

@@ -94,8 +94,7 @@ namespace DeltaV
             if (universe?.Generation?.IsGenerating(map) == true) return "map generation";
             if (universe?.ShipTransitions.IsAwaitingStrategicTakeoff(map) == true
                 || universe?.ShipTransitions.IsAwaitingDockingCleanup(map) == true
-                || universe?.Approach.ApproachShipMap == map
-                || universe?.Approach.ActivePlan?.targetMap == map
+                || universe?.Approach.UsesMap(map) == true
                 || universe?.SoftDock.UsesMap(map) == true) return "map transfer or docking";
             if (!ArchivedMapStore.CanUnloadLosslessly(map)) return "external map reference";
             return null;

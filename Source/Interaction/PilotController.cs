@@ -7,7 +7,7 @@ using Verse;
 
 namespace DeltaV
 {
-public enum ShipControlState : byte
+public enum PilotControlStatus : byte
 {
     Uncontrolled,
     Manual,
@@ -147,20 +147,20 @@ internal readonly struct HeadingPanelAction
             if (!universe.Pilot.CanPlayerControl(panelTarget.Vessel) || !HasAuthority(panelTarget)) return;
             SpaceObject panelFrame = universe.FrameOf(panelTarget.Map);
             if (panelFrame?.projectileRoleOverride == true || universe.HardDocking.IsActive(panelFrame)) return;
-            ShipControlState state = universe.Pilot.GetControlState(panelTarget);
+            PilotControlStatus state = universe.Pilot.GetControlState(panelTarget);
             string pilotLabelKey = state switch
             {
-                ShipControlState.Manual => "DeltaV_ControlManualActive",
-                ShipControlState.Autopilot => "DeltaV_ControlSwitchManual",
+                PilotControlStatus.Manual => "DeltaV_ControlManualActive",
+                PilotControlStatus.Autopilot => "DeltaV_ControlSwitchManual",
                 _ => "DeltaV_PilotButtonEnter"
             };
             actions.Add(new PilotPanelAction(pilotLabelKey.Translate(),
                 () => universe.Pilot.ToggleControl(universe, panelTarget),
-                selected: state == ShipControlState.Manual));
+                selected: state == PilotControlStatus.Manual));
             if (this is PlayerShipController player)
                 actions.Add(new PilotPanelAction("DeltaV_AutoTaskMenu".Translate(player.AutoTaskLabel),
                     () => player.ShowAutoTaskMenu(panelTarget),
-                    selected: state == ShipControlState.Autopilot));
+                    selected: state == PilotControlStatus.Autopilot));
             if (panelTarget.Vessel.State == ShipDerivedState.FreeFlight && !panelTarget.Vessel.IsPersonnel)
                 actions.Add(new PilotPanelAction("DeltaV_StartEVA".Translate(),
                     () => universe.Worksites.Start(panelTarget)));
@@ -169,9 +169,9 @@ internal readonly struct HeadingPanelAction
         internal virtual void CollectCombatPanelActions(ShipBase ship, bool hasWeapons,
             List<PilotPanelAction> beforeGroups, List<PilotPanelAction> afterGroups)
         {
-            if (ship?.CombatAI?.CanEdit == true)
+            if (ship?.IsValid == true && (DebugSettings.godMode || ship.Faction == Faction.OfPlayer))
                 afterGroups.Add(new PilotPanelAction("DeltaV_CombatAIEdit".Translate(),
-                    () => Find.WindowStack.Add(new Dialog_CombatStrategy(ship.CombatAI)),
+                    () => Find.WindowStack.Add(new Dialog_CombatStrategy(ship)),
                     "DeltaV_CombatAIEditTip".Translate()));
             if (ship?.IsValid != true || !universe.Pilot.CanPlayerControl(ship)
                 || !HasAuthority(PilotTarget.Of(ship))) return;
@@ -257,9 +257,6 @@ internal readonly struct HeadingPanelAction
                 return PilotEntryBlockReason.NoUniverseFrame;
             if (!FreeFlightBootstrap.IsZeroGravity(universe, map))
                 return PilotEntryBlockReason.GravityRestricted;
-            if (universe.Approach.AnyActive
-                && !universe.Approach.ApproachTarget.Identity.Equals(target.Identity))
-                return PilotEntryBlockReason.ApproachConflict;
             return HasAuthority(target)
                 ? PilotEntryBlockReason.None : PilotEntryBlockReason.NoAuthority;
         }
@@ -380,7 +377,7 @@ internal readonly struct HeadingPanelAction
         {
             if (!ship.IsValid || !HasAuthority(PilotTarget.Of(ship))
                 || ship.State != ShipDerivedState.FreeFlight
-                || universe.Approach.FlowTarget.Identity == ship.Identity
+                || universe.Approach.PlanFor(ship.Identity) != null
                 || universe.HardDocking.IsActive(universe.FrameOf(ship.Map))) return;
             foreach (Rot4 facing in new[] { Rot4.North, Rot4.East, Rot4.South, Rot4.West })
             {
@@ -403,7 +400,7 @@ internal readonly struct HeadingPanelAction
             if (own == null || universe.MapStates.IsFrozen(ship.Map)) return;
             if (ship.Combat?.weaponsArmed != true)
             {
-                FireControl.Clear(preserveCommands: true);
+                FireControl.Clear();
                 AutoManeuver.Clear(ship);
                 return;
             }
@@ -427,7 +424,7 @@ internal readonly struct HeadingPanelAction
                 universe.FleetPlanner.ClearLeader(OwnerId);
                 universe.FleetEvents.Publish(FleetEventKind.DangerCleared, OwnerId);
             }
-            else FireControl.Clear(preserveCommands: true);
+            else FireControl.Clear();
             bool canManeuver = AutoTask == PlayerAutoTaskKind.Combat && !ManualControl
                 && ship.CanDriveIn(own) && !universe.HardDocking.IsActive(own);
             if (canManeuver)
@@ -676,7 +673,9 @@ internal readonly struct HeadingPanelAction
         internal PlayerShipController ControllerFor(PilotTarget target)
         {
             if (!target.IsValid) return null;
-            return universe.Controls.PlayerFor(target.Vessel, debugTakeover: true);
+            return target.Vessel.PlayerMayOperate
+                ? universe.Controls.PanelFor(target.Vessel) as PlayerShipController
+                : universe.Controls.PlayerFor(target.Vessel, debugTakeover: true);
         }
 
         /// <summary>当前活动 controller（供门禁/确认路由；无玩家驾驶时为 null 语义）。</summary>
@@ -723,17 +722,14 @@ internal readonly struct HeadingPanelAction
         internal void DrawNavigationHint() => navigationInput?.DrawHint();
         internal void EndNavigationTargeting() => navigationInput = null;
 
-        public ShipControlState GetControlState(PilotTarget target)
+        public PilotControlStatus GetControlState(PilotTarget target)
         {
-            if (!target.IsValid) return ShipControlState.Uncontrolled;
-            if (ActiveController != null && ActiveController.target.Identity.Equals(target.Identity))
-                return ShipControlState.Manual;
-            if (universe.Controls.PlayerFor(target.Vessel) != null
-                || universe.Autopilot.IsActive(DriveSubject.Of(target))) return ShipControlState.Autopilot;
-            return ShipControlState.Uncontrolled;
+            if (!target.IsValid) return PilotControlStatus.Uncontrolled;
+            return target.Vessel.Control.controlMode == ShipControlMode.Manual
+                ? PilotControlStatus.Manual : PilotControlStatus.Autopilot;
         }
 
-        public ShipControlState GetControlState(ShipBase ship) => GetControlState(PilotTarget.Of(ship));
+        public PilotControlStatus GetControlState(ShipBase ship) => GetControlState(PilotTarget.Of(ship));
 
         /// <summary>
         /// 驾驶切换统一入口（面板按钮/驾驶台 gizmo/快捷键共用）：目标船由调用方显式传入
@@ -747,10 +743,16 @@ internal readonly struct HeadingPanelAction
                 Messages.Message("DeltaV_PilotNeedShipFocus".Translate(), MessageTypeDefOf.RejectInput, false);
                 return;
             }
-            ShipControlState state = GetControlState(target);
-            if (state == ShipControlState.Manual)
+            PilotControlStatus state = GetControlState(target);
+            if (state == PilotControlStatus.Manual)
             {
-                Exit(universe, "DeltaV_PilotOff".Translate(target.Label));
+                if (PilotedTarget(universe).Identity == target.Identity)
+                    Exit(universe, "DeltaV_PilotOff".Translate(target.Label));
+                else if (CanPlayerControl(target.Vessel))
+                {
+                    target.Vessel.Control.controlMode = ShipControlMode.Automatic;
+                    ControllerFor(target)?.ResumeAutoTask();
+                }
             }
             else if (ControllerFor(target)?.HasAuthority(target) != true)
             {
@@ -811,11 +813,15 @@ internal readonly struct HeadingPanelAction
             {
                 DriveSubject previousOwner = activePlayerController.OwnerId;
                 PlayerShipController previous = activePlayerController;
+                previous.target.Vessel.Control.controlMode = ShipControlMode.Automatic;
                 previous.Exit();
                 activePlayerController = null;
                 previous.ResumeAutoTask();
                 if (previousOwner.key > 0) universe.Controls.ReleaseDebugControl(previousOwner);
             }
+            target.Vessel.Control.controlMode = ShipControlMode.Manual;
+            universe.Fleets.BehaviorFor(target.Identity)?.SetActive(target.Vessel, false);
+            universe.Controls.For(target.Vessel, debugTakeover: true);
             activePlayerController = controller;
             controller.Enter(target);
             target.Vessel.NotifyManualControlEntered();
@@ -839,6 +845,7 @@ internal readonly struct HeadingPanelAction
             string label = activePlayerController.target.Label;
             Log.Message($"[DeltaV] Pilot mode disengaged (was '{label}'; suppressed reads: {SuppressedReads}).");
             PlayerShipController previous = activePlayerController;
+            if (previous.target.IsValid) previous.target.Vessel.Control.controlMode = ShipControlMode.Automatic;
             previous.Exit();
             activePlayerController = null;
             if (resumeAutoTask) previous.ResumeAutoTask();

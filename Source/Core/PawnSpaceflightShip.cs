@@ -41,11 +41,6 @@ namespace DeltaV
         public List<PawnSpaceflightSource> sources = new List<PawnSpaceflightSource>();
         public int grappleCooldownUntilTick;
         [Unsaved] private PawnWeaponMount grappleMount;
-        public ShipCombatState combat = new ShipCombatState
-        {
-            weaponsArmed = true,
-            fireControlMode = ShipFireControlMode.Manual
-        };
 
         internal static PawnSpaceflightEligibility Eligibility(Pawn pawn)
         {
@@ -70,7 +65,14 @@ namespace DeltaV
             snapshot = null;
             eligibility = Eligibility(pawn);
             if (eligibility != PawnSpaceflightEligibility.Eligible) return false;
+            snapshot = FromEquipment(pawn);
+            return true;
+        }
+
+        internal static PawnSpaceflightSnapshot FromEquipment(Pawn pawn)
+        {
             var result = new PawnSpaceflightSnapshot();
+            if (pawn.apparel == null) return result;
             foreach (Apparel apparel in pawn.apparel.WornApparel)
             {
                 if (IsMobilityApparel(apparel))
@@ -89,13 +91,7 @@ namespace DeltaV
                     required = false
                 });
             }
-            if (!result.sources.Any(source => source.required))
-            {
-                eligibility = PawnSpaceflightEligibility.NoTorsoVacuumApparel;
-                return false;
-            }
-            snapshot = result;
-            return true;
+            return result;
         }
 
         internal static bool CanAct(Pawn pawn)
@@ -175,21 +171,15 @@ namespace DeltaV
         {
             Scribe_Collections.Look(ref sources, "sources", LookMode.Deep);
             Scribe_Values.Look(ref grappleCooldownUntilTick, "grappleCooldownUntilTick");
-            Scribe_Deep.Look(ref combat, "combat");
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
             {
                 sources ??= new List<PawnSpaceflightSource>();
-                combat ??= new ShipCombatState
-                {
-                    weaponsArmed = true,
-                    fireControlMode = ShipFireControlMode.Manual
-                };
                 grappleMount = null;
             }
         }
     }
 
-    /// <summary>仅在独立人员飞行图中存在的临时 ShipBase 视图。</summary>
+    /// <summary>由 Pawn 的身份组件持有，跨越出舱和返舰的船体。</summary>
     public sealed class PawnSpaceflightShip : ShipBase, IHardDockingExecutor
     {
         internal const float BoardingArrivalVelocityTolerance =
@@ -198,9 +188,10 @@ namespace DeltaV
 
         internal readonly CompPawnFleetCommand holder;
         internal Pawn pawn => holder?.Pawn;
-        internal PawnSpaceflightSnapshot snapshot => HasActiveRepresentation
-            ? (Current.Game?.GetComponent<UniverseManager>()?.FrameOf(pawn.Map)
-                as MapSpaceObject)?.PersonnelSnapshot : null;
+        internal MapSpaceObject ActiveFrame => IsValid && pawn.Spawned && pawn.Map?.Disposed == false
+            && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(pawn.Map) is MapSpaceObject frame
+            && frame.PersonnelPawn == pawn ? frame : null;
+        internal PawnSpaceflightSnapshot snapshot => ActiveFrame?.PersonnelSnapshot;
         private Vector2 weaponAimDirection = Vector2.right;
         private int automaticAimFacingTick = int.MinValue;
 
@@ -208,10 +199,7 @@ namespace DeltaV
 
         public override bool IsValid => pawn != null && holder?.parent == pawn
             && !pawn.Destroyed && !pawn.Dead;
-        public override bool HasActiveRepresentation => IsValid && holder.SpaceflightActive
-            && pawn.Spawned && Map?.Disposed == false
-            && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(Map) is MapSpaceObject frame
-            && frame.PersonnelPawn == pawn;
+        public override bool HasActiveRepresentation => ActiveFrame != null;
         public override Map Map => pawn?.MapHeld;
         public override DriveSubject Identity => new DriveSubject(0, pawn?.thingIDNumber ?? 0,
             DriveSubjectKind.Personnel);
@@ -225,10 +213,7 @@ namespace DeltaV
         public override string Label => pawn?.LabelCap ?? string.Empty;
         public override ShipDerivedState State => HasActiveRepresentation
             ? ShipDerivedState.FreeFlight : ShipDerivedState.Docked;
-        public override ShipCombatState Combat => snapshot?.combat;
-        public override FleetCommandState FleetCommand => pawn?.TryGetComp<CompPawnFleetCommand>()?.command;
-        public override bool CanDriveIn(SpaceObject container) => HasActiveRepresentation && container?.map == Map
-            && container.HasTag(SpaceObjectTag.Personnel);
+        public override bool CanDriveIn(SpaceObject container) => container != null && ActiveFrame == container;
         public override bool Contains(Thing thing) => IsValid && (thing == pawn
             || thing?.ParentHolder == pawn.inventory || thing?.ParentHolder == pawn.carryTracker);
         public override IEnumerable<ShipPhysics.Thruster> BuildThrusters()
@@ -258,6 +243,8 @@ namespace DeltaV
         public override SpaceObjectTag RolesIn(SpaceObject container) => SpaceObjectTag.Ship | SpaceObjectTag.Personnel;
         public override ShipTransferSpec Transfer => new ShipTransferSpec(null, null, 0, false, pawn);
         public override bool MoveColocatedItems => false;
+        internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause) =>
+            universe.FleetLaunchFollowers.RequestPersonnel(this, cause);
         public override bool IsPersonnel => true;
         internal override IHardDockingExecutor HardDockingExecutor => this;
         public override bool RequiresHeadingAlignment => false;
@@ -313,7 +300,11 @@ namespace DeltaV
         }
 
         public override void NotifyManualControlEntered() => NotifySpaceflightEntered();
-        public override void NotifyLanded() => holder?.SetSpaceflightActive(false);
+        public override void NotifyLanded()
+        {
+            if (!HasActiveRepresentation)
+                Current.Game?.GetComponent<UniverseManager>()?.Controls.DeactivateRepresentation(Identity, Map);
+        }
 
         ShipBase IHardDockingExecutor.Vessel => this;
         Thing IHardDockingExecutor.Body => pawn;

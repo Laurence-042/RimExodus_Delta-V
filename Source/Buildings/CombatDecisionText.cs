@@ -78,16 +78,14 @@ namespace DeltaV
             _ => "DeltaV_CombatDecisionRetreatRule"
         }).Translate();
 
-        internal static string Status(CompShipCombatAI comp)
+        internal static string Status(ShipBase ship)
         {
             var text = new StringBuilder();
-            text.AppendLine("DeltaV_CombatDecisionOwner".Translate(comp.parent?.LabelCap.ToString() ?? "-", comp.strategy.name));
+            ShipCombatState comp = ship.Combat;
+            text.AppendLine("DeltaV_CombatDecisionOwner".Translate(ship.Label, comp.strategy.name));
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            ShipBase ship = comp.parent?.Spawned == true ? ShipRegistry.ShipOf(comp.parent) : ShipBase.Invalid;
             if (universe == null || ship?.IsValid != true)
             { text.AppendLine("DeltaV_CombatDecisionNoShip".Translate()); return text.ToString(); }
-            if (ship.CombatAI != comp)
-            { text.AppendLine("DeltaV_CombatDecisionBackup".Translate()); return text.ToString(); }
             SpaceObject frame = universe.FrameOf(ship.Map);
             var controller = universe.Controls.ExistingFor(ship);
             if (universe.Controls.ActiveSourceFor(ship) == ShipControlSource.Player

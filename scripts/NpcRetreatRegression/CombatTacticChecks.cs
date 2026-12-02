@@ -55,25 +55,27 @@ internal static partial class Program
         Check(restored.maneuverRules[0].tactic.facingDegrees == 90f
             && restored.maneuverRules[0].tactic.direction == CombatTurn.Clockwise,
             "production XML preserves per-rule tactic parameters");
-        var comp = new CompShipCombatAI();
+        var comp = new ShipCombatState();
         CombatStrategy original = comp.strategy;
         restored.maneuverRules[0].tactic.movement = float.NaN;
         bool rejected = false;
         try { comp.Replace(restored); } catch (InvalidDataException) { rejected = true; }
         Check(rejected && ReferenceEquals(original, comp.strategy), "invalid tactic import preserves current strategy");
 
-        var console = new CompShipCombatAI { strategy = strategy.Copy() };
-        var shuttle = new CompShipCombatAI { strategy = strategy.Copy() };
-        console.strategy.targetRules.Add(new CombatStrategyRule { targetOrder = CombatTargetOrder.Threat, includeDisarmed = true });
-        console.strategy.fireRules.Add(new CombatStrategyRule { fireAction = CombatFireAction.Hold, part = CombatPart.Weapons });
-        console.strategy.maneuverRules[0].tactic.primaryWeapons.group = 3;
-        console.strategy.maneuverRules[0].engagement = CombatEngagementSettings.Default();
-        console.strategy.maneuverRules[0].engagement.terms[0].weapons.family = CombatWeaponFamily.Laser;
-        console.strategy.maneuverRules[0].engagement.terms[0].weight = 2.5f;
-        console.strategy.maneuverRules[0].conditions.Add(new CombatCriterion { metric = CombatMetric.OwnShieldFraction,
+        var console = new CompDeltaVPilotConsole { isMain = true };
+        console.combat.Replace(strategy);
+        var shuttle = new CompSpaceShuttle();
+        shuttle.combat.Replace(strategy);
+        console.combat.strategy.targetRules.Add(new CombatStrategyRule { targetOrder = CombatTargetOrder.Threat, includeDisarmed = true });
+        console.combat.strategy.fireRules.Add(new CombatStrategyRule { fireAction = CombatFireAction.Hold, part = CombatPart.Weapons });
+        console.combat.strategy.maneuverRules[0].tactic.primaryWeapons.group = 3;
+        console.combat.strategy.maneuverRules[0].engagement = CombatEngagementSettings.Default();
+        console.combat.strategy.maneuverRules[0].engagement.terms[0].weapons.family = CombatWeaponFamily.Laser;
+        console.combat.strategy.maneuverRules[0].engagement.terms[0].weight = 2.5f;
+        console.combat.strategy.maneuverRules[0].conditions.Add(new CombatCriterion { metric = CombatMetric.OwnShieldFraction,
             scope = CombatScope.EnemyShip, value = .25f, hysteresis = true, exitValue = .5f });
         var coverage = new CombatWeaponCoverage { range = 70f, arc = 45f, direction = 20f, fixedDirection = true };
-        shuttle.strategy.maneuverRules[0].tactic.distance = 95f;
+        shuttle.combat.strategy.maneuverRules[0].tactic.distance = 95f;
         string path = Path.Combine(Path.GetTempPath(), "delta-v-tactics-" + Guid.NewGuid() + ".xml");
         try
         {
@@ -84,30 +86,30 @@ internal static partial class Program
             Scribe.saver.FinalizeSaving();
             for (int repeat = 0; repeat < 2; repeat++)
             {
-                var loadedConsole = new CompShipCombatAI();
-                var loadedShuttle = new CompShipCombatAI();
+                var loadedConsole = new CompDeltaVPilotConsole();
+                var loadedShuttle = new CompSpaceShuttle();
                 CombatWeaponCoverage loadedCoverage = null;
                 Scribe.loader.InitLoading(path);
                 Scribe.EnterNode("console"); loadedConsole.PostExposeData(); Scribe.ExitNode();
                 Scribe.EnterNode("shuttle"); loadedShuttle.PostExposeData(); Scribe.ExitNode();
                 Scribe_Deep.Look(ref loadedCoverage, "coverage");
                 Scribe.loader.FinalizeLoading();
-                Check(loadedConsole.strategy.maneuverRules[0].tactic.distance == 75f
-                    && loadedShuttle.strategy.maneuverRules[0].tactic.distance == 95f
-                    && loadedConsole.strategy.maneuverRules[0].tactic.direction == CombatTurn.Clockwise,
+                Check(loadedConsole.combat.strategy.maneuverRules[0].tactic.distance == 75f
+                    && loadedShuttle.combat.strategy.maneuverRules[0].tactic.distance == 95f
+                    && loadedConsole.combat.strategy.maneuverRules[0].tactic.direction == CombatTurn.Clockwise,
                     "real per-building Scribe reload preserves independent tactics, instance " + repeat);
-                Check(loadedConsole.strategy.targetRules[0].includeDisarmed
-                    && loadedConsole.strategy.fireRules[0].fireAction == CombatFireAction.Hold
-                    && loadedConsole.strategy.maneuverRules[0].tactic.primaryWeapons.group == 3
-                    && loadedConsole.strategy.maneuverRules[0].conditions[0].exitValue == .5f
+                Check(loadedConsole.combat.strategy.targetRules[0].includeDisarmed
+                    && loadedConsole.combat.strategy.fireRules[0].fireAction == CombatFireAction.Hold
+                    && loadedConsole.combat.strategy.maneuverRules[0].tactic.primaryWeapons.group == 3
+                    && loadedConsole.combat.strategy.maneuverRules[0].conditions[0].exitValue == .5f
                     && loadedCoverage.range == 70f && loadedCoverage.arc == 45f && loadedCoverage.fixedDirection,
                     "Scribe preserves target rules, hold fire, selectors, hysteresis and weapon coverage, instance " + repeat);
-                loadedConsole.strategy.maneuverRules[0].tactic.distance = 10f;
-                var loadedEngagement = loadedConsole.strategy.maneuverRules[0].engagement;
-                Check(loadedEngagement.terms.Count == console.strategy.maneuverRules[0].engagement.terms.Count
+                loadedConsole.combat.strategy.maneuverRules[0].tactic.distance = 10f;
+                var loadedEngagement = loadedConsole.combat.strategy.maneuverRules[0].engagement;
+                Check(loadedEngagement.terms.Count == console.combat.strategy.maneuverRules[0].engagement.terms.Count
                     && loadedEngagement.terms[0].weight == 2.5f && loadedEngagement.terms[0].weapons.family == CombatWeaponFamily.Laser
-                    && loadedEngagement.terms[5].curve.Evaluate(.3f) == console.strategy.maneuverRules[0].engagement.terms[5].curve.Evaluate(.3f)
-                    && loadedShuttle.strategy.maneuverRules[0].engagement.terms.Count == 0,
+                    && loadedEngagement.terms[5].curve.Evaluate(.3f) == console.combat.strategy.maneuverRules[0].engagement.terms[5].curve.Evaluate(.3f)
+                    && loadedShuttle.combat.strategy.maneuverRules[0].engagement.terms.Count == 0,
                     "new-save Scribe retains independent engagement curves, filters and weights, instance " + repeat);
             }
         }

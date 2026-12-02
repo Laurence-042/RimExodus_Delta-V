@@ -37,8 +37,14 @@ namespace DeltaV
         internal ShipFireControl(UniverseManager universe, DriveSubject ownerId)
         { this.universe = universe; this.ownerId = ownerId; }
 
-        internal void Clear(bool preserveCommands = false)
-        { target = default; automaticTargets.Clear(); automaticRetryAt.Clear(); nextAutomaticAssignmentTick = 0; ClearStrategyState(!preserveCommands); }
+        internal void Clear()
+        {
+            target = default;
+            automaticTargets.Clear();
+            automaticRetryAt.Clear();
+            nextAutomaticAssignmentTick = 0;
+            ClearStrategyState();
+        }
         internal void Dispose()
         { Clear(); pointDefense.Clear(); interceptionCandidates.Clear(); pdReservedDamage.Clear(); aimCapabilities.Clear(); leadPoints.Clear(); uniqueLeadPoints.Clear(); }
         internal void WeaponParametersChanged(CompSpaceWeapon weapon)
@@ -278,7 +284,7 @@ namespace DeltaV
             foreach (var key in fireRuleState.Keys.Where(k => !enemyIds.Contains(k.enemy) || !weaponIds.Contains(k.weapon)).ToList()) fireRuleState.Remove(key);
             if (enemies.Count == 0)
             {
-                if (ship.CombatAI != null) ship.CombatAI.lastFireReason = "DeltaV_CombatDecisionNoTarget".Translate();
+                if (ship.Combat != null) ship.Combat.lastFireReason = "DeltaV_CombatDecisionNoTarget".Translate();
                 return;
             }
             bool hasQueued = TryQueuedPart(ship, own, out var queuedTarget);
@@ -352,7 +358,7 @@ namespace DeltaV
                 }
                 if (selected == null)
                 {
-                    if (holdReason != null && ship.CombatAI != null)
+                    if (holdReason != null && ship.Combat != null)
                         reasons.Add(weapon.parent.LabelCap + " · " + holdReason + " · " + "DeltaV_CombatFireAction_Hold".Translate());
                     continue;
                 }
@@ -360,12 +366,12 @@ namespace DeltaV
                 reservedDamage.TryGetValue(selected.Identity, out float previous);
                 reservedDamage[selected.Identity] = previous + Mathf.Max(1f,
                     damage);
-                if (ship.CombatAI != null)
+                if (ship.Combat != null)
                     reasons.Add(weapon.parent.LabelCap + " → " + selected.Label + " ("
                         + CombatDecisionText.Selection(Strategy(ship).fireRules, selectedRule, selectedPrevious) + ")");
             }
-            if (ship.CombatAI != null)
-                ship.CombatAI.lastFireReason = reasons.Count == 0 ? "DeltaV_CombatNoFireChoice".Translate().ToString()
+            if (ship.Combat != null)
+                ship.Combat.lastFireReason = reasons.Count == 0 ? "DeltaV_CombatNoFireChoice".Translate().ToString()
                     : string.Join("; ", reasons);
         }
 

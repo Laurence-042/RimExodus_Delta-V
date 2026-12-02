@@ -51,7 +51,7 @@ namespace DeltaV
         public void Start(PilotTarget target)
         {
             if (transitionPending || !CanStart(target)) return;
-            var active = universe.Approach.ActivePlan;
+            var active = universe.Approach.PlanFor(target.Identity);
             if (active == null || active.Target.Identity != target.Identity)
             {
                 QueueStart(target, null, null, dock: false, active);
@@ -59,13 +59,13 @@ namespace DeltaV
             }
             if (!LandingApproachController.IsValid(universe, active))
             {
-                universe.Approach.CancelSelectionOrPlan(universe, silent: true);
+                universe.Approach.End(universe, target.Identity);
                 Reject("DeltaV_EVASyncRequired");
                 return;
             }
             if (!LandingApproachController.InSyncWindow(active))
                 active.holdTicks = 0;
-            if (!universe.Approach.Ready)
+            if (!LandingApproachController.Ready(active))
             { Reject("DeltaV_EVANotSynchronized"); return; }
             SpaceObject host = active.host;
             // One command-time nearest-grid placement; no navigation or ghost phase.
@@ -99,7 +99,7 @@ namespace DeltaV
                     if (!CanStart(current) || current.Identity != identity || current.Map != sourceMap || currentOwn == null
                         || currentOwn.map != sourceMap || currentOwn.RepresentationVersion != ownVersion
                         || universe.FrameOf(sourceMap) != currentOwn) return;
-                    if (!ReferenceEquals(universe.Approach.ActivePlan, expectedPlan)) return;
+                    if (!ReferenceEquals(universe.Approach.PlanFor(target.Identity), expectedPlan)) return;
 
                     SpaceObject currentHost = hostId == 0 ? null : universe.ObjectById(hostId);
                     if (hostId != 0 && (currentHost == null || currentHost.map == null
@@ -135,7 +135,6 @@ namespace DeltaV
 
         private void StopControls(IEnumerable<ShipBase> ships)
         {
-            universe.Approach.CancelSelectionOrPlan(universe, silent: true);
             foreach (ShipBase ship in ships)
             {
                 universe.Controls.PlayerFor(ship)?.ReplaceAutoTask(PlayerAutoTaskKind.Drift);

@@ -19,8 +19,7 @@ namespace DeltaV
         {
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             if (universe?.Approach.AnyActive != true) return true;
-            Map shipMap = universe.Approach.ApproachShipMap;
-            if (shipMap == null || engine?.Map != shipMap) return true;
+            if (!universe.Approach.FromMap(engine?.Map)) return true;
             Messages.Message("DeltaV_DockPlanBlocksLaunch".Translate(), MessageTypeDefOf.RejectInput, false);
             return false;
         }

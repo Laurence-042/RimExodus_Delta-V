@@ -30,16 +30,7 @@ namespace DeltaV
             ShipStructure structure = ship.StructuralState;
             float hp = structure.HullHealth, maximum = structure.MaximumHullHealth;
             performance.Record(PerformanceStage.CombatFactsHull, start);
-            CompShipCombatAI ai = ship.CombatAI;
-            ai?.EnsureBaselineFor(ship);
-            if (ai != null && ai.initialHullHp <= 0f)
-            {
-                using var baselineMeasure = performance.Measure(PerformanceStage.CombatFactsHullBaseline);
-                ai.initialHullHp = structure.CombatConsoles
-                    .Where(c => c?.baselineShipKey == ship.Identity.key)
-                    .Select(c => c.initialHullHp)
-                    .FirstOrDefault(value => value > 0f);
-            }
+            ShipCombatState ai = ship.Combat;
             if (ai != null && ai.initialHullHp <= 0f && maximum > 0f)
                 ai.initialHullHp = maximum;
             hullFraction = maximum > 0f
@@ -47,13 +38,8 @@ namespace DeltaV
             start = performance.Start();
             float thrust = ship.BuildThrusters().Where(t => t.operational).Sum(t => t.thrust);
             if (ai != null && ai.initialThrust <= 0f && thrust > 0f)
-            {
-                float remembered = structure.CombatConsoles
-                    .Where(c => c?.baselineShipKey == ship.Identity.key)
-                    .Select(c => c.initialThrust).FirstOrDefault(value => value > 0f);
-                ai.initialThrust = remembered > 0f ? remembered : thrust;
-            }
-            float baseline = ship.CombatAI?.initialThrust ?? 0f;
+                ai.initialThrust = thrust;
+            float baseline = ship.Combat?.initialThrust ?? 0f;
             thrustFraction = baseline > 0f ? Mathf.Clamp01(thrust / baseline) : thrust > 0f ? 1f : 0f;
             performance.Record(PerformanceStage.CombatFactsThrust, start);
             start = performance.Start();

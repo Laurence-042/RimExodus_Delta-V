@@ -197,8 +197,7 @@ namespace DeltaV
                 .Append(" obj").Append(obj.objectId);
             if (obj.label != null) LayerLogBuf.Append('(').Append(obj.label).Append(')');
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            PilotTarget flowTarget = universe?.Approach.FlowTarget ?? PilotTarget.Invalid;
-            if (flowTarget.IsValid && universe.FrameOf(flowTarget.Map) == obj)
+            if (universe?.Approach.FromMap(obj.map) == true)
                 LayerLogBuf.Append(" docking");
             if (!drew)
             {

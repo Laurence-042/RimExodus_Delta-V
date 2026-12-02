@@ -67,6 +67,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+队员随队长出舱后会丢失「服从主舰」任务。
+- 人员、穿梭机和基架船各自保存驾驶模式、自动任务和目标。队员出舱、返舰或读档后，控制服务从同一船体恢复所选任务。
+  Crew, shuttles, and foundation ships each save their control mode, automatic task, and target. Crew retain their selected fleet task when leaving a ship, returning aboard, or reloading a save.
+
 @理性蒸发A+：教程惊艳到我了。然后在试用逆重引擎的时候发现会摧毁原地图。再上天就直接闪退了。bug有点吓人，但是真的很好玩，加油啊！
 - 逆重起飞现在完全沿用原版及其他 Mod 对源图是否销毁的决定：无逆重锚时由原版摧毁实际源图，有锚或外部补丁保留时 Delta-V 不再补删。切换 `CurrentMap` 时不再强制重建目标图全部网格，避免删图后的旧地图索引被第三方 SectionLayer 读取而闪退；1.7 Dev 已实测确认教程直接起飞及再次起飞正常。
   Gravship launch now fully respects vanilla and other mods' decision to destroy or preserve the source map: vanilla destroys the actual source map without a grav anchor, while Delta-V no longer performs a second deletion when an anchor or external patch preserves it. Switching `CurrentMap` no longer forces a full target-map mesh rebuild, avoiding crashes when third-party section layers read a stale map index after deletion. In-game testing on 1.7 Dev confirms both the tutorial's direct launch and subsequent relaunch work normally.

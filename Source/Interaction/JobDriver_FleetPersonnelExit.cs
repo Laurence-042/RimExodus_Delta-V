@@ -7,6 +7,8 @@ namespace DeltaV
 {
     public sealed class JobDriver_FleetPersonnelExit : JobDriver
     {
+        internal FleetEventEnvelope Cause;
+
         // The exit cell is a transit point, not an exclusive work target. Multiple followers may
         // queue through the same moon pool/airlock and release on successive ticks.
         public override bool TryMakePreToilReservations(bool errorOnFailed) => true;
@@ -20,18 +22,9 @@ namespace DeltaV
             release.initAction = () =>
             {
                 UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-                DriveSubject subject = new DriveSubject(0, pawn.thingIDNumber,
-                    DriveSubjectKind.Personnel);
-                FleetCommandState command = universe?.Fleets.StateFor(subject);
-                FleetBehaviorState state = command?.behavior?.State(command.activeStateId);
-                DriveSubject leader = default;
-                if (universe == null
-                    || command?.enabled != true
-                    || !universe.Fleets.TryGetParent(subject, out leader)
-                    || state?.config?.launch != FleetLaunchMode.FollowLeaderLaunch
-                    || universe.Scatter.TryQueuePersonnelRelease(pawn,
-                        universe.FleetLaunchFollowers.ConsumeCause(subject),
-                        automatic: true) != true)
+                ShipBase ship = pawn.TryGetComp<CompPawnFleetCommand>()?.Vessel;
+                if (universe?.FleetLaunchFollowers.CanLaunch(ship, Cause, job.targetB.Thing) != true
+                    || !universe.Scatter.TryQueuePersonnelRelease(pawn, Cause, automatic: true, acceptedLeader: job.targetB.Thing))
                 {
                     EndJobWith(JobCondition.Incompletable);
                 }

@@ -8,12 +8,9 @@ namespace DeltaV
 {
     internal sealed partial class ShipFireControl
     {
-        private readonly CombatStrategy fallbackStrategy = new CombatStrategy();
         private readonly Dictionary<(long weapon, DriveSubject enemy), CombatStrategyRule> fireRuleState = new Dictionary<(long, DriveSubject), CombatStrategyRule>();
         private readonly Dictionary<DriveSubject, CombatStrategyRule> targetRules = new Dictionary<DriveSubject, CombatStrategyRule>();
-        private readonly Queue<CombatTarget> partQueue = new Queue<CombatTarget>();
-        private CombatTarget commandedTarget;
-        internal int QueueCount => partQueue.Count;
+        internal int QueueCount => ShipRegistry.ShipByIdentity(ownerId).Combat.orderedParts.Count;
         internal int configurationVersion;
         private CombatStrategyFacts observation;
         private CombatStrategy observedStrategy;
@@ -33,7 +30,7 @@ namespace DeltaV
             }
             return threats;
         }
-        internal CombatStrategy Strategy(ShipBase ship) => ship.CombatAI?.strategy ?? fallbackStrategy;
+        internal CombatStrategy Strategy(ShipBase ship) => ship.Combat.strategy;
         internal CombatStrategyFacts Facts(ShipBase ship, SpaceObject own, bool refresh = false)
         {
             int now = Find.TickManager.TicksGame;
@@ -47,37 +44,47 @@ namespace DeltaV
             return observation;
         }
 
-        private void ClearStrategyState(bool commands = true)
+        private void ClearStrategyState()
         {
             observation = null; observedShip = null; observedFrame = null; observedStrategy = null;
             threats.Clear(); threatFrame = null; threatTick = -100;
             fireRuleState.Clear(); targetRules.Clear();
-            if (commands) { partQueue.Clear(); commandedTarget = default; }
             targetSwitchTick = 0;
         }
 
         internal void CommandTarget(CombatTarget value, bool appendPart = false)
         {
-            if (value.SystemId != 0)
+            ShipBase ship = ShipRegistry.ShipByIdentity(ownerId);
+            if (!ship.IsValid || value.Kind != CombatTargetKind.Ship) return;
+            if (value.SystemId != 0 && !TryResolveAutomatic(ship, universe.FrameOf(ship.Map), value, out _)) return;
+            var combat = ship.Combat;
+            if (!appendPart)
             {
-                var ship = ShipRegistry.ShipByIdentity(ownerId);
-                if (ship?.Map == null || !TryResolveAutomatic(ship, universe.FrameOf(ship.Map), value, out _)) return;
+                combat.orderedTarget = new ShipCombatOrder(CombatTarget.ForShip(value.Ship));
+                combat.orderedParts.Clear();
             }
-            if (appendPart)
-            { if (partQueue.Count < 16) partQueue.Enqueue(value); }
-            else
-            { commandedTarget = CombatTarget.ForShip(value.Ship); partQueue.Clear(); if (value.SystemId != 0) partQueue.Enqueue(value); }
+            if (value.SystemId != 0 && combat.orderedParts.Count < 16)
+                combat.orderedParts.Add(new ShipCombatOrder(value));
             nextAutomaticAssignmentTick = 0;
         }
-        internal void CancelCommands() { commandedTarget = default; partQueue.Clear(); nextAutomaticAssignmentTick = 0; }
+
+        internal void CancelCommands()
+        {
+            var ship = ShipRegistry.ShipByIdentity(ownerId);
+            if (!ship.IsValid) return;
+            ship.Combat.orderedTarget = null;
+            ship.Combat.orderedParts.Clear();
+            nextAutomaticAssignmentTick = 0;
+        }
 
         private bool TryQueuedPart(ShipBase ship, SpaceObject own, out CombatTarget queued)
         {
-            while (partQueue.Count > 0)
+            var orders = ship.Combat.orderedParts;
+            while (orders.Count > 0)
             {
-                queued = partQueue.Peek();
+                queued = orders[0].Target;
                 if (TryResolveAutomatic(ship, own, queued, out _)) return true;
-                partQueue.Dequeue();
+                orders.RemoveAt(0);
             }
             queued = default; return false;
         }
@@ -91,7 +98,7 @@ namespace DeltaV
 
         private bool TargetAllowed(ShipBase ship, ShipBase enemy, CombatStrategyContext context)
         {
-            if (commandedTarget.Ship == enemy.Identity) return true;
+            if (ship.Combat.orderedTarget?.Target.Ship == enemy.Identity) return true;
             targetRules.TryGetValue(enemy.Identity, out var previous);
             var rule = Strategy(ship).Target(context, previous);
             targetRules[enemy.Identity] = rule;
@@ -100,13 +107,14 @@ namespace DeltaV
 
         private void DecideStrategyTarget(ShipBase ship, SpaceObject own)
         {
+            var commandedTarget = ship.Combat.orderedTarget?.Target ?? default;
             if (commandedTarget.HasLock && TryResolveAutomatic(ship, own, commandedTarget, out _))
             {
                 target = commandedTarget;
-                if (ship.CombatAI != null) ship.CombatAI.lastTargetReason = "DeltaV_CombatDecisionOrderedTarget".Translate();
+                if (ship.Combat != null) ship.Combat.lastTargetReason = "DeltaV_CombatDecisionOrderedTarget".Translate();
                 return;
             }
-            commandedTarget = default;
+            ship.Combat.orderedTarget = null;
             var strategy = Strategy(ship);
             long candidateStart = universe.Performance.Start();
             var candidates = universe.objects.SelectMany(c => Candidates(ship, own, c))
@@ -115,8 +123,8 @@ namespace DeltaV
             universe.Performance.Record(PerformanceStage.FireControlCandidates, candidateStart);
             // Keep the original first observation (including inherited baselines), even
             // without an enemy. An absent/zero baseline is not proof of initialization.
-            var baseline = ship.CombatAI;
-            bool baselineReady = baseline != null && baseline.baselineShipKey == ship.Identity.key
+            var baseline = ship.Combat;
+            bool baselineReady = baseline != null
                 && baseline.initialHullHp > 0f && baseline.initialThrust > 0f;
             var facts = candidates.Count > 0 || !baselineReady ? Facts(ship, own) : null;
             var live = new HashSet<DriveSubject>(candidates.Select(s => s.Identity));
@@ -157,7 +165,7 @@ namespace DeltaV
             if (selected != target && !float.IsNegativeInfinity(currentScore)
                 && (now < targetSwitchTick || best < currentScore + Mathf.Max(1f, Mathf.Abs(currentScore) * 0.2f)))
             {
-                if (ship.CombatAI != null) ship.CombatAI.lastTargetReason = currentReason + "\n"
+                if (ship.Combat != null) ship.Combat.lastTargetReason = currentReason + "\n"
                     + "DeltaV_CombatDecisionKeepTarget".Translate(currentScore.ToString("0.0"), best.ToString("0.0"),
                         (Mathf.Max(0, targetSwitchTick - now) / 60f).ToString("0.0"));
                 return;
@@ -167,7 +175,7 @@ namespace DeltaV
                 DeltaVLog.Message(DeltaVLogModule.AI, $"target tick={Find.TickManager.TicksGame} ship={ownerId} "
                     + $"{UniverseManager.MapTag(ship.Map)} previous={target.Ship} selected={selected.Ship} rule='{reason}' score={best:F3}");
             targetObserved = true; target = selected;
-            if (ship.CombatAI != null) ship.CombatAI.lastTargetReason = selected.TryResolve(universe, out var chosen)
+            if (ship.Combat != null) ship.Combat.lastTargetReason = selected.TryResolve(universe, out var chosen)
                 ? reason + " → " + chosen.Ship.Label + " · " + "DeltaV_CombatDecisionScore".Translate(best.ToString("0.0"))
                 : "DeltaV_CombatDecisionNoCandidate".Translate(candidates.Count).ToString();
         }

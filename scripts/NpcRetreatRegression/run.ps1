@@ -309,6 +309,9 @@ $deltaV = if ($Mothership -in @('All','Crossover','Experiment','HeadingTime','Ai
 if ($ProductionDll) { $deltaV = (Resolve-Path -LiteralPath $ProductionDll).Path }
 Copy-Item -LiteralPath $deltaV -Destination $out -Force
 Copy-Item -LiteralPath "$repo/References/REF/1.6/RimExodus.Maps.dll" -Destination $out -Force
+foreach ($name in @('AdaptiveStorageFramework', '1ITransformable')) {
+    Copy-Item -LiteralPath "D:/SteamLibrary/steamapps/workshop/content/294100/3033901359/1.6/Assemblies/$name.dll" -Destination $out -Force
+}
 Copy-Item -LiteralPath $HarmonyPath -Destination $out -Force
 foreach ($name in @('Assembly-CSharp.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.IMGUIModule.dll', 'DeltaV.dll', 'RimExodus.Maps.dll', '0Harmony.dll')) { $lines += '/r:"' + "$out/$name" + '"' }
 $lines += Get-ChildItem $PSScriptRoot -Filter '*.cs' | ForEach-Object { '"' + $_.FullName + '"' }

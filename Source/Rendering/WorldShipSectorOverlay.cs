@@ -86,9 +86,8 @@ namespace DeltaV
         {
             if (universe == null || !OrbitSphere.Valid) return new List<SectorShipGroup>();
             EnsureCurrentGame();
-            DriveSubject approach = universe.Approach.FlowTarget.Identity;
             IEnumerable<SectorShipAddress> addresses = universe.PlayerWorldSectorShips()
-                .Where(ship => ship.IsValid && ship.Identity != approach)
+                .Where(ship => ship.IsValid && universe.Approach.PlanFor(ship.Identity) == null)
                 .Select(ship => new SectorShipAddress(ship.Identity, SectorOf(ship)))
                 .Where(address => address.Tile.Valid);
             return GroupSectorShips(addresses);
@@ -117,9 +116,8 @@ namespace DeltaV
             }
 
             EnsureCurrentGame();
-            DriveSubject approach = universe.Approach.FlowTarget.Identity;
             return universe.PlayerWorldSectorShips()
-                .Where(ship => ship.IsValid && ship.Identity != approach
+                .Where(ship => ship.IsValid && universe.Approach.PlanFor(ship.Identity) == null
                     && SectorOf(ship) == tile)
                 .OrderByDescending(ship => ship.Map == Find.CurrentMap)
                 .ThenBy(ship => ship.Label)

@@ -233,6 +233,16 @@ namespace DeltaV
                         universe.FleetFormation.Reset();
                         universe.Controls.ReconcileOwner(node.Subject);
                     });
+            if (!node.IsRoot && editable)
+            {
+                ShipBase ship = ShipRegistry.ShipByIdentity(node.Subject);
+                bool follow = ShipControlService.FleetSelected(ship);
+                bool selected = follow;
+                Widgets.CheckboxLabeled(new Rect(0f, y, view.width, 28f), "DeltaV_AutoFleet".Translate(), ref selected);
+                if (selected != follow) universe.Controls.SelectPlayerAutoTask(ship,
+                    selected ? PlayerAutoTaskKind.Fleet : PlayerAutoTaskKind.Drift);
+                y += 32f;
+            }
             bool enabled = node.Command.enabled;
             Widgets.CheckboxLabeled(new Rect(0f, y, view.width, 28f),
                 "DeltaV_FleetBehaviorEnabled".Translate(), ref enabled, disabled: !editable);

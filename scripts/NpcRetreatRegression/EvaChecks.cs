@@ -181,7 +181,6 @@ internal static partial class Program
         Harmony patch = PatchEvaFocusEnvironment("DeltaV.Regression.EvaFocusActivation");
         ShipBase ship = eva.Vessel;
         var groups = (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary);
-        FieldInfo task = AccessTools.Field(typeof(PlayerShipController), "autoTask");
         bool wasArmed = eva.combat.weaponsArmed;
         var fireControl = eva.combat.fireControlMode;
         try
@@ -212,11 +211,11 @@ internal static partial class Program
             }
             universe.Pilot.Exit(universe);
             var controller = (PlayerShipController)universe.Controls.ExistingFor(ship);
-            task.SetValue(controller, Enum.Parse(task.FieldType, "Navigate"));
+            ship.Control.Select(PlayerAutoTaskKind.Navigate);
             universe.Controls.ActivateFocusedVessel(body.map);
-            Check(!universe.Pilot.PilotedTarget(universe).IsValid && task.GetValue(controller).ToString() == "Navigate",
+            Check(!universe.Pilot.PilotedTarget(universe).IsValid && ship.Control.task == PlayerAutoTaskKind.Navigate,
                 "focusing an EVA that runs an automatic task keeps the task and does not take over");
-            task.SetValue(controller, Enum.Parse(task.FieldType, "Drift"));
+            ship.Control.Select(PlayerAutoTaskKind.Drift);
             Check(groups == (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary),
                 "focus activation preserves the EVA weapon groups");
         }

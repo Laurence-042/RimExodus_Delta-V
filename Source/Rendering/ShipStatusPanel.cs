@@ -152,7 +152,7 @@ namespace DeltaV
             List<DriveSubject> structures = ShipRegistry.StructuresOnMap(map).ToList();
             bool hasStructure = TryGetSelectedStructure(map, out DriveSubject selectedStructure);
             TryGetSelectedShip(map, out ShipBase selected);
-            LandingApproachController.DriftSyncPlan plan = universe.Approach.ActivePlan;
+            LandingApproachController.DriftSyncPlan plan = universe.Approach.PlanFor(selected.Identity);
             bool dockingPlan = plan != null && plan.Target.Identity == selected.Identity;
             bool hasShip = selected.IsValid;
             bool playerControlled = !hasShip || universe.Pilot.CanPlayerControl(selected);
@@ -175,7 +175,7 @@ namespace DeltaV
             var statusLines = new List<string>();
             var compactStats = new List<KeyValuePair<string, string>>();
             string compactState = null;
-            ShipControlState controlState = universe.Pilot.GetControlState(selected);
+            PilotControlStatus controlState = universe.Pilot.GetControlState(selected);
             SpacePose shipPose = hasStructure ? ShipRegistry.StructurePose(map, selectedStructure) : frame.pose;
             Vector2 focusPoint = hasStructure
                 ? (hasShip ? selected.HullCenter
@@ -189,9 +189,9 @@ namespace DeltaV
                 DriveInfo report = Current.Game?.GetComponent<UniverseManager>()?.FrameOf(selected.Map)?.PresentationInfo;
                 string flightState = (selected.State == ShipDerivedState.FreeFlight
                     ? "DeltaV_FlightStateFree" : "DeltaV_FlightStateDocked").Translate();
-                string compactControl = controlState == ShipControlState.Manual
+                string compactControl = controlState == PilotControlStatus.Manual
                     ? "DeltaV_ControlCompactManual".Translate()
-                    : controlState == ShipControlState.Autopilot
+                    : controlState == PilotControlStatus.Autopilot
                         ? "DeltaV_ControlCompactAutopilot".Translate()
                         : "DeltaV_ControlCompactUncontrolled".Translate();
                 compactState = flightState + " · " + compactControl;
@@ -206,7 +206,7 @@ namespace DeltaV
                     "DeltaV_PanelStatTurnRateValue".Translate((shipPose.angularVelocity * Mathf.Rad2Deg).ToString("F1"))));
                 compactStats.Add(new KeyValuePair<string, string>("DeltaV_PanelStatAssist".Translate(), assist));
                 string detailedControl = universe.Controls.PlayerFor(selected)?.FlightStatusLabel
-                    ?? (controlState == ShipControlState.Autopilot
+                    ?? (controlState == PilotControlStatus.Autopilot
                         ? "DeltaV_ControlAutopilot".Translate()
                         : "DeltaV_ControlUncontrolled".Translate());
                 titleTip += "\n" + flightState + " · " + detailedControl
@@ -226,7 +226,7 @@ namespace DeltaV
             {
                 statusLines.Add("DeltaV_DockPlanStatus".Translate(
                     plan.host.label, ((int)plan.Distance()).ToString()));
-                if (universe.Approach.Ready) statusLines.Add("DeltaV_SyncReady".Translate());
+                if (LandingApproachController.Ready(plan)) statusLines.Add("DeltaV_SyncReady".Translate());
             }
             FleetNodeView fleetNode = default;
             bool hasFleetNode = false;

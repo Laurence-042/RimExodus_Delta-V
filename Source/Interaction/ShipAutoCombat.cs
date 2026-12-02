@@ -66,10 +66,10 @@ namespace DeltaV
                 || ship.Combat?.fireControlMode == ShipFireControlMode.Automatic;
             Boarding = false;
             if (allowBoarding && universe.Shuttles.BoardingCraftOf(ship) != null
-                && ship.CombatAI?.strategy?.npcBoardConditions is { Count: > 0 } board)
+                && ship.Combat?.strategy?.npcBoardConditions is { Count: > 0 } board)
             {
                 var facts = new CombatStrategyFacts(universe, ship, own);
-                Boarding = ship.CombatAI.strategy.npcBoardMatchAny
+                Boarding = ship.Combat.strategy.npcBoardMatchAny
                     ? board.Any(c => c?.Matches(facts.Context(resolved.Ship)) == true)
                     : board.All(c => c?.Matches(facts.Context(resolved.Ship)) == true);
             }

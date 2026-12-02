@@ -24,7 +24,7 @@ internal static partial class Program
         copy.points[1].y = -100f;
         Check(fleeing.points[1].y == 100f,
             "production curve copies keep each ship's points independent");
-        var comp = new CompShipCombatAI();
+        var comp = new ShipCombatState();
         CombatStrategy original = comp.strategy;
         var invalid = new CombatStrategy();
         invalid.maneuverRules.Add(new CombatStrategyRule

@@ -19,7 +19,10 @@ internal static partial class Program
     {
         internal float thrust = 2000;
         internal int thrustReads;
-        internal CruiseHull(Ship ship) : base(ship) { }
+        internal CruiseHull(Ship ship) : base(ship)
+        {
+            Set(typeof(CompDeltaVPilotConsole), ship.console, "vessel", this);
+        }
         public override bool Contains(Thing thing) => thing?.Map == Map;
         public override IEnumerable<IntVec3> HullCells => new[] { Anchor.Position };
         public override Vector2 HullCenter => new Vector2(1.5f, 2.5f);
@@ -44,7 +47,7 @@ internal static partial class Program
         internal readonly Map map;
         internal readonly CombatObject own;
         internal readonly CruiseHull hull;
-        internal readonly CompShipCombatAI ai;
+        internal readonly ShipCombatState ai;
         internal readonly ShipFireControl fire;
         internal readonly Faction player, enemy;
         readonly List<SpaceObject> savedObjects;
@@ -75,10 +78,9 @@ internal static partial class Program
             ThingDefOf.PilotConsole = TestBuildingDef("cruiseConsole");
             map = TestMap(53000);
             var console = AddTestConsole(map, player, 53001);
-            ai = new CompShipCombatAI { parent = console.parent, props = new CompProperties_ShipCombatAI() };
-            console.parent.AllComps.Add(ai);
-            console.combat.weaponsArmed = true;
             hull = new CruiseHull(console.Ship);
+            ai = hull.Combat;
+            ai.weaponsArmed = true;
             own = new CombatObject(53000, map, new SpacePose(Vector3.forward, 0)); own.members.Add(hull);
             universe.objects.Add(own);
             for (int i = 1; i < buildings; i++)
@@ -106,7 +108,7 @@ internal static partial class Program
         using var f = new CruiseFixture(universe);
         cruiseFactsBuilt = 0;
         f.fire.Decide(f.hull, f.own);
-        Check(cruiseFactsBuilt == 1 && f.ai.baselineShipKey == f.hull.Identity.key
+        Check(cruiseFactsBuilt == 1
             && f.ai.initialHullHp > 0 && f.ai.initialThrust == 2000,
             "idle automatic fire establishes the original hull and thrust baselines before any enemy");
         float hullBaseline = f.ai.initialHullHp;
@@ -123,9 +125,9 @@ internal static partial class Program
             "a genuine zero-thrust baseline retains the original observation path");
         f.hull.thrust = 2000; f.NextDecision(); f.fire.Decide(f.hull, f.own);
         Check(f.ai.initialThrust == 2000, "restored propulsion establishes a missing positive baseline at the old decision time");
-        f.ai.baselineShipKey = -1; f.NextDecision(); f.fire.Decide(f.hull, f.own);
-        Check(f.ai.baselineShipKey == f.hull.Identity.key && f.ai.initialThrust == 2000,
-            "a changed baseline identity cannot enter the empty fast path");
+        var otherHull = new CruiseHull(AddTestConsole(f.map, f.player, 53999).Ship);
+        Check(otherHull.Combat.initialThrust == 0 && f.ai.initialThrust == 2000,
+            "a second ship on the same map has independent combat baselines");
 
         Map enemyMap = TestMap(54000);
         var console = AddTestConsole(enemyMap, f.enemy, 54001);
@@ -216,7 +218,7 @@ internal static partial class Program
     static void RunCruiseBenchmarks(CruiseFixture f)
     {
         f.universe.objects.Clear(); f.universe.objects.Add(f.own);
-        f.ai.baselineShipKey = f.hull.Identity.key; f.ai.initialThrust = 2000; f.ai.initialHullHp = 100;
+        f.ai.initialThrust = 2000; f.ai.initialHullHp = 100;
         f.hull.thrust = 2000;
         Action decisions = () => { for (int i = 0; i < 180; i++) { f.NextDecision(); f.fire.Decide(f.hull, f.own); } };
         SampleCruise("idle_decisions_180", decisions, () => cruiseFactsBuilt, () => cruiseFactsBuilt = 0);

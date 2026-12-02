@@ -163,9 +163,6 @@ namespace DeltaV
         internal IEnumerable<Thing> ExposedThrusters => members.ExposedThrusters;
         internal float HullHealth => members.HullHealth;
         internal float MaximumHullHealth => members.MaximumHullHealth;
-        internal IEnumerable<CompShipCombatAI> CombatConsoles => ship is ShuttleShip
-            ? Enumerable.Repeat(ship.CombatAI, 1).Where(comp => comp != null)
-            : Consoles.Select(console => console.parent.TryGetComp<CompShipCombatAI>()).Where(comp => comp != null);
         internal Thing FindBuilding(int id) => members.BuildingById(id);
         internal bool Contains(IntVec3 cell) => ship is ShuttleShip ? Anchor?.OccupiedRect().Contains(cell) == true
             : Foundation?.Contains(cell) == true;

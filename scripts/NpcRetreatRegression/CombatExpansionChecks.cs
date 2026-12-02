@@ -45,7 +45,7 @@ internal static partial class Program
             "format 3 XML preserves target/fire actions, bearing, selectors and release thresholds");
         loaded.maneuverRules[1].conditions[0].weapons.group = 6;
         Check(rule.conditions[0].weapons.group == 2, "deserialized selectors are independent per ship");
-        var comp = new CompShipCombatAI(); var original = comp.strategy;
+        var comp = new ShipCombatState(); var original = comp.strategy;
         loaded.format = 2; bool rejected = false;
         try { comp.Replace(loaded); } catch (InvalidDataException) { rejected = true; }
         Check(rejected && comp.strategy == original, "format 2 import is rejected without replacing configuration");

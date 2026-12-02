@@ -5,6 +5,12 @@ using Verse;
 
 internal static partial class Program
 {
+    sealed class GizmoShuttle : ShuttleShip
+    {
+        public GizmoShuttle(ThingWithComps anchor) : base(new CompSpaceShuttle { parent = anchor }) { }
+        public override bool IsValid => Anchor.Spawned;
+    }
+
     static void CheckBatchGizmos()
     {
         var a = Shield(); var b = Shield(); var gone = Shield();
@@ -42,25 +48,27 @@ internal static partial class Program
         DebugSettings.godMode = true;
         try
         {
-            var one = new CompShipCombatAI { parent = a.parent };
-            var two = new CompShipCombatAI { parent = b.parent };
-            var absent = new CompShipCombatAI { parent = gone.parent };
-            one.strategy.name = "one"; two.strategy.name = "two"; absent.strategy.name = "absent";
+            var one = new GizmoShuttle(a.parent);
+            var two = new GizmoShuttle(b.parent);
+            var absent = new GizmoShuttle(gone.parent);
+            CombatStrategy StrategyOf(ShipBase ship) => (CombatStrategy)typeof(ShipCombatState)
+                .GetField("strategy", PrivateInstance).GetValue(ship.Combat);
+            StrategyOf(one).name = "one"; StrategyOf(two).name = "two"; StrategyOf(absent).name = "absent";
             Type dialogType = typeof(CompShipCombatAI).Assembly.GetType("DeltaV.Dialog_CombatStrategy");
             object dialog = Activator.CreateInstance(dialogType, PrivateInstance, null,
-                new object[] { new[] { one, two, absent, two } }, null);
+                new object[] { new ShipBase[] { one, two, absent, two } }, null);
             var draft = (CombatStrategy)dialogType.GetField("draft", PrivateInstance).GetValue(dialog);
             Check(draft.name == "one", "batch strategy draft starts from the representative");
             draft.name = "shared";
-            Check(one.strategy.name == "one" && two.strategy.name == "two", "editing or cancelling a strategy draft leaves all originals unchanged");
+            Check(StrategyOf(one).name == "one" && StrategyOf(two).name == "two", "editing or cancelling a strategy draft leaves all originals unchanged");
             dialogType.GetMethod("Apply", PrivateInstance).Invoke(dialog, null);
-            Check(one.strategy.name == "shared" && two.strategy.name == "shared" && absent.strategy.name == "absent",
+            Check(StrategyOf(one).name == "shared" && StrategyOf(two).name == "shared" && StrategyOf(absent).name == "absent",
                 "one strategy confirmation applies to every live target and skips despawned devices");
-            Check(!ReferenceEquals(one.strategy, two.strategy) && !ReferenceEquals(one.strategy, draft)
-                && !ReferenceEquals(one.strategy.maneuverRules, two.strategy.maneuverRules),
+            Check(!ReferenceEquals(StrategyOf(one), StrategyOf(two)) && !ReferenceEquals(StrategyOf(one), draft)
+                && !ReferenceEquals(StrategyOf(one).maneuverRules, StrategyOf(two).maneuverRules),
                 "batch strategy application gives each device an independent deep copy");
             draft.name = "later";
-            Check(one.strategy.name == "shared" && two.strategy.name == "shared", "later draft edits cannot mutate applied strategies");
+            Check(StrategyOf(one).name == "shared" && StrategyOf(two).name == "shared", "later draft edits cannot mutate applied strategies");
         }
         finally { DebugSettings.godMode = previousGod; }
     }

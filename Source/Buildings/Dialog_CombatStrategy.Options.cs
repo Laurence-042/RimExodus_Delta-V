@@ -31,9 +31,8 @@ namespace DeltaV
                 ? "DeltaV_CombatAllWeaponTypes".Translate().ToString() : filter.weaponDef))
             {
                 var options = new List<FloatMenuOption> { new FloatMenuOption("DeltaV_CombatAllWeaponTypes".Translate(), () => filter.weaponDef = "") };
-                var ship = ShipRegistry.ShipOf(owner.parent);
-                if (ship?.IsValid == true)
-                    foreach (var def in ship.Weapons.Select(w => w.parent.def).Distinct())
+                if (owner.IsValid)
+                    foreach (var def in owner.Weapons.Select(w => w.parent.def).Distinct())
                     { var selected = def; options.Add(new FloatMenuOption(def.LabelCap, () => filter.weaponDef = selected.defName)); }
                 Find.WindowStack.Add(new FloatMenu(options));
             }
@@ -108,7 +107,7 @@ namespace DeltaV
                 Number(settings, "max", new Rect(390f, y, 100f, 26f), ref settings.intervalMax, 1f, 600f); y += 32f;
             }
             if (Widgets.ButtonText(new Rect(8f, y, 240f, 28f), "DeltaV_CombatPosePreview".Translate()))
-                Find.WindowStack.Add(new Dialog_CombatPose(settings, ShipRegistry.ShipOf(owner.parent), () =>
+                Find.WindowStack.Add(new Dialog_CombatPose(settings, owner, () =>
                 { tacticBuffers.Remove(settings); optionBuffers.Remove(settings); }));
             y += 34f;
         }

@@ -24,7 +24,8 @@ namespace DeltaV
             CancelTransfersAt(port);
             foreach (var order in orders.Where(entry => entry.Value.source.Port == port
                 || entry.Value.target == port).ToArray())
-                StopSteeringFor(order.Key);
+                if (port.Destroyed) End(order.Key);
+                else StopSteeringFor(order.Key);
             port.Docking?.Clear();
             ports.Remove(port);
         }
@@ -36,7 +37,7 @@ namespace DeltaV
         {
             if (Enabled == enabled) return;
             CancelAllTransfers();
-            foreach (DriveSubject subject in orders.Keys.ToArray()) StopSteeringFor(subject);
+            foreach (DriveSubject subject in orders.Keys.ToArray()) End(subject);
             if (!enabled)
                 foreach (Building_DockingPort port in ports) port.Docking?.Clear();
             universe.SoftDockEnabled = enabled;
@@ -69,7 +70,7 @@ namespace DeltaV
             || orders.Values.Any(order => order.source.Port.Map == map || order.target.Map == map));
 
         private static bool CanOrder(ShipBase ship)
-            => ship?.IsValid == true && !ship.Identity.shuttle && ship.PlayerMayOperate
+            => ship?.IsValid == true && ship is FoundationShip && ship.PlayerMayOperate
                 && ship.State == ShipDerivedState.FreeFlight;
 
         private bool Available(Building_DockingPort port, DriveSubject subject)
@@ -110,11 +111,12 @@ namespace DeltaV
                             CompSoftDocking.Point(universe, target, 0f)), target.thingIDNumber, source.thingIDNumber
                         select (source: source.Docking, target)).FirstOrDefault();
             if (pair.source == null) { Reject("DeltaV_AutoSoftDockNoTarget"); return; }
-            if (!universe.Controls.SelectPlayerAutoTask(ship, PlayerAutoTaskKind.SoftDock,
-                activate: false)) return;
-            orders.Add(subject, (pair.source, pair.target,
-                _ => pair.source.AlignmentReference(universe, pair.target)));
-            ResumeSteeringFor(subject);
+            universe.Controls.SelectPlayerAutoTask(ship, PlayerAutoTaskKind.SoftDock, dock: new SoftDockTarget
+            {
+                sourcePortId = pair.source.Port.thingIDNumber,
+                targetPortId = pair.target.thingIDNumber,
+                targetObjectId = host.objectId
+            });
         }
 
         private static void Reject(string key) =>
@@ -127,13 +129,34 @@ namespace DeltaV
                 && ship.PlayerMayOperate
                 && (source.Peer == target || source.IsFree && target.Docking?.IsFree == true);
 
-        internal void ResumeSteeringFor(DriveSubject subject)
+        internal bool ResumeSteeringFor(ShipBase ship)
         {
-            if (!orders.TryGetValue(subject, out var order)) return;
+            DriveSubject subject = ship.Identity;
+            SoftDockTarget saved = ship.Control.softDockTarget;
+            if (!Enabled || saved == null) return false;
+            SpaceObject host = universe.ObjectById(saved.targetObjectId);
+            if (host?.IsArchived == true) return true;
+            if (!orders.TryGetValue(subject, out var order))
+            {
+                var source = ports.FirstOrDefault(p => p.Map == ship.Map && p.thingIDNumber == saved.sourcePortId)?.Docking;
+                var target = ports.FirstOrDefault(p => p.Map == host?.map && p.thingIDNumber == saved.targetPortId);
+                if (source == null || target == null || !PairValid(subject, source, target)
+                    || Reserved(source.Port, subject) || Reserved(target, subject)) return false;
+                orders[subject] = order = (source, target, _ => source.AlignmentReference(universe, target));
+            }
             bool Valid() => PairValid(subject, order.source, order.target);
-            if (!Valid()) { StopSteeringFor(subject); return; }
-            universe.Autopilot.FollowReference(subject, order.reference, false, Valid,
-                () => StopSteeringFor(subject));
+            if (!Valid()) { StopSteeringFor(subject); return false; }
+            if (ship.Control.controlMode == ShipControlMode.Automatic)
+                universe.Autopilot.FollowReference(subject, order.reference, false, Valid, () => End(subject));
+            return true;
+        }
+
+        private void End(DriveSubject subject)
+        {
+            StopSteeringFor(subject);
+            ShipBase ship = ShipRegistry.ShipByIdentity(subject);
+            if (ship.IsValid && ship.Control.task == PlayerAutoTaskKind.SoftDock)
+                ship.Control.Select(PlayerAutoTaskKind.Drift);
         }
 
         internal void StopSteeringFor(DriveSubject subject)
@@ -183,8 +206,9 @@ namespace DeltaV
             {
                 var order = entry.Value;
                 if (!PairValid(entry.Key, order.source, order.target)
-                    || entry.Key != piloted.Identity && !universe.Autopilot.IsFollowing(entry.Key, order.reference))
-                    StopSteeringFor(entry.Key);
+                    || ShipRegistry.ShipByIdentity(entry.Key).Control.controlMode == ShipControlMode.Automatic
+                        && !universe.Autopilot.IsFollowing(entry.Key, order.reference))
+                    End(entry.Key);
                 else
                     order.source.TryCaptureOrdered(universe, this, order.target);
             }

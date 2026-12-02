@@ -6,94 +6,16 @@ using RimWorld;
 
 namespace DeltaV
 {
-    internal enum PlayerAutoTaskKind : byte
-    {
-        Drift,
-        Sync,
-        Combat,
-        Navigate,
-        SoftDock,
-        Fleet
-    }
-
-    internal readonly struct PlayerNavigationTarget
-    {
-        internal readonly Vector3 Position;
-        internal readonly float Angle;
-        internal readonly int ReferenceObjectId;
-        internal readonly Vector2 ReferenceOffset;
-        internal readonly bool LongRange;
-        internal readonly bool TranslationOnly;
-        internal bool Moving => ReferenceObjectId > 0;
-
-        internal PlayerNavigationTarget(Vector3 position, float angle,
-            int referenceObjectId = 0, Vector2 referenceOffset = default)
-            : this(position, angle, referenceObjectId, referenceOffset, false)
-        {
-        }
-
-        internal PlayerNavigationTarget(Vector3 position, float angle,
-            int referenceObjectId, Vector2 referenceOffset, bool longRange)
-            : this(position, angle, referenceObjectId, referenceOffset, longRange, false)
-        {
-        }
-
-        internal PlayerNavigationTarget(Vector3 position, float angle,
-            int referenceObjectId, Vector2 referenceOffset, bool longRange,
-            bool translationOnly)
-        {
-            Position = position;
-            Angle = SpaceTransform.WrapAngle(angle);
-            ReferenceObjectId = referenceObjectId;
-            ReferenceOffset = referenceOffset;
-            LongRange = longRange;
-            TranslationOnly = translationOnly;
-        }
-
-        internal bool Valid(UniverseManager universe, DriveSubject owner)
-        {
-            if (!Moving) return true;
-            SpaceObject reference = universe.ObjectById(ReferenceObjectId);
-            return reference != null && reference.objectId != owner.Resolve(universe)?.objectId
-                && !reference.IsTransient && !reference.IsScattered;
-        }
-
-        internal SpacePose Reference(UniverseManager universe)
-        {
-            if (!Moving) return new SpacePose(Position, Angle);
-            SpaceObject host = universe.ObjectById(ReferenceObjectId);
-            if (TranslationOnly)
-            {
-                // Star-map perimeter anchors follow the target origin's translation but
-                // never its spin. A rigid local point would orbit a rotating target and,
-                // after arrival, leave the ship with tangential velocity but no centripetal
-                // control. Position is the target origin at confirmation; the offset is
-                // stored in that tangent frame and transported with the moving origin.
-                Vector2 offset = SpaceTransform.TransportTangent(ReferenceOffset,
-                    Position, host.pose.position);
-                Vector3 point = OrbitSphere.Move(host.pose.position, offset);
-                return new SpacePose(point, Angle)
-                {
-                    velocity = SpaceTransform.TransportVelocity(host.pose, point),
-                    angularVelocity = 0f
-                };
-            }
-            SpacePose pose = SpaceTransform.RigidPointPose(host.pose, ReferenceOffset, 0f);
-            pose.angle = Angle; // The dragged heading stays absolute as the host rotates.
-            pose.angularVelocity = 0f;
-            return pose;
-        }
-    }
-
     public sealed partial class PlayerShipController
     {
-        private PlayerAutoTaskKind autoTask;
-        private PlayerNavigationTarget navigationTarget;
+        private ShipControlState Control => Runtime.Vessel.Control;
+        private PlayerAutoTaskKind autoTask => Control.task;
+        private PlayerNavigationTarget navigationTarget => Control.navigationTarget;
         private int taskRevision;
         internal PlayerAutoTaskKind AutoTask => autoTask;
         internal bool HasActiveAutoTask => autoTask != PlayerAutoTaskKind.Drift
             || universe.Autopilot.IsActive(OwnerId);
-        internal bool ManualControl => target.IsValid && target.Identity == OwnerId;
+        internal bool ManualControl => Control.controlMode == ShipControlMode.Manual;
         internal string AutoTaskLabel => TaskName(autoTask);
 
         private static string TaskName(PlayerAutoTaskKind task) => task switch
@@ -123,9 +45,9 @@ namespace DeltaV
             if (ManualControl) return "DeltaV_AutoPaused".Translate();
             if (autoTask == PlayerAutoTaskKind.Sync)
             {
-                var plan = universe.Approach.ActivePlan;
+                var plan = universe.Approach.PlanFor(OwnerId);
                 if (plan?.Target.Identity == OwnerId)
-                    return universe.Approach.Ready ? "DeltaV_AutoReady".Translate()
+                    return LandingApproachController.Ready(plan) ? "DeltaV_AutoReady".Translate()
                         : "DeltaV_AutoStabilizing".Translate(plan.holdTicks,
                             Mathf.Max(1, DeltaVMod.CurrentSettings.dockingHoldTicks));
             }
@@ -134,7 +56,7 @@ namespace DeltaV
                 return "DeltaV_AutoSearching".Translate();
             if (autoTask == PlayerAutoTaskKind.SoftDock)
                 return universe.SoftDock.SteeringStatus(OwnerId);
-            if (autoTask == PlayerAutoTaskKind.Navigate && navigationTarget.Valid(universe, OwnerId))
+            if (autoTask == PlayerAutoTaskKind.Navigate && (navigationTarget?.Valid(universe, OwnerId) == true))
             {
                 ShipBase ship = ShipRegistry.ShipByIdentity(OwnerId);
                 SpaceObject own = ship.IsValid ? universe.FrameOf(ship.Map) : null;
@@ -164,17 +86,11 @@ namespace DeltaV
                 options.Insert(1, new FloatMenuOption(TaskName(PlayerAutoTaskKind.Fleet),
                     () => universe.Controls.SelectPlayerAutoTask(panelTarget.Vessel,
                         PlayerAutoTaskKind.Fleet)));
-            if (panelTarget.Vessel.IsPersonnel)
-            {
-                options.RemoveAt(hasFleetLeader ? 2 : 1); // personnel do not run ship-scale automatic combat tactics
-                Find.WindowStack.Add(new FloatMenu(options));
-                return;
-            }
             if (panelTarget.Vessel.State == ShipDerivedState.FreeFlight)
             {
                 options.Insert(1, new FloatMenuOption(TaskName(PlayerAutoTaskKind.Sync),
                     () => universe.Worksites.SelectSyncTarget(panelTarget)));
-                if (!panelTarget.Identity.shuttle)
+                if (panelTarget.Vessel is FoundationShip)
                     options.Insert(2, new FloatMenuOption(TaskName(PlayerAutoTaskKind.SoftDock),
                         () => universe.SoftDock.SelectTarget(panelTarget)));
             }
@@ -182,75 +98,62 @@ namespace DeltaV
         }
 
         internal void ReplaceAutoTask(PlayerAutoTaskKind next, PlayerNavigationTarget navigation = default,
-            bool activate = true)
+            bool activate = true, SyncTarget sync = null, SoftDockTarget dock = null)
         {
             universe.Pilot.EndNavigationTargeting();
             ShipBase ship = ShipRegistry.ShipByIdentity(OwnerId);
             if (autoTask == PlayerAutoTaskKind.Sync)
-                universe.Approach.CancelSelectionOrPlan(universe, silent: true);
+                universe.Approach.Release(universe, OwnerId);
             if (autoTask == PlayerAutoTaskKind.SoftDock)
                 universe.SoftDock.StopSteeringFor(OwnerId);
             if (autoTask == PlayerAutoTaskKind.Combat) AutoManeuver.Clear(ship);
             universe.Autopilot.Detach(OwnerId, "player auto task replaced");
-            autoTask = next;
-            navigationTarget = navigation;
+            Control.Select(next, navigation, sync, dock);
             taskRevision++;
-            if (activate && !ManualControl) ResumeAutoTask();
             universe.Controls.ReconcileOwner(OwnerId);
-        }
-
-        /// <summary>
-        /// Restores an identity-owned automatic intent when a controllable flight representation
-        /// first appears. Unlike a player order this runs inside control-slot binding, so it must
-        /// not detach, resume or recursively reconcile the slot being constructed.
-        /// </summary>
-        internal bool InitializeAutoTask(PlayerAutoTaskKind next)
-        {
-            if (autoTask != PlayerAutoTaskKind.Drift || next == PlayerAutoTaskKind.Drift) return false;
-            autoTask = next;
-            navigationTarget = default;
-            taskRevision++;
-            return true;
+            if (activate) ResumeAutoTask();
         }
 
         internal void ClearAutoTask(PlayerAutoTaskKind expected)
         {
             if (autoTask != expected) return;
-            autoTask = PlayerAutoTaskKind.Drift;
-            navigationTarget = default;
+            Control.Select(PlayerAutoTaskKind.Drift);
             taskRevision++;
             universe.Autopilot.Detach(OwnerId, "player auto task ended");
         }
 
+        private SpaceObject restoredFrame;
+        private int restoredVersion = -1;
+
+        internal void RestoreForRepresentation(SpaceObject frame)
+        {
+            if (frame == restoredFrame && frame.RepresentationVersion == restoredVersion) return;
+            if (!Runtime.Vessel.CanDriveIn(frame)) return;
+            restoredFrame = frame;
+            restoredVersion = frame.RepresentationVersion;
+            ResumeAutoTask();
+        }
+
         internal void ResumeAutoTask()
         {
-            if (ManualControl) return;
             ShipBase ship = ShipRegistry.ShipByIdentity(OwnerId);
-            if (!ship.IsValid || !CanEnter(PilotTarget.Of(ship)))
-            {
-                if (autoTask == PlayerAutoTaskKind.SoftDock)
-                    universe.SoftDock.StopSteeringFor(OwnerId);
-                else ReplaceAutoTask(PlayerAutoTaskKind.Drift, activate: false);
-                return;
-            }
+            if (!ship.IsValid || !ship.HasActiveRepresentation || !CanEnter(PilotTarget.Of(ship))) return;
+            if (ManualControl && autoTask is not (PlayerAutoTaskKind.Sync or PlayerAutoTaskKind.SoftDock or PlayerAutoTaskKind.Navigate)) return;
             switch (autoTask)
             {
                 case PlayerAutoTaskKind.Sync:
-                    var plan = universe.Approach.ActivePlan;
-                    if (plan?.Target.Identity == OwnerId
-                        && LandingApproachController.IsValid(universe, plan))
-                        universe.Approach.EngageAutopilot(universe);
-                    else FailAutoTask(PlayerAutoTaskKind.Sync);
+                    if (!universe.Approach.Restore(universe, ship)) FailAutoTask(PlayerAutoTaskKind.Sync);
                     break;
                 case PlayerAutoTaskKind.Combat:
                     DecideAutoCombat(ship);
                     break;
                 case PlayerAutoTaskKind.Navigate:
-                    if (!navigationTarget.Valid(universe, OwnerId))
+                    if (!(navigationTarget?.Valid(universe, OwnerId) == true))
                     {
                         FailAutoTask(PlayerAutoTaskKind.Navigate, "DeltaV_NavigationTargetLost");
                         break;
                     }
+                    if (ManualControl) break;
                     int revision = taskRevision;
                     PlayerNavigationTarget goal = navigationTarget;
                     universe.Autopilot.NavigateToReference(OwnerId,
@@ -269,7 +172,7 @@ namespace DeltaV
                         }, goal.LongRange);
                     break;
                 case PlayerAutoTaskKind.SoftDock:
-                    universe.SoftDock.ResumeSteeringFor(OwnerId);
+                    if (!universe.SoftDock.ResumeSteeringFor(ship)) FailAutoTask(PlayerAutoTaskKind.SoftDock);
                     break;
                 case PlayerAutoTaskKind.Fleet:
                     universe.Controls.ReconcileOwner(OwnerId);

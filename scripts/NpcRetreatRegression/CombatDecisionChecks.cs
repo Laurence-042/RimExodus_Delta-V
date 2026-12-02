@@ -78,7 +78,7 @@ internal static partial class Program
         draftEngagement.switchThreshold = float.NaN;
         try { draftEngagement.Validate(); } catch (InvalidDataException) { badEngagement = true; }
         Check(badEngagement, "nonfinite engagement thresholds are rejected at the shared validation boundary");
-        var comp = new CompShipCombatAI { lastManeuverSelection = trace, lastNpcDecisionTick = 10, lastNpcReason = "old" };
+        var comp = new ShipCombatState { lastManeuverSelection = trace, lastNpcDecisionTick = 10, lastNpcReason = "old" };
         comp.Replace(fallback);
         Check(comp.lastManeuverSelection == null && comp.lastNpcDecisionTick == -1 && comp.lastNpcReason == null,
             "applying a strategy invalidates observations from the previous configuration");

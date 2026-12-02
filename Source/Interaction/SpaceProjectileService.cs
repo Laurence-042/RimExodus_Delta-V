@@ -252,10 +252,10 @@ namespace DeltaV
         {
             ForgetHullFrame(previous, removeSource: false);
             bool previousPersonnel = previous is MapSpaceObject { PersonnelPawn: not null };
-            bool currentPersonnel = current is MapSpaceObject { PersonnelPawn: not null };
-            if (previousPersonnel && (!currentPersonnel || previous.map != current.map))
+            if (previousPersonnel)
                 RetirePersonnelProxy(previous.objectId);
-            if (currentPersonnel) EnsurePersonnelProxy((MapSpaceObject)current);
+            if (current is MapSpaceObject { PersonnelShip: not null } personnel)
+                EnsurePersonnelProxy(personnel);
             if (current.IsArchived && previous.map is Map unloaded)
                 ReviewTargetsLeavingMap(unloaded, current.objectId);
         }
@@ -479,15 +479,6 @@ namespace DeltaV
             return true;
         }
 
-        internal bool PersonnelProxyDefinitionAvailable
-        {
-            get
-            {
-                ThingDef def = DefDatabase<ThingDef>.GetNamed("DeltaV_PawnSpaceflightProxy", false);
-                return def?.GetCompProperties<CompProperties_SpaceProjectile>() is { hasMap: true };
-            }
-        }
-
         /// <summary>
         /// Bind one non-persistent collision work item to a mapped spaceflight Pawn. It shares
         /// the personnel SpaceObject pose and never creates another universe object or motion state.
@@ -499,8 +490,7 @@ namespace DeltaV
             Thing body = executor?.Body;
             ThingDef collisionDef = executor?.CollisionDef;
             CompProperties_SpaceProjectile props = collisionDef?.GetCompProperties<CompProperties_SpaceProjectile>();
-            if (props == null || !props.hasMap || source?.map != body?.Map
-                || executor.ValidFor(source) != true) return false;
+            if (props?.hasMap != true) return false;
             Projectile existing = projectiles.FirstOrDefault(p => !p.dead && p.personnelProxy
                 && p.containerId == source.objectId);
             if (existing != null)
@@ -530,11 +520,11 @@ namespace DeltaV
         internal void RebuildPersonnelProxies()
         {
             foreach (Projectile stale in projectiles.Where(p => p.personnelProxy
-                && (p.container is not MapSpaceObject { PersonnelPawn: not null } personnel
-                    || personnel.PersonnelPawn != p.launcher)).ToArray())
+                && (p.container is not MapSpaceObject personnel
+                    || personnel.PersonnelShip?.Anchor != p.launcher)).ToArray())
                 QueueProjectileCleanup(stale, destroyContainer: false);
             foreach (MapSpaceObject personnel in universe.objects
-                .OfType<MapSpaceObject>().Where(obj => obj.PersonnelPawn != null))
+                .OfType<MapSpaceObject>().Where(obj => obj.PersonnelShip != null))
                 if (!EnsurePersonnelProxy(personnel))
                     Log.Error($"[DeltaV] Could not rebuild personnel collision proxy for object #{personnel.objectId}.");
         }

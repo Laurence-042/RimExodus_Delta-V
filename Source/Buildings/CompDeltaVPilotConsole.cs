@@ -60,15 +60,21 @@ namespace DeltaV
         /// <summary>最近一次完整落位后的环境模式；用于跨图时识别地面/太空转换。</summary>
         public ShipOperationalMode operationalMode;
 
-        public ShipCombatState combat = new ShipCombatState();
-        public FleetCommandState fleetCommand = new FleetCommandState();
-        public ShipFireControlMode fireControlMode { get => combat.fireControlMode; set => combat.fireControlMode = value; }
-        public int WeaponGroupMask(SpaceWeaponSalvoSet set) => combat.WeaponGroupMask(set);
+        private FoundationShip StateOwner => isMain || parent?.Spawned != true ? AnchoredVessel
+            : ShipRegistry.MainConsoleForOwner(parent.Map, shipId)?.AnchoredVessel;
+        public ShipCombatState combat => StateOwner?.Combat;
+        public FleetCommandState fleetCommand => StateOwner?.FleetCommand;
+        public ShipFireControlMode fireControlMode
+        {
+            get => combat?.fireControlMode ?? ShipFireControlMode.Disabled;
+            set { if (combat is { } state) state.fireControlMode = value; }
+        }
+        public int WeaponGroupMask(SpaceWeaponSalvoSet set) => combat?.WeaponGroupMask(set) ?? 0;
         public void SetWeaponGroupMask(SpaceWeaponSalvoSet set, int mask)
         {
             if (isMain && Vessel.IsValid && Universe != null)
                 Universe.Controls.SetWeaponGroupMask(Vessel, set, mask);
-            else combat.SetWeaponGroupMask(set, mask);
+            else combat?.SetWeaponGroupMask(set, mask);
         }
 
         public Ship Ship => isMain && shipId > 0 && parent.Spawned
@@ -78,25 +84,13 @@ namespace DeltaV
         private FoundationShip vessel;
         public IReadOnlyList<CompSpaceShield> Shields => Ship.IsValid && Vessel.StructuralState is { } structure
             ? structure.WholeFootprintShields : Array.Empty<CompSpaceShield>();
-        public virtual ShipBase Vessel
-        {
-            get
-            {
-                Ship ship = Ship;
-                if (!ship.IsValid) return ShipBase.Invalid;
-                if (vessel == null || vessel.Identity.key != shipId)
-                    vessel = new FoundationShip(ship);
-                return vessel;
-            }
-        }
+        internal FoundationShip AnchoredVessel => vessel ??= new FoundationShip(new Ship(shipId, parent?.Map, this));
+        public virtual ShipBase Vessel => Ship.IsValid ? AnchoredVessel : ShipBase.Invalid;
 
         private void TakeVesselFrom(CompDeltaVPilotConsole former)
         {
             operationalMode = former.operationalMode;
-            fleetCommand = former.fleetCommand ?? new FleetCommandState();
-            former.fleetCommand = new FleetCommandState();
-            if (former.vessel == null) return;
-            vessel = former.vessel;
+            vessel = former.AnchoredVessel;
             former.vessel = null;
             vessel.Reanchor(this);
         }
@@ -210,7 +204,7 @@ namespace DeltaV
                 }
                 else
                 {
-                    universe.Fleets.NotifyPermanentlyDestroyed(new DriveSubject(0, shipId), fleetCommand);
+                    universe.Fleets.NotifyPermanentlyDestroyed(new DriveSubject(0, shipId), AnchoredVessel.FleetCommand);
                     vessel?.StructureInstance.Release();
                     vessel = null;
                     DeltaVLog.Message(DeltaVLogModule.Core,
@@ -315,6 +309,8 @@ namespace DeltaV
         {
             if (!PlayerMayManage || !isMain) return;
             int previousOwner = shipId;
+            vessel?.Reanchor(null);
+            vessel = null;
             isMain = false;
             SyncBackupIdentity();
             Universe?.ShipStructure.NotifyConsole(this);
@@ -430,12 +426,9 @@ namespace DeltaV
         public override void PostExposeData()
         {
             base.PostExposeData();
-            Scribe_Deep.Look(ref combat, "combat");
-            Scribe_Deep.Look(ref fleetCommand, "fleetCommand");
-            combat ??= new ShipCombatState();
-            fleetCommand ??= new FleetCommandState();
             Scribe_Values.Look(ref shipId, "shipId", -1);
             Scribe_Values.Look(ref isMain, "isMain", false);
+            if (isMain) AnchoredVessel.ExposeShipData();
             Scribe_Values.Look(ref operationalMode, "operationalMode", ShipOperationalMode.Unknown);
             Scribe_Values.Look(ref isPublicFacility, "isPublicFacility", false);
         }

@@ -68,10 +68,10 @@ namespace DeltaV
                 long ruleStart = performance.Start();
                 var facts = control?.Facts(ship, own, changed || driveChanged || decisionDue) ?? new CombatStrategyFacts(universe, ship, own);
                 var selection = new CombatSelectionTrace();
-                var strategy = control?.Strategy(ship) ?? ship.CombatAI.strategy;
+                var strategy = control?.Strategy(ship) ?? ship.Combat.strategy;
                 var previousRule = activeRule;
                 var rule = strategy.Maneuver(facts.Context(enemy.Ship), activeRule, selection);
-                if (ship.CombatAI != null) ship.CombatAI.lastManeuverSelection = selection;
+                if (ship.Combat != null) ship.Combat.lastManeuverSelection = selection;
                 performance.Record(PerformanceStage.CombatRule, ruleStart);
                 if ((performance.Enabled || traceAi) && activeRule != rule) cause |= CombatReplanCause.Rule;
                 bool restartReposition = !hasTactic || activeRule != rule;
@@ -201,8 +201,8 @@ namespace DeltaV
                 tacticStructureVersion = (ship.StructuralState?.GeometryRevision ?? 0);
                 if (traceAi) TraceAiDecision(ship, own, self, target, rule, settings, cause, restartReposition,
                     repositionStatus, oldPhase, oldNextTick, poseReevaluated);
-                if (ship.CombatAI != null)
-                    ship.CombatAI.lastManeuverReason = CombatDecisionText.Selection(strategy.maneuverRules, rule, previousRule) + " · "
+                if (ship.Combat != null)
+                    ship.Combat.lastManeuverReason = CombatDecisionText.Selection(strategy.maneuverRules, rule, previousRule) + " · "
                         + ("DeltaV_CombatTactic_" + attackPose.behavior).Translate() + "\n"
                         + "DeltaV_CombatTacticReason".Translate(attackPose.distance.ToString("0.0"),
                             (SpaceTransform.WrapAngle(attackPose.heading + ship.FrameAngle) * Mathf.Rad2Deg).ToString("0"),
@@ -215,10 +215,10 @@ namespace DeltaV
                             $"{attackPose.distanceScore:+0.0;-0.0;0} / {attackPose.outgoingScore:+0.0;-0.0;0} / "
                             + $"{attackPose.incomingScore:+0.0;-0.0;0} / {attackPose.timeScore:+0.0;-0.0;0} / "
                             + $"{attackPose.overlapScore:+0.0;-0.0;0} / {attackPose.alignmentScore:+0.0;-0.0;0}");
-                if (blockedPose && ship.CombatAI != null)
-                    ship.CombatAI.lastManeuverReason += "\n" + "DeltaV_CombatPoseBlocked".Translate();
-                if (engagementResult != null && ship.CombatAI != null)
-                    ship.CombatAI.lastManeuverReason += "\n" + "DeltaV_EngagementDecision".Translate(
+                if (blockedPose && ship.Combat != null)
+                    ship.Combat.lastManeuverReason += "\n" + "DeltaV_CombatPoseBlocked".Translate();
+                if (engagementResult != null && ship.Combat != null)
+                    ship.Combat.lastManeuverReason += "\n" + "DeltaV_EngagementDecision".Translate(
                         engagementResult.outgoing.ToString("0.#"),
                         engagementResult.incoming.ToString("0.#"), engagementResult.travel.ToString("0.#"),
                         engagementResult.velocity.ToString("0.#"), engagementResult.reverse.ToString("0.#"))

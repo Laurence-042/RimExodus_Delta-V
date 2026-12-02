@@ -14,7 +14,10 @@ internal static partial class Program
     sealed class CombatHull : FoundationShip
     {
         public readonly HashSet<IntVec3> cells = new HashSet<IntVec3>();
-        public CombatHull(Ship ship) : base(ship) { }
+        public CombatHull(Ship ship) : base(ship)
+        {
+            if (ship.console != null) Set(typeof(CompDeltaVPilotConsole), ship.console, "vessel", this);
+        }
         public override IEnumerable<IntVec3> HullCells => cells;
         public override Vector2 HullCenter => SpaceTransform.BoundsCenterOfCells(cells);
         public override bool Contains(Thing thing) => thing?.Map == Map && cells.Contains(thing.Position);
@@ -28,14 +31,15 @@ internal static partial class Program
 
     static void CheckCombatTargets(UniverseManager universe, Faction player, Faction enemy)
     {
-        var manualState = new ShipCombatState();
+        var manualConsole = new CompDeltaVPilotConsole { isMain = true };
+        var manualState = manualConsole.combat;
         Check(manualState.manualFireMode == ShipManualFireMode.Standard,
             "new ships preserve standard manual focus fire by default");
         manualState.manualFireMode = ShipManualFireMode.PrecisionStrike;
         Check(manualState.manualFireMode == ShipManualFireMode.PrecisionStrike
             && Enum.GetValues(typeof(ShipManualFireMode)).Length == 2,
             "precision strike is a distinct persisted manual-fire submode");
-        var savedManual = RoundTripConsole(new CompDeltaVPilotConsole { combat = manualState });
+        var savedManual = RoundTripConsole(manualConsole);
         Check(savedManual.combat.manualFireMode == ShipManualFireMode.PrecisionStrike,
             "real Scribe roundtrip preserves the selected manual-fire submode");
         var sourceMap = TestMap(1900);
@@ -167,14 +171,14 @@ internal static partial class Program
         var backup = AddTestConsole(sourceMap, enemy, 1942);
         backup.shipId = sourceConsole.shipId;
         backup.isMain = false;
-        foreach (var console in new[] { sourceConsole, backup, targetConsole })
+        var attacker = new CombatHull(sourceConsole.Ship);
+        var target = new CombatHull(targetConsole.Ship);
+        foreach (var console in new[] { sourceConsole, targetConsole })
         {
             console.combat.fireControlMode = ShipFireControlMode.Disabled;
             console.combat.weaponGroupsMain = 0;
             console.combat.weaponGroupsSecondary = 0;
         }
-        var attacker = new CombatHull(sourceConsole.Ship);
-        var target = new CombatHull(targetConsole.Ship);
         attacker.cells.Add(sourceConsole.parent.Position);
         target.cells.Add(targetConsole.parent.Position);
         var own = new CombatObject(1940, sourceMap, new SpacePose(Vector3.forward, 0f));

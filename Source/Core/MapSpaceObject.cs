@@ -18,18 +18,16 @@ namespace DeltaV
         private Pawn personnelPawn;
         private PawnSpaceflightSnapshot personnelSnapshot;
         internal Pawn PersonnelPawn => personnelPawn;
-        private CompPawnFleetCommand PersonnelHolder => personnelPawn?.TryGetComp<CompPawnFleetCommand>();
-        private bool PersonnelRepresentationActive => PersonnelHolder?.SpaceflightActive == true
-            && personnelPawn.Spawned && personnelPawn.Map == interior
-            && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(interior) == this;
-        internal PawnSpaceflightSnapshot PersonnelSnapshot => PersonnelRepresentationActive
-            ? personnelSnapshot : null;
-        internal PawnSpaceflightShip PersonnelShip => PersonnelRepresentationActive
-            ? PersonnelHolder.Vessel : null;
+        private PawnSpaceflightShip cachedPersonnelMember;
+        internal PawnSpaceflightShip PersonnelShip =>
+            personnelPawn?.TryGetComp<CompPawnFleetCommand>()?.Vessel is { } ship && ship.ActiveFrame == this
+                ? ship : null;
+        internal PawnSpaceflightSnapshot PersonnelSnapshot => PersonnelShip == null ? null
+            : personnelSnapshot ??= PawnSpaceflightSnapshot.FromEquipment(personnelPawn);
         public override Map map
         {
             get => interior;
-            internal set { interior = value; rolesVersion = membersVersion = -1; members = System.Array.Empty<ShipBase>(); }
+            internal set { interior = value; ClearMemberCaches(); }
         }
         public MapSpaceObject() { }
         public MapSpaceObject(int id, Map map, SpacePose pose) : base(id, pose) { interior = map; }
@@ -37,7 +35,6 @@ namespace DeltaV
         {
             personnelPawn = pawn;
             personnelSnapshot = snapshot;
-            PersonnelHolder?.SetSpaceflightActive(pawn != null && snapshot != null);
             ClearMemberCaches();
         }
         public override IEnumerable<ShipBase> Ships
@@ -45,6 +42,7 @@ namespace DeltaV
             get
             {
                 if (interior == null || interior.Disposed) return System.Array.Empty<ShipBase>();
+                RefreshPersonnelMembership();
                 var index = Current.Game.GetComponent<UniverseManager>().ShipStructure;
                 int revision = index.ShipRevision(interior);
                 if (membersVersion != revision)
@@ -57,14 +55,24 @@ namespace DeltaV
         }
         internal void ClearMemberCaches()
         {
+            cachedPersonnelMember = null;
             members = System.Array.Empty<ShipBase>();
             membersVersion = rolesVersion = -1;
+        }
+        private void RefreshPersonnelMembership()
+        {
+            if (personnelPawn == null) return;
+            var current = PersonnelShip;
+            if (current == cachedPersonnelMember) return;
+            ClearMemberCaches();
+            cachedPersonnelMember = current;
         }
         protected override SpaceObjectTag MemberTags
         {
             get
             {
                 if (interior == null || interior.Disposed) return 0;
+                RefreshPersonnelMembership();
                 int revision = ShipStructureIndex.ReadRevision(interior, ShipStructureAspect.Foundation
                     | ShipStructureAspect.Membership | ShipStructureAspect.Footprint | ShipStructureAspect.Terrain
                     | ShipStructureAspect.Primary | ShipStructureAspect.Representation | ShipStructureAspect.Anchor);
@@ -210,7 +218,7 @@ namespace DeltaV
             Scribe_References.Look(ref personnelPawn, "personnelPawn");
             Scribe_Deep.Look(ref personnelSnapshot, "personnelFlight");
             if (Scribe.mode == LoadSaveMode.PostLoadInit)
-                PersonnelHolder?.SetSpaceflightActive(personnelSnapshot != null);
+                ClearMemberCaches();
         }
     }
 
