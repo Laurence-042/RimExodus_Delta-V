@@ -74,7 +74,7 @@ internal static partial class Program
             "apply copies the complete draft without retaining mutable dialog lists");
         universe.GlobeFilters = before;
 
-        string path = Path.Combine(AppContext.BaseDirectory, "globe-filters.xml");
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "globe-filters.xml");
         GlobeFilters loaded = null;
         filters.showCoordinateGrid = false;
         try

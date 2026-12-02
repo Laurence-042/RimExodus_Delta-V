@@ -18,9 +18,11 @@ internal static class Program
     {
         try
         {
-            Exhaustive(); RandomRectangles(); LargeMaps(); Lifetimes(); Membership(); PerformanceWork();
-            PrefabPlacement(); MixedAdditionBatch();
-            Console.WriteLine($"PASS {checks} checks; {states} differential states (production-source algorithm/index/service)");
+            RegressionCaseRunner.Run("Topology", new() {
+                ["exhaustive"] = Exhaustive, ["rectangles"] = RandomRectangles, ["large-maps"] = LargeMaps,
+                ["lifetimes"] = Lifetimes, ["membership"] = Membership, ["work"] = PerformanceWork,
+                ["placement"] = PrefabPlacement, ["batch"] = MixedAdditionBatch
+            });
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

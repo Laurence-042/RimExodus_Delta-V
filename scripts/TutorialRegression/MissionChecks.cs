@@ -12,6 +12,14 @@ internal static partial class Program
 {
     static void MissionChecks(Game game, Harmony harmony, string prefabs)
     {
+        AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, true);
+        try
+        {
+            var cut = new DamageDef();
+            Set(cut, "externalViolence", true);
+            DamageDefOf.Cut = cut;
+        }
+        finally { AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, false); }
         var consolePrefab = new RimExodus.Maps.MapPrefabDocument();
         var consoleEntry = new RimExodus.Maps.MapPrefabThingEntry();
         consolePrefab.thingEntries.Add(consoleEntry);
@@ -280,14 +288,18 @@ internal static partial class Program
     }
     static void MissionOpeningChecks(Game game, Harmony harmony, ThingDef cargoDef)
     {
+        var map = Raw<Map>();
+        map.info = new MapInfo { Size = new IntVec3(10, 1, 10) };
+        game.Maps.Add(map);
+        sbyte mapIndex = checked((sbyte)game.Maps.IndexOf(map));
         var place = typeof(GenPlace).GetMethods().Single(m => m.Name == nameof(GenPlace.TryPlaceThing)
             && m.GetParameters()[4].ParameterType == typeof(Action<Thing, int>));
         harmony.Patch(place, prefix: new HarmonyMethod(typeof(Program), nameof(MissionPlacementBoundary)));
         try
         {
             var box = Raw<MissionCargo>(); box.def = cargoDef; box.count = 100; box.contents = ThingDefOf.Silver;
-            Set(box, "mapIndexOrState", (sbyte)0); Set(box, "positionInt", new IntVec3(2, 0, 2));
-            var pawn = Raw<Pawn>(); Set(pawn, "mapIndexOrState", (sbyte)0); Set(pawn, "positionInt", box.Position);
+            Set(box, "mapIndexOrState", mapIndex); Set(box, "positionInt", new IntVec3(2, 0, 2));
+            var pawn = Raw<Pawn>(); Set(pawn, "mapIndexOrState", mapIndex); Set(pawn, "positionInt", box.Position);
             missionPlacedContents = 0; missionPlacementBudget = 20;
             Check(!box.Open(pawn) && box.count == 80 && !box.Sealed && missionPlacedContents == 20,
                 "partial native placement consumes only the actual placed manifest and breaks the seal");
@@ -296,7 +308,7 @@ internal static partial class Program
                 "retry opening produces only remaining contents and removes the empty crate");
             Check(!box.Open(pawn) && missionPlacedContents == 100, "repeated opening cannot duplicate contents");
         }
-        finally { harmony.Unpatch(place, HarmonyPatchType.Prefix, harmony.Id); }
+        finally { harmony.Unpatch(place, HarmonyPatchType.Prefix, harmony.Id); game.Maps.Remove(map); }
     }
 
     static ShipBase missionFixtureShip;

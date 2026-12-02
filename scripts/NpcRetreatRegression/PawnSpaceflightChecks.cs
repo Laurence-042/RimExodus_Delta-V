@@ -241,9 +241,6 @@ internal static partial class Program
             proxy.comps.Add(new CompProperties_SpaceProjectile { hasMap = true });
             DefDatabase<ThingDef>.Add(proxy);
         }
-        CheckSpaceDamageAttribution(universe);
-        CheckPersonnelHitChance();
-        CheckPersonnelImpactCell(universe);
         var foundation = new DriveSubject(41, 77, DriveSubjectKind.Foundation);
         var shuttle = new DriveSubject(42, 77, DriveSubjectKind.Shuttle);
         var personnel = new DriveSubject(43, 77, DriveSubjectKind.Personnel);

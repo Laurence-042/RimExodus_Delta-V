@@ -25,10 +25,21 @@ internal static partial class Program
             string path = Path.Combine(args[0], name.Name + ".dll");
             return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
         };
-        try { Run(args[1], args.Contains("--aim-input-only"), args.Contains("--player-flight-only"), args.Contains("--salvage-only"),
-            args.Contains("--drive-performance-only"), args.Contains("--projectile-only"), args.Contains("--archive-recovery-only"),
-            args.Contains("--docking-only"), args.Contains("--npc-only"), args.Contains("--projectile-full-only"));
-            Console.WriteLine($"PASS {checks} regression checks (production DLL)"); return 0; }
+        try
+        {
+            if (args.Length > 2 && args[2] == "--fleet-only")
+            {
+                int jobs = args.Length > 3 ? int.Parse(args[3]) : DefaultFleetJobs;
+                RunFleetSuite(jobs, args.Skip(4).ToArray());
+                return 0;
+            }
+            if (args.Any(a => a.StartsWith("--engagement-") && a != "--engagement-regression" || a == "--mothership-engagement"
+                || a == "--hull-collision-performance" || a == "--combat-performance-only")
+                || Environment.GetEnvironmentVariable("DELTAV_CRUISE_BENCHMARK") == "1")
+                RunBenchmark(args[1]);
+            else RunFunctional(args);
+            return 0;
+        }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
 
@@ -59,17 +70,17 @@ internal static partial class Program
     static SpaceObject Home(UniverseManager universe, SpaceObject own, Faction faction) =>
         (SpaceObject)Call(universe.NpcShips, "ResolveRetreatHome", own, faction);
 
-    static void Run(string gameRoot, bool aimInputOnly, bool playerFlightOnly, bool salvageOnly, bool drivePerformanceOnly, bool projectileOnly,
-        bool archiveRecoveryOnly, bool dockingOnly, bool npcOnly, bool projectileFullOnly)
+    static void InstallRegressionSettings()
     {
-        // Vanilla log rendering needs Unity; all assertions and production control paths remain active.
-        using var logs = Log.LockMessages();
-        DeepProfiler.enabled = false;
         var mod = (DeltaVMod)Raw(typeof(DeltaVMod));
         typeof(DeltaVMod).GetField("<Settings>k__BackingField", Private)
             .SetValue(mod, new DeltaVSettings());
         ((Dictionary<Type, Mod>)typeof(LoadedModManager).GetField("runningModClasses", Private)
             .GetValue(null))[typeof(DeltaVMod)] = mod;
+    }
+
+    static Game CreateRegressionGame()
+    {
         var game = (Game)Raw(typeof(Game));
         Set(game, "maps", new List<Map>());
         var world = (World)Raw(typeof(World));
@@ -77,11 +88,19 @@ internal static partial class Program
         world.worldObjects = new WorldObjectsHolder();
         Set(game, "worldInt", world);
         Current.Game = game;
-        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
+        return game;
+    }
+
+    static void InstallMapFixtureDefs()
+    {
         new HarmonyLib.Harmony("DeltaV.Regression.FixtureBuildingStats").Patch(
             HarmonyLib.AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)),
             prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(FixtureBuildingMaxHitPoints)));
         DefDatabase<DesignationDef>.Add(new DesignationDef { defName = "OfflineDesignation" });
+    }
+
+    static void InstallSphereGeometry(World world)
+    {
         var layer = (PlanetLayer)Raw(typeof(PlanetLayer));
         var grid = (WorldGrid)Raw(typeof(WorldGrid));
         Set(grid, "planetLayers", new Dictionary<int, PlanetLayer> { [layer.LayerID] = layer });
@@ -96,28 +115,194 @@ internal static partial class Program
             .GetValue(null))[layer] = 10000f;
         ((Dictionary<PlanetLayer, float>)typeof(OrbitSphere).GetField("WorldPerCellByLayer", Private)
             .GetValue(null))[layer] = 1f;
-        Check(OrbitSphere.Valid, "real sphere geometry enabled");
+    }
 
-        var faction = (Faction)Raw(typeof(Faction));
-        var other = (Faction)Raw(typeof(Faction));
+    static UniverseManager InstallUniverse(Game game)
+    {
         var universe = new UniverseManager(game);
         game.components = new List<GameComponent> { universe, new RimExodus.Maps.MapRuntime(game) };
         game.tickManager = (TickManager)Raw(typeof(TickManager));
-        CheckMapTransitionBoundary();
+        return universe;
+    }
+
+    static void InstallSceneUi()
+    {
         // Scene-free lifecycle fixtures still emit ordinary colonist-bar dirtiness notifications.
         aimColonists = (ColonistBar)Raw(typeof(ColonistBar));
         new HarmonyLib.Harmony("DeltaV.Regression.SceneUi").Patch(
             HarmonyLib.AccessTools.PropertyGetter(typeof(Find), nameof(Find.ColonistBar)),
             prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(ReadSceneColonists)));
-        // The full suite outlives individual menu patches; production decision text also
-        // formats translations. Supply the scene-free language boundary for the whole run.
+        InstallSceneLanguage();
+    }
+
+    static void InstallSceneLanguage()
+    {
         new HarmonyLib.Harmony("DeltaV.Regression.SceneLanguage").Patch(
             HarmonyLib.AccessTools.PropertyGetter(typeof(Find), nameof(Find.ActiveLanguageWorker)),
             prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(ReadSceneLanguage)));
-        if (Environment.GetCommandLineArgs().Contains("--orbital-settlement-only"))
-        { CheckOrbitalSettlement(universe, faction); return; }
-        if (Environment.GetCommandLineArgs().Contains("--map-state-only"))
-        { CheckMapStateManager(universe); return; }
+    }
+
+    static void RunFunctional(string[] args)
+    {
+        string mode = args.Skip(2).FirstOrDefault(arg => arg.StartsWith("--") && !arg.Contains('='))?.Substring(2) ?? "all";
+        var cases = new Dictionary<string, Action>(StringComparer.OrdinalIgnoreCase);
+        void Add(string name, string groups, Action run)
+        {
+            if (!groups.Split(' ').Contains(mode)) return;
+            cases.Add(name, () => {
+                using var logs = Log.LockMessages();
+                DeepProfiler.enabled = false;
+                InstallRegressionSettings();
+                run();
+                if (checks == 0) throw new InvalidOperationException(name + " ran no checks");
+            });
+        }
+        void Map(string name, string groups, Action<UniverseManager, Faction, Faction> run, bool storage = false)
+        {
+            Add(name, groups, () => {
+                var universe = CreateMapWorld(storage ? args[1] : null);
+                run(universe, Faction.OfPlayer, FleetEnemy);
+            });
+        }
+        foreach (int scenario in new[] { 0, 1, 2 })
+            Map($"engagement-{scenario}", "engagement-regression", (u, p, e) => CheckEngagementBaseline(u, p, e, scenario));
+        Add("storage-schema", "all", () => { CreateRegressionGame(); VanillaGameFixture.LoadStorageDefs(args[1], Check); });
+        Add("sphere", "all", () => { CreateRegressionGame(); InstallSphereGeometry(Find.World); Check(OrbitSphere.Valid, "real sphere geometry enabled"); });
+        Add("map-transitions", "all docking-only", () => CheckMapTransitionBoundary());
+        Add("combat-curves", "all", () => CheckCombatCurves());
+        Map("performance-probe", "all performance-probe-only", (u, p, e) => CheckPerformanceProbe(u));
+        Map("retreat", "all npc-only", (u, p, e) => CheckRetreat(Current.Game, u, p, e));
+        Map("ship-control-save", "all player-flight-only", (u, p, e) => CheckShipControlSave());
+        Map("player-authority", "all player-flight-only", (u, p, e) => CheckPlayerControlAuthority(u));
+        Map("player-navigation", "all player-flight-only", (u, p, e) => CheckPlayerFlightOrders(u));
+        Map("salvage-output", "salvage-only", (u, p, e) => WithSalvageFixture(u, CheckSalvageOutput), storage: true);
+        Map("mining-routes", "salvage-only", (u, p, e) => WithSalvageFixture(u,
+            (patch, hit, part, steel, target, source) => CheckMiningRoutes(u, patch, hit, part, steel, target, source)), storage: true);
+        Map("combat-leavings", "salvage-only", (u, p, e) => WithSalvageFixture(u,
+            (patch, hit, part, steel, target, source) => CheckCombatLeavings(u, patch, steel)), storage: true);
+        Map("casket-cut", "salvage-only", (u, p, e) => WithSalvageFixture(u,
+            (patch, hit, part, steel, target, source) => CheckCutCasket(patch, hit, part, steel, target)), storage: true);
+        Map("wreck-disposal", "salvage-only", (u, p, e) => CheckSmallMapDisposal(u));
+        Map("aim-ui", "all aim-input-only globe-only", (u, p, e) => CheckAimUiCoordinates());
+        Map("weapon-controls", "all aim-input-only", (u, p, e) => CheckWeaponControlFixes(u, p, e));
+        Map("tractor-control", "tractor-only", (u, p, e) => CheckTractorControl(u, p, e), storage: true);
+        Map("placement", "tractor-only", (u, p, e) => CheckPlacementGeometry());
+        Map("small-motion", "all tractor-only docking-only globe-only", (u, p, e) => CheckSmallScaleMovement());
+        Map("personnel-damage", "pawn-spaceflight-only", (u, p, e) => CheckSpaceDamageAttribution(u));
+        Map("personnel-hit-chance", "pawn-spaceflight-only", (u, p, e) => CheckPersonnelHitChance());
+        Map("personnel-impact-cell", "pawn-spaceflight-only", (u, p, e) => CheckPersonnelImpactCell(u));
+        Map("personnel-flight", "pawn-spaceflight-only", (u, p, e) => CheckPawnSpaceflight(u));
+        void Eva(string name, Action<UniverseManager, CompEvaSuit, SpaceObject> run, bool storage = false) =>
+            Map(name, "eva-only", (u, p, _) => {
+                var (eva, body) = CreateEva(u, p);
+                run(u, eva, body);
+            }, storage);
+        Add("eva-defs", "eva-only", CheckEvaDefs);
+        Add("eva-pocket-size", "eva-only", CheckEvaPocketSize);
+        Eva("eva-mounts", CheckEvaMounts);
+        Eva("eva-thrusters", (u, eva, body) => CheckEvaThrusters(eva.Vessel));
+        Eva("eva-geometry", (u, eva, body) => { EquipEva(eva); CheckEvaGeometry(eva.Vessel, body); });
+        Map("eva-effects", "eva-only", (u, p, e) => CheckEvaEffects(u));
+        Eva("eva-cargo", (u, eva, body) => CheckEvaCargo(u, eva, EquipEva(eva).Weapons.ElementAt(2)), storage: true);
+        Eva("eva-departure", (u, eva, body) => CheckDepartureAndBeamFixes(u, eva, EquipEva(eva).Weapons.First()));
+        Eva("eva-focus", CheckEvaFocusActivation);
+        Eva("eva-arrival", CheckEvaUntetheredArrival);
+        Map("object-references", "all", (u, p, e) => CheckObjectReferences(u, p, e));
+        Map("capabilities", "all", (u, p, e) => CheckShipCapabilities(u, p));
+        Map("versions", "all", (u, p, e) => CheckStructureVersions(u, p));
+        Map("structure-changes", "all", (u, p, e) => CheckShipStructureChanges(u, p));
+        Map("orbital-settlement", "all orbital-settlement-only", (u, p, e) => CheckOrbitalSettlement(u, p));
+        Map("shuttle-lifecycle", "all", (u, p, e) => CheckShuttleLifecycle(u, p));
+        Map("foundation-lifecycle", "all", (u, p, e) => CheckFoundationWithTerrain(u, p, e));
+        Map("separation", "all separation-only", (u, p, e) => { ThingDefOf.GravEngine = TestBuildingDef("gravEngine"); CheckSeparationRules(u, p); });
+        Map("combat-targets", "all", (u, p, e) => CheckCombatTargets(u, p, e));
+        Map("ship-fire-control", "all", (u, p, e) => CheckPerShipFireControl(u, p, e));
+        Map("auto-volley", "auto-volley-only", (u, p, e) => { using var patch = new EngagementFixturePatch(); CheckPerShipFireControl(u, p, e, coDriftOnly: true); });
+        Map("point-defense", "all", (u, p, e) => CheckSharedPdCandidates(u, p, e));
+        Map("drive-reuse", "all thruster-pause-only drive-performance-only", (u, p, e) => CheckDriveExecutionReuse(p));
+        Map("cruise", "all drive-performance-only", (u, p, e) => CheckNonCombatCruise(u));
+        Map("map-state", "all map-state-only", (u, p, e) => CheckMapStateManager(u));
+        Map("weapon-power", "all", (u, p, e) => CheckWeaponPowerEvents(u, p));
+        Map("weapon-layout", "all", (u, p, e) => CheckWeaponConnectionLayout(u, p));
+        Map("weapon-ownership", "all", (u, p, e) => CheckWeaponOwnershipReuse(u, p));
+        Map("weapon-execution", "all", (u, p, e) => CheckWeaponExecution(u, p));
+        Map("turret-placement", "all", (u, p, e) => CheckSpaceTurretPlacement(p));
+        Map("structure-selection", "all", (u, p, e) => CheckStructureSelection(u, p, e));
+        Map("scene-reset", "all", (u, p, e) => CheckSceneReset(u));
+        Map("map-pool", "all docking-only", (u, p, e) => CheckMapPool(u));
+        Map("payload-save", "docking-only all", (u, p, e) => CheckPayloadSave(u));
+        Map("drift-sync", "all", (u, p, e) => CheckDriftSync());
+        Map("projectile-flight", "all projectile-only projectile-full-only", (u, p, e) => CheckProjectileFlight(u));
+        Map("mapless-missile", "all projectile-full-only", (u, p, e) => CheckMaplessMissile(u));
+        Map("boarding-breach", "all projectile-full-only", (u, p, e) => CheckBoardingBreach());
+        Map("boarding-flight", "all projectile-full-only", (u, p, e) => CheckBoardingFlight(u, p));
+        Map("feedback", "all drive-performance-only", (u, p, e) => CheckMotionFeedback(u));
+        Map("globe-input", "all globe-only", (u, p, e) => CheckGlobeAndInput(u));
+        Map("globe-navigation", "all globe-only", (u, p, e) => CheckGlobeNavigation(u));
+        Map("hull-contact", "all hull-contact-only", (u, p, e) => CheckHullContacts(u, p));
+        Map("maneuver", "combat-maneuver-only", (u, p, e) => CheckCombatManeuverMotion(u, p, e));
+        Map("dock-extension", "all docking-only", (u, p, e) => CheckDockingSystem(u));
+        Map("rigid-motion", "all docking-only", (u, p, e) => CheckRigidMotion());
+        Map("soft-interpolation", "all docking-only", (u, p, e) => CheckSoftDockInterpolation());
+        Map("dock-components", "all docking-only", (u, p, e) => CheckDockingCompState(u));
+        Map("strategic-adapter", "all docking-only", (u, p, e) => CheckStrategicGravshipAdapter(u));
+        Map("scatter-identity", "all docking-only", (u, p, e) => CheckScatterIdentity(u));
+        Map("soft-reference", "all docking-only", (u, p, e) => CheckSoftDockReference(u));
+        Map("landing-worksite", "all docking-only", (u, p, e) => CheckStrategicLandingWorksite(u));
+        Map("orbital-work", "all docking-only", (u, p, e) => CheckOrbitalWork(u));
+        Map("focus-handoff", "all docking-only", (u, p, e) => CheckFocusedScatterAndMapSetter(u));
+        Map("scatter-retirement", "all docking-only", (u, p, e) => CheckScatteredRetirement(u));
+        Map("receive-item", "all docking-only tractor-only", (u, p, e) => CheckTractorReceive(u, false), storage: true);
+        Map("receive-pawn", "all docking-only tractor-only", (u, p, e) => CheckTractorReceive(u, true), storage: true);
+        Map("native-portal", "all", (u, p, e) => CheckTractorPortal(u));
+        Map("undock", "all", (u, p, e) => CheckUndockHeading(u));
+        Map("archive-references", "all archive-recovery-only", (u, p, e) => CheckArchiveReferences());
+        Map("archive-context", "all archive-recovery-only", (u, p, e) => CheckArchiveLoadingContext());
+        Map("performance-windows", "all archive-recovery-only", (u, p, e) => CheckPerformanceWindows());
+        Map("recovery-failures", "all archive-recovery-only", (u, p, e) => CheckRecoveryFailures());
+        Map("recovery-lifecycle", "all archive-recovery-only", (u, p, e) => CheckRecoveryLifecycle(u));
+        Map("archive-pawns", "all archive-recovery-only", (u, p, e) => CheckArchiveDeadPawnPins(u));
+        Map("restore-backoff", "all archive-recovery-only", (u, p, e) => CheckArchiveRestoreBackoff(u));
+        foreach (bool drag in new[] { false, true })
+        {
+            foreach (float reverse in new[] { .0087f, .00002f, 0f })
+                Map($"braking-{drag}-{reverse.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "all archive-recovery-only",
+                    (u, p, e) => CheckWeakBrake(drag, reverse));
+        }
+        foreach (var flight in new[] { (false, false), (true, false), (false, true) })
+            Map($"damaged-flight-{flight.Item1}-{flight.Item2}", "all archive-recovery-only",
+                (u, p, e) => CheckDamagedFlight(u, flight.Item1, flight.Item2));
+        if (mode == "all")
+            foreach (var entry in FleetCases) cases.Add("fleet-" + entry.Key, () => RunFleetWorker(entry.Key));
+        RegressionCaseRunner.Run("Functional", cases);
+    }
+
+    static void CheckFoundationWithTerrain(UniverseManager universe, Faction faction, Faction other)
+    {
+        var foundationLifecycle = new HarmonyLib.Harmony("DeltaV.Regression.FoundationLifecycle");
+        foundationLifecycle.Patch(HarmonyLib.AccessTools.PropertyGetter(typeof(TerrainDef), "IsSubstructure"),
+            prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(RegressionSubstructure)));
+        try { CheckFoundationLifecycle(universe, faction, other); }
+        finally { foundationLifecycle.UnpatchAll(foundationLifecycle.Id); }
+    }
+
+    static void RunBenchmark(string gameRoot)
+    {
+        // Vanilla log rendering needs Unity; all assertions and production control paths remain active.
+        using var logs = Log.LockMessages();
+        DeepProfiler.enabled = false;
+        InstallRegressionSettings();
+        Game game = CreateRegressionGame();
+        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
+        InstallMapFixtureDefs();
+        InstallSphereGeometry(Find.World);
+        Check(OrbitSphere.Valid, "real sphere geometry enabled");
+
+        var faction = (Faction)Raw(typeof(Faction));
+        var other = (Faction)Raw(typeof(Faction));
+        var universe = InstallUniverse(game);
+        CheckMapTransitionBoundary();
+        InstallSceneUi();
         if (Environment.GetCommandLineArgs().Contains("--hull-collision-performance"))
         { RunHullCollisionPerformance(universe, faction); return; }
         if (Environment.GetEnvironmentVariable("DELTAV_CRUISE_BENCHMARK") == "1")
@@ -125,42 +310,10 @@ internal static partial class Program
             using var cruise = new CruiseFixture(universe, 300);
             RunCruiseBenchmarks(cruise); return;
         }
-        if (Environment.GetCommandLineArgs().Contains("--hull-contact-only"))
-        { CheckHullContacts(universe, faction); return; }
-        if (Environment.GetCommandLineArgs().Contains("--eva-only"))
-        { CheckEva(universe, faction); return; }
-        if (Environment.GetCommandLineArgs().Contains("--tractor-only"))
-        { CheckTractorControl(universe, faction, other); CheckPlacementGeometry(); CheckSmallScaleMovement(); return; }
-        if (Environment.GetCommandLineArgs().Contains("--pawn-spaceflight-only"))
-        { CheckPawnSpaceflight(universe); return; }
-        if (Environment.GetCommandLineArgs().Contains("--fleet-only"))
-        { CheckShipControlSlots(universe, faction, other); CheckFleetState(universe, faction, other); return; }
-        if (Environment.GetCommandLineArgs().Contains("--thruster-pause-only"))
-        {
-            CheckDriveExecutionReuse(faction); return;
-        }
-        if (Environment.GetCommandLineArgs().Contains("--separation-only"))
-        {
-            ThingDefOf.PilotConsole = TestBuildingDef("console");
-            ThingDefOf.GravEngine = TestBuildingDef("gravEngine");
-            CheckSeparationRules(universe, faction); return;
-        }
         if (Environment.GetCommandLineArgs().Contains("--combat-performance-only"))
         {
             DeltaVMod.CurrentSettings.logPerformance = Environment.GetCommandLineArgs().Contains("--combat-probe-enabled");
             CheckCombatPerformance(universe, faction, other); return;
-        }
-        if (Environment.GetCommandLineArgs().Contains("--auto-volley-only"))
-        {
-            var factions = (FactionManager)Raw(typeof(FactionManager));
-            Set(factions, "ofPlayer", faction);
-            Set(Find.World, "factionManager", factions);
-            Set(faction, "relations", new List<FactionRelation> { new FactionRelation { other = other, kind = FactionRelationKind.Hostile } });
-            Set(other, "relations", new List<FactionRelation> { new FactionRelation { other = faction, kind = FactionRelationKind.Hostile } });
-            ThingDefOf.PilotConsole = TestBuildingDef("autoVolleyConsole");
-            using var patch = new EngagementFixturePatch();
-            CheckPerShipFireControl(universe, faction, other, coDriftOnly: true);
-            return;
         }
         if (Environment.GetCommandLineArgs().Contains("--engagement-static"))
         { CheckEngagementFleetBaseline(universe, faction, other); return; }
@@ -172,87 +325,12 @@ internal static partial class Program
         if (Environment.GetCommandLineArgs().Contains("--engagement-fleet-baseline")
             || Environment.GetCommandLineArgs().Contains("--engagement-fleet-regression"))
         { CheckEngagementFleetBaseline(universe, faction, other); return; }
-        if (Environment.GetCommandLineArgs().Contains("--engagement-regression"))
-        { for (int scenario = 0; scenario < 3; scenario++) CheckEngagementBaseline(universe, faction, other, scenario); return; }
         if (Environment.GetCommandLineArgs().Contains("--engagement-baseline"))
         { CheckEngagementBaseline(universe, faction, other); return; }
-        if (Environment.GetCommandLineArgs().Contains("--performance-probe-only")) return;
-        if (Environment.GetCommandLineArgs().Contains("--combat-maneuver-only"))
-        { CheckCombatManeuverMotion(universe, faction, other); return; }
-        CheckCombatCurves();
-        if (!dockingOnly && !projectileOnly && !projectileFullOnly && !archiveRecoveryOnly && !npcOnly
-            && !playerFlightOnly && !salvageOnly && !aimInputOnly && !drivePerformanceOnly)
-            CheckHullContacts(universe, faction);
-        if (!npcOnly)
-        {
-        if (archiveRecoveryOnly) { CheckArchiveRecovery(universe); return; }
-        if (dockingOnly)
-        {
-            ThingDefOf.PilotConsole = TestBuildingDef("console");
-            Find.World.factionManager = (FactionManager)Raw(typeof(FactionManager));
-            faction.def = new FactionDef { isPlayer = true };
-            Set(Find.World.factionManager, "ofPlayer", faction);
-            CheckDockingSystem(universe, dockingOnly: true);
-            CheckMapPool(universe);
-            CheckPayloadSave(universe);
-            CheckScatteredRetirement(universe);
-            CheckTractorReceive(universe, receiveOnly: true);
-            return;
-        }
-        if (playerFlightOnly) { CheckPlayerFlightOrders(universe); return; }
-        if (salvageOnly) { CheckSalvageOutput(universe); return; }
-        if (projectileOnly) { CheckProjectileFlight(universe, faction, flightOnly: true); return; }
-        if (projectileFullOnly)
-        {
-            ThingDefOf.PilotConsole = TestBuildingDef("console");
-            CheckProjectileFlight(universe, faction);
-            return;
-        }
-        if (Environment.GetCommandLineArgs().Contains("--globe-only"))
-        {
-            ThingDefOf.PilotConsole = TestBuildingDef("console");
-            Find.World.factionManager = (FactionManager)Raw(typeof(FactionManager));
-            Set(Find.World.factionManager, "ofPlayer", faction);
-            CheckGlobeAndInput(universe); CheckGlobeNavigation(universe);
-            CheckSmallScaleMovement(); CheckAimUiCoordinates(); return;
-        }
-        CheckAimUiCoordinates();
-        CheckWeaponControlFixes(universe, faction, other);
-        if (aimInputOnly) return;
-        CheckShipControlSlots(universe, faction, other);
-        CheckFleetState(universe, faction, other);
-        CheckObjectReferences(universe, faction, other);
-        CheckShipCapabilities(universe, faction);
-        CheckStructureVersions(universe, faction);
-        CheckShipStructureChanges(universe, faction);
-        CheckOrbitalSettlement(universe, faction);
-        CheckShuttleLifecycle(universe, faction);
-        var foundationLifecycle = new HarmonyLib.Harmony("DeltaV.Regression.FoundationLifecycle");
-        foundationLifecycle.Patch(HarmonyLib.AccessTools.PropertyGetter(typeof(TerrainDef), "IsSubstructure"),
-            prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(RegressionSubstructure)));
-        try { CheckFoundationLifecycle(universe, faction, other); }
-        finally { foundationLifecycle.UnpatchAll(foundationLifecycle.Id); }
-        CheckSeparationRules(universe, faction);
-        CheckCombatTargets(universe, faction, other);
-        CheckPerShipFireControl(universe, faction, other);
-        CheckSharedPdCandidates(universe, faction, other);
-        CheckDriveExecutionReuse(faction);
-        CheckNonCombatCruise(universe);
-        CheckMapStateManager(universe);
-        CheckWeaponExecution(universe, faction);
-        CheckSpaceTurretPlacement(faction);
-        if (drivePerformanceOnly) { CheckMotionFeedback(universe); return; }
-        CheckStructureSelection(universe, faction, other);
-        CheckSceneReset(universe);
-        CheckMapPool(universe);
-        CheckDockingSystem(universe);
-        CheckDriftSync();
-        CheckArchiveRecovery(universe);
-        CheckProjectileFlight(universe, faction);
-        CheckMotionFeedback(universe);
-        CheckGlobeAndInput(universe);
-        CheckGlobeNavigation(universe);
-        }
+    }
+
+    static void CheckRetreat(Game game, UniverseManager universe, Faction faction, Faction other)
+    {
         SpaceObject Make(int id, float distance, string prefab = null, Faction owner = null)
         {
             var obj = new SpaceObject(id, new SpacePose(

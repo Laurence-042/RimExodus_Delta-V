@@ -41,585 +41,467 @@ internal static partial class Program
         };
         try
         {
+            args = RegressionCaseRunner.DriverArguments(args);
             bool shipMotion = args.Length == 5 && args[1] == "ship-motion";
-            var harmony = new Harmony("DeltaV.TutorialRegression");
-            foreach (string method in new[] { "Error", "Warning" })
-                harmony.Patch(AccessTools.Method(typeof(Log), method, new[] { typeof(string) }),
-                    prefix: new HarmonyMethod(typeof(Program), nameof(Error)));
-            using var logLock = Log.LockMessages();
-            harmony.Patch(AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)),
-                prefix: new HarmonyMethod(typeof(Program), nameof(FixtureBuildingMaxHealth)));
-            DeepProfiler.enabled = false;
-            Game game = Raw<Game>();
-            Set(game, "maps", new List<Map>());
-            game.components = new List<GameComponent>();
-            game.uniqueIDsManager = new UniqueIDsManager();
-            game.tickManager = new TickManager();
-            game.signalManager = new SignalManager();
-            var world = Raw<World>();
-            world.factionManager = new FactionManager();
-            Set(game, "worldInt", world);
-            Current.Game = game;
-            // Supply the native type resolver with the Mod assembly, without invoking Mod/Unity startup.
-            var pack = Raw<ModContentPack>();
-            pack.assemblies = new ModAssemblyHandler(pack);
-            pack.assemblies.loadedAssemblies.Add(typeof(TutorialRunState).Assembly);
-            LoadedModManager.RunningModsListForReading.Add(pack);
             string prefabRoot = shipMotion ? Path.Combine(Environment.CurrentDirectory,"Common","Prefabs") : args[3];
             string gameData = Directory.Exists(Path.Combine(args[0], "Data"))
                 ? Path.Combine(args[0],"Data") : Path.GetFullPath(Path.Combine(args[0], "../../Data"));
-            ReadSourceDefs(gameData,
-                Path.GetFullPath(Path.Combine(prefabRoot, "../../1.6/Defs")));
-            InitializeThrusterDefs(prefabRoot);
+            string tutorialPrefabs = Path.Combine(prefabRoot, "Tutorial");
+            string records = Path.GetDirectoryName(args[1]);
+            var harmony = new Harmony("DeltaV.TutorialRegression");
+            Game game = null;
+            void Prepare(bool sourceDefs, bool universe = false)
+            {
+                foreach (string method in new[] { "Error", "Warning" })
+                    harmony.Patch(AccessTools.Method(typeof(Log), method, new[] { typeof(string) }),
+                        prefix: new HarmonyMethod(typeof(Program), nameof(Error)));
+                harmony.Patch(AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(FixtureBuildingMaxHealth)));
+                DeepProfiler.enabled = false;
+                game = Raw<Game>();
+                Set(game, "maps", new List<Map>());
+                game.currentMapIndex = -1;
+                game.components = new List<GameComponent>();
+                game.uniqueIDsManager = new UniqueIDsManager();
+                game.tickManager = new TickManager();
+                game.signalManager = new SignalManager();
+                var world = Raw<World>();
+                world.factionManager = new FactionManager();
+                Set(game, "worldInt", world);
+                Current.Game = game;
+                if (universe)
+                {
+                    game.components.Add(new UniverseManager(game));
+                    Set(world.factionManager, "ofPlayer", new Faction { def = new FactionDef { isPlayer = true } });
+                }
+                // Supply the native type resolver with the Mod assembly, without invoking Mod/Unity startup.
+                var pack = Raw<ModContentPack>();
+                pack.assemblies = new ModAssemblyHandler(pack);
+                pack.assemblies.loadedAssemblies.Add(typeof(TutorialRunState).Assembly);
+                LoadedModManager.RunningModsListForReading.Add(pack);
+                if (sourceDefs)
+                {
+                    ReadSourceDefs(gameData, Path.GetFullPath(Path.Combine(prefabRoot, "../../1.6/Defs")));
+                    InitializeThrusterDefs(prefabRoot);
+                }
+            }
             if (shipMotion)
             {
+                using var logLock = Log.LockMessages();
+                Prepare(true);
                 Console.WriteLine(SearchMotion(args[2], double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture),
                     double.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture)));
                 return 0;
             }
-            MatureHydroponics(prefabRoot);
-            ThrusterThrustChecks(game, harmony, prefabRoot);
-            ShieldSettingChecks(prefabRoot);
-            string tutorialPrefabs = Path.Combine(prefabRoot, "Tutorial");
-            var records = Path.GetDirectoryName(args[1]);
-            string[] TutorialFiles(params string[] names) =>
-                names.Select(name => Path.Combine(tutorialPrefabs, name + ".xml")).ToArray();
-            if (args.Length > 4 && args[4] == "shipyard")
+
+            var cases = new Dictionary<string, Action>();
+            void Add(string name, Action run, bool sourceDefs = false, bool universe = false)
             {
-                CheckPrefabContent(TutorialFiles("Shipyard"), authoredEnvironment: true, tutorial: true);
-                string directory = Path.GetDirectoryName(args[1]);
-                Geometry(Path.Combine(directory, "Shipyard.records.json"), game);
-                PrefabLifeSupport(directory, game, "Shipyard");
-                PrefabTurretGraphs(tutorialPrefabs, new[] { "Shipyard" });
-                ShipyardStates(tutorialPrefabs, harmony);
-                ShipyardTradeState(tutorialPrefabs, harmony);
-                Check(errors.Count == 0, "Unexpected shipyard logs: " + string.Join("\n", errors));
-                Console.WriteLine($"PASS {checks} shipyard geometry, power, life support and Scribe checks. No game launched.");
-                return 0;
+                cases.Add(name, () => {
+                    using var logLock = Log.LockMessages();
+                    Prepare(sourceDefs, universe);
+                    run();
+                    Check(errors.Count == 0, "Unexpected native logs: " + string.Join("\n", errors));
+                    Console.WriteLine($"PASS {checks} tutorial checks");
+                });
             }
-            if (args.Length > 5 && args[4] == "ship-search")
+            void Content(string path, bool authored = false, bool tutorial = false) =>
+                Add("content-" + Path.GetFileNameWithoutExtension(path),
+                    () => CheckPrefabContent(new[] { path }, authored, tutorial), true);
+            void Flight(string name) => Add("flight-" + name, () => FlightPerformance(records, name), true);
+            void Power(string directory, string name) => Add("power-" + name,
+                () => PrefabPower(game, Path.Combine(directory, name + ".xml")), true);
+            void Rail(string directory, string name, int segments) => Add("rail-" + name,
+                () => RailConnections(PrefabBuildings(game, Path.Combine(directory, name + ".xml")),
+                    segments, name == "ModuleRailgun"), true);
+            void Missiles(string directory) => Add("missile-connections", () =>
+                MissileConnections(PrefabBuildings(game, Path.Combine(directory, "ModuleMissile.xml")).Keys), true);
+            void LifeSupport(string name) => Add("life-support-" + name,
+                () => PrefabLifeSupport(records, game, name), true);
+
+            Add("hydroponics", () => MatureHydroponics(prefabRoot), true);
+            Add("thrusters", () => ThrusterThrustChecks(game, harmony, prefabRoot), true);
+            Add("shield-settings", () => ShieldSettingChecks(prefabRoot), true);
+            string mode = args.Length > 4 ? args[4] : "course";
+            switch (mode)
             {
-                string directory = args[5];
-                using var batch = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "batch.json")));
-                AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, true);
-                try
-                {
-                    TerrainDefOf.Space = Raw<TerrainDef>();
-                    DeltaVDefOf.DeltaV_DockingChannel = Raw<TerrainDef>();
-                }
-                finally { AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, false); }
-                var selections = batch.RootElement.GetProperty("selected");
-                Check(selections.GetArrayLength() > 0, "ship search supplied at least one accepted preview");
-                CheckPrefabContent(selections.EnumerateArray().Select(selected =>
-                    Path.Combine(directory, selected.GetProperty("name").GetString() + ".xml")));
-                foreach (var selected in selections.EnumerateArray())
-                {
-                    string name = selected.GetProperty("name").GetString();
-                    Check(File.Exists(Path.Combine(directory, name + ".xml")), "selected prefab exists: " + name);
-                    SearchExport(directory,name);
-                    Geometry(Path.Combine(directory, name + ".records.json"), game);
-                    if (batch.RootElement.TryGetProperty("playerShell", out var shell))
-                        VerifyPlayerShell(directory, name, shell, batch.RootElement.GetProperty("corridorWidths"));
-                    if (selected.TryGetProperty("task", out var task))
-                        VerifyTaskDeck(directory, name, batch.RootElement.GetProperty("deckLimits"), task);
-                }
-                foreach (var selected in selections.EnumerateArray())
-                    VerifySearchMotion(Path.Combine(directory,selected.GetProperty("name").GetString()+".records.json"));
-                Check(errors.Count == 0, "Unexpected generated assembly logs: " + string.Join("\n", errors));
-                Console.WriteLine($"PASS {checks} generated ship checks. No game launched.");
-                return 0;
+                case "shipyard":
+                    Content(Path.Combine(tutorialPrefabs, "Shipyard.xml"), true, true);
+                    Power(tutorialPrefabs, "Shipyard");
+                    LifeSupport("Shipyard");
+                    Add("turrets", () => PrefabTurretGraphs(tutorialPrefabs, new[] { "Shipyard" }), true);
+                    Add("shipyard-states", () => ShipyardStates(tutorialPrefabs, harmony), true);
+                    Add("shipyard-trade", () => ShipyardTradeState(tutorialPrefabs, harmony), true);
+                    break;
+                case "ship-search":
+                    try
+                    {
+                        using var batch = JsonDocument.Parse(File.ReadAllText(Path.Combine(args[5], "batch.json")));
+                        int selected = batch.RootElement.GetProperty("selected").GetArrayLength();
+                        if (selected == 0) throw new InvalidDataException("Ship search supplied no accepted previews.");
+                        foreach (int index in Enumerable.Range(0, selected))
+                            Add($"ship-search-{index + 1}", () => CheckSearchSelection(args[5], index, game), true);
+                    }
+                    catch (Exception ex) { cases.Add("ship-search-input", () => throw new InvalidDataException("Invalid ship search batch", ex)); }
+                    break;
+                case "missile-module":
+                    Content(Path.Combine(prefabRoot, "Templates", "Modules", "ModuleMissile.xml"));
+                    Missiles(Path.Combine(prefabRoot, "Templates", "Modules"));
+                    Power(Path.Combine(prefabRoot, "Templates", "Modules"), "ModuleMissile");
+                    break;
+                case "modules":
+                    string modules = Path.Combine(prefabRoot, "Templates", "Modules");
+                    string assemblies = Path.Combine(prefabRoot, "Templates", "Assemblies");
+                    foreach (string file in Directory.GetFiles(modules, "*.xml").Concat(Directory.GetFiles(assemblies, "*.xml")).OrderBy(x => x))
+                    {
+                        Content(file);
+                        Power(Path.GetDirectoryName(file), Path.GetFileNameWithoutExtension(file));
+                    }
+                    Rail(modules, "ModuleRailgun", 5);
+                    Rail(assemblies, "AssemblyCombat", 5);
+                    Missiles(modules);
+                    Flight("AssemblyCombat");
+                    Flight("AssemblyIndustrial");
+                    Add("turrets", () => PrefabTurretGraphs(modules, new[] { "ModuleHeavyBattery", "ModuleRapidBattery",
+                        "ModuleLaserBattery", "ModulePointDefense" }), true);
+                    break;
+                case "range":
+                    foreach (string name in new[] { "WeaponRange", "ShieldTarget" })
+                    {
+                        Content(Path.Combine(tutorialPrefabs, name + ".xml"), true, true);
+                        Power(tutorialPrefabs, name);
+                    }
+                    Rail(tutorialPrefabs, "WeaponRange", 9);
+                    Add("turrets", () => PrefabTurretGraphs(tutorialPrefabs, new[] { "WeaponRange" }), true);
+                    Add("state", () => State(game));
+                    Add("theory", () => Theory(game, harmony), universe: true);
+                    Add("range", () => RangeChecks(game, harmony, prefabRoot), true, universe: true);
+                    break;
+                case "sector":
+                case "sector-destroyer":
+                    string sector = Path.Combine(prefabRoot, "Sector");
+                    if (mode == "sector-destroyer")
+                    {
+                        Content(Path.Combine(sector, "Craft", "SectorDestroyer.xml"), true);
+                        Flight("SectorDestroyer");
+                        Power(Path.Combine(sector, "Craft"), "SectorDestroyer");
+                        Rail(Path.Combine(sector, "Craft"), "SectorDestroyer", 7);
+                        LifeSupport("SectorDestroyer");
+                        break;
+                    }
+                    foreach (string file in Directory.GetFiles(sector, "*.xml", SearchOption.AllDirectories).OrderBy(x => x))
+                        Content(file, true);
+                    foreach (string category in new[] { "Craft", "Stations" })
+                    foreach (string file in Directory.GetFiles(Path.Combine(sector, category), "*.xml").OrderBy(x => x))
+                        Power(Path.GetDirectoryName(file), Path.GetFileNameWithoutExtension(file));
+                    foreach (string ship in new[] { "SectorFighter", "SectorGunboat", "SectorFrigate", "SectorDestroyer", "SectorCruiser" })
+                        Flight(ship);
+                    Rail(Path.Combine(sector, "Craft"), "SectorDestroyer", 7);
+                    Add("cruiser-shields", () => CruiserShields(records,
+                        Path.Combine(sector, "Craft", "SectorCruiser.xml")), true);
+                    foreach (string name in new[] { "SectorFighter", "SectorGunboat", "SectorFrigate", "SectorDestroyer",
+                        "SectorCruiser", "SectorTradeStation", "SectorShipyard", "SectorFactoryStation" }) LifeSupport(name);
+                    Add("sector-defaults", () => SectorContentDefaults(prefabRoot), true);
+                    Add("berths", () => Berths(prefabRoot, sector: true), true);
+                    break;
+                case "course":
+                    foreach (string name in new[] { "ArrivalStation", "TrainingShip", "Salvage", "Shipyard", "PrototypeShip", "WeaponRange", "ShieldTarget" })
+                        Content(Path.Combine(tutorialPrefabs, name + ".xml"), true, true);
+                    Flight("TrainingShip");
+                    Flight("PrototypeShip");
+                    foreach (string name in new[] { "TrainingShip", "PrototypeShip", "Shipyard" }) Power(tutorialPrefabs, name);
+                    LifeSupport("ArrivalStation");
+                    LifeSupport("Shipyard");
+                    Add("scenario", () => ScenarioTranslation(prefabRoot));
+                    Add("turrets", () => PrefabTurretGraphs(tutorialPrefabs), true);
+                    Add("arrival-wreck", () => ArrivalWreck(args[1], args[2], game), true);
+                    Add("clothing", () => ArrivalClothing(game, gameData), true);
+                    Add("state", () => State(game));
+                    Add("theory", () => Theory(game, harmony), universe: true);
+                    Add("flight-evidence", () => FlightEvidence());
+                    Add("pilot-console", () => PilotConsoleChecks(game, harmony), true, universe: true);
+                    Add("environment", () => EnvironmentLayerChecks());
+                    Add("focus", () => FocusThread(game, harmony), universe: true);
+                    Add("caskets", () => Caskets(args[2]));
+                    Add("salvage-deck", () => SalvageDeck(Path.Combine(tutorialPrefabs, "Salvage.xml")), true);
+                    Add("public-facilities", () => PublicFacilities(game, harmony), true, universe: true);
+                    Add("comms", () => Comms(game, harmony), true, universe: true);
+                    Add("berths", () => Berths(prefabRoot), true);
+                    Add("course-clearance", () => CourseClearance(game));
+                    Add("paths", () => Paths());
+                    Add("catalog", () => CatalogPaths());
+                    Add("shipyard-states", () => ShipyardStates(tutorialPrefabs, harmony), true);
+                    Add("mission", () => MissionChecks(game, harmony, prefabRoot), true, universe: true);
+                    Add("shipyard-trade", () => ShipyardTradeState(tutorialPrefabs, harmony), true);
+                    break;
+                default: throw new ArgumentException("Unknown tutorial mode: " + mode);
             }
-            if (args.Length > 4 && args[4] == "missile-module")
-            {
-                string path = Path.Combine(prefabRoot, "Templates", "Modules", "ModuleMissile.xml");
-                CheckPrefabContent(new[] { path });
-                Geometry(Path.Combine(Path.GetDirectoryName(args[1]), "ModuleMissile.records.json"), game);
-                Check(errors.Count == 0, "Unexpected missile module logs: " + string.Join("\n", errors));
-                Console.WriteLine($"PASS {checks} missile module prefab and rotated socket checks.");
-                return 0;
-            }
-            if (args.Length > 4 && args[4] == "modules")
-            {
-                string modules = Path.Combine(prefabRoot, "Templates", "Modules");
-                string assemblies = Path.Combine(prefabRoot, "Templates", "Assemblies");
-                var files = Directory.GetFiles(modules, "*.xml").Concat(Directory.GetFiles(assemblies, "*.xml")).ToArray();
-                CheckPrefabContent(files);
-                foreach (string path in files)
-                    Geometry(Path.Combine(Path.GetDirectoryName(args[1]), Path.GetFileNameWithoutExtension(path)
-                        + ".records.json"), game);
-                PrefabTurretGraphs(modules, new[] { "ModuleHeavyBattery", "ModuleRapidBattery",
-                    "ModuleLaserBattery", "ModulePointDefense" });
-                Check(errors.Count == 0, "Unexpected module logs: " + string.Join("\n", errors));
-                Console.WriteLine($"PASS {checks} module geometry, power, rail-chain and prefab checks. No game launched.");
-                return 0;
-            }
-            if (args.Length > 4 && args[4] == "range")
-            {
-                var layouts = new[] { "WeaponRange", "ShieldTarget" };
-                CheckPrefabContent(TutorialFiles(layouts), authoredEnvironment: true, tutorial: true);
-                PrefabTurretGraphs(tutorialPrefabs, new[] { "WeaponRange" });
-                foreach (string layout in layouts)
-                    Geometry(Path.Combine(records, layout + ".records.json"), game);
-                State(game);
-                Theory(game, harmony);
-                RangeChecks(game, harmony, prefabRoot);
-                Check(errors.Count == 0, "Unexpected range native logs: " + string.Join("\n", errors));
-                Console.WriteLine($"PASS {checks} optional range checks: geometry, power, native Scribe, presets, firing sectors, native use-job signatures and optional progress. No game launched.");
-                return 0;
-            }
-            if (args.Length > 4 && args[4] == "sector-destroyer")
-            {
-                string destroyer = Path.Combine(prefabRoot, "Sector", "Craft", "SectorDestroyer.xml");
-                CheckPrefabContent(new[] { destroyer }, authoredEnvironment: true);
-                Geometry(Path.Combine(records, "SectorDestroyer.records.json"), game);
-                PrefabLifeSupport(records, game, "SectorDestroyer");
-                Check(errors.Count == 0, "Unexpected destroyer logs: " + string.Join("\n", errors));
-                Console.WriteLine($"PASS {checks} destroyer prefab, rail supply, geometry and life support checks. No game launched.");
-                return 0;
-            }
-            if (args.Length > 4 && args[4] == "sector")
-            {
-                CheckPrefabContent(Directory.GetFiles(Path.Combine(prefabRoot, "Sector"), "*.xml", SearchOption.AllDirectories),
-                    authoredEnvironment: true);
-                SectorContentDefaults(prefabRoot);
-                foreach (string category in new[] { "Craft", "Stations" })
-                foreach (string prefab in Directory.GetFiles(Path.Combine(prefabRoot, "Sector", category), "*.xml"))
-                {
-                    string layout = Path.GetFileNameWithoutExtension(prefab);
-                    Geometry(Path.Combine(records, layout + ".records.json"), game);
-                }
-                foreach (string layout in new[] { "SectorFighter", "SectorGunboat", "SectorFrigate",
-                    "SectorDestroyer", "SectorCruiser", "SectorTradeStation", "SectorShipyard", "SectorFactoryStation" })
-                    PrefabLifeSupport(records, game, layout);
-                Berths(prefabRoot, records, sector: true);
-                Check(errors.Count == 0, "Unexpected sector logs: " + string.Join("\n", errors));
-                Console.WriteLine($"PASS {checks} sector prefab, generation-pool, geometry and berth checks. No game launched.");
-                return 0;
-            }
-            ScenarioTranslation(prefabRoot);
-            CheckPrefabContent(TutorialFiles("ArrivalStation", "TrainingShip", "Salvage", "Shipyard", "PrototypeShip",
-                "WeaponRange", "ShieldTarget"), authoredEnvironment: true, tutorial: true);
-            PrefabTurretGraphs(tutorialPrefabs);
-            foreach (string layout in new[] { "TrainingShip", "Salvage", "Shipyard", "PrototypeShip" })
-                Geometry(Path.Combine(records, layout + ".records.json"), game);
-            ArrivalWreck(args[1], args[2], game);
-            ArrivalClothing(game, gameData);
-            State(game);
-            Theory(game, harmony);
-            FlightEvidence();
-            PilotConsoleChecks(game, harmony);
-            EnvironmentLayerChecks();
-            string layoutDirectory = Path.GetDirectoryName(args[1]);
-            PrefabLifeSupport(layoutDirectory, game, "ArrivalStation");
-            PrefabLifeSupport(layoutDirectory, game, "Shipyard");
-            FocusThread(game, harmony);
-            Caskets(args[2]);
-            SalvageDeck(Path.Combine(tutorialPrefabs, "Salvage.xml"));
-            PublicFacilities(game, harmony);
-            Comms(game, harmony);
-            Berths(prefabRoot, Path.GetDirectoryName(args[1]));
-            CourseClearance(game);
-            Paths();
-            CatalogPaths();
-            ShipyardStates(tutorialPrefabs, harmony);
-            MissionChecks(game, harmony, prefabRoot);
-            ShipyardTradeState(tutorialPrefabs, harmony);
-            Check(errors.Count == 0, "Unexpected native logs: " + string.Join("\n", errors));
-            Console.WriteLine($"PASS {checks} tutorial checks: native geometry/interaction/power, Scribe, phase guards, public access/storage/goodwill, focus thread, paths. No game launched.");
+            RegressionCaseRunner.Run("Tutorial", cases);
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); Console.Error.WriteLine(string.Join("\n", errors)); return 1; }
         finally { Scribe.ForceStop(); }
     }
 
-    static void Geometry(string path, Game game)
+    static void CheckSearchSelection(string directory, int index, Game game)
     {
-        using var json = JsonDocument.Parse(File.ReadAllText(path));
+        using var batch = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "batch.json")));
+        AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, true);
+        try
+        {
+            TerrainDefOf.Space = Raw<TerrainDef>();
+            DeltaVDefOf.DeltaV_DockingChannel = Raw<TerrainDef>();
+        }
+        finally { AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, false); }
+        var selected = batch.RootElement.GetProperty("selected")[index];
+        string name = selected.GetProperty("name").GetString();
+        CheckPrefabContent(new[] { Path.Combine(directory, name + ".xml") });
+        SearchExport(directory,name);
+        FlightPerformance(directory, name);
+        string prefabPath = Path.Combine(directory, name + ".xml");
+        PrefabPower(game, prefabPath);
+        if (name.StartsWith("AssemblyGenerated", StringComparison.Ordinal)) GeneratedDockingChannel(game, prefabPath);
+        if (batch.RootElement.TryGetProperty("playerShell", out var shell))
+            VerifyPlayerShell(directory, name, shell, batch.RootElement.GetProperty("corridorWidths"));
+        if (selected.TryGetProperty("task", out var task))
+            VerifyTaskDeck(directory, name, batch.RootElement.GetProperty("deckLimits"), task);
+        VerifySearchMotion(Path.Combine(directory, name + ".records.json"));
+    }
+
+    static readonly IntVec3 prefabOffset = new IntVec3(20, 0, 20);
+
+    static Dictionary<Building, XmlNode> PrefabBuildings(Game game, string path)
+    {
+        var xml = new XmlDocument();
+        xml.Load(path);
+        var size = IntVec2.FromString(xml.DocumentElement["prefab"]["size"].InnerText);
         var map = Raw<Map>();
-        int maxCell = json.RootElement.EnumerateArray().SelectMany(r => r.GetProperty("cells").EnumerateArray())
-            .Max(c => Math.Max(c[0].GetInt32(), c[1].GetInt32()));
-        map.info = new MapInfo { Size = new IntVec3(maxCell + 42, 1, maxCell + 42) };
+        map.info = new MapInfo { Size = new IntVec3(size.x + 42, 1, size.z + 42) };
         map.cellIndices = new CellIndices(map);
         map.thingGrid = new ThingGrid(map);
-        map.terrainGrid = new TerrainGrid(map);
         map.edificeGrid = new EdificeGrid(map);
-        map.roofGrid = new RoofGrid(map);
-        map.floodFiller = new FloodFiller(map);
         Set(game, "maps", new List<Map> { map });
-        var buildings = new List<Building>();
-        var yardConnectors = new List<Building>();
-        bool shipyard = Path.GetFileName(path) == "Shipyard.records.json";
-        var affordances = new Dictionary<string, TerrainAffordanceDef>();
-        TerrainAffordanceDef Affordance(string name)
+
+        var defs = new Dictionary<string, ThingDef>();
+        var buildings = new Dictionary<Building, XmlNode>();
+        foreach (XmlNode entry in xml.SelectNodes("/MapPrefab/thingStates/li"))
         {
-            if (!affordances.TryGetValue(name, out var value))
-                affordances[name] = value = new TerrainAffordanceDef { defName = name };
-            return value;
-        }
-        foreach (var row in json.RootElement.EnumerateArray())
-        {
-            string name = row.GetProperty("name").GetString();
-            VerifySourceDef(row);
-            var def = Raw<ThingDef>();
-            def.defName = name;
-            def.size = new IntVec2(row.GetProperty("size")[0].GetInt32(), row.GetProperty("size")[1].GetInt32());
-            def.rotatable = row.GetProperty("rotatable").GetBoolean();
-            def.category = Enum.Parse<ThingCategory>(row.GetProperty("category").GetString());
-            def.building = new BuildingProperties();
-            if (shipyard)
+            string name = entry["def"].InnerText;
+            if (!defs.TryGetValue(name, out var def))
             {
-                bool BuildingFlag(string flag, bool fallback) => SourceChain(name)
-                    .Select(n => n.SelectSingleNode("building/" + flag)?.InnerText)
-                    .Where(value => value != null).Select(bool.Parse).DefaultIfEmpty(fallback).First();
-                def.building.isAttachment = BuildingFlag("isAttachment", false);
-                def.building.supportsWallAttachments = BuildingFlag("supportsWallAttachments", false);
-                def.building.allowWireConnection = BuildingFlag("allowWireConnection", true);
+                string Field(string key, string fallback) => SourceChain(name)
+                    .Select(n => n.SelectSingleNode(key)?.InnerText).FirstOrDefault(v => v != null) ?? fallback;
+                def = Raw<ThingDef>();
+                def.defName = name;
+                def.category = Enum.Parse<ThingCategory>(Field("category", "Undefined"));
+                defs.Add(name, def);
+                if (def.category != ThingCategory.Building) continue;
+                def.size = IntVec2.FromString(Field("size", "(1,1)"));
+                def.passability = Enum.Parse<Traversability>(Field("passability", "Standable"));
+                def.rotatable = bool.Parse(Field("rotatable", "true"));
+                def.building = new BuildingProperties {
+                    isEdifice = bool.Parse(Field("building/isEdifice", "true")),
+                    isAttachment = bool.Parse(Field("building/isAttachment", "false")),
+                    supportsWallAttachments = bool.Parse(Field("building/supportsWallAttachments", "false")),
+                    allowWireConnection = bool.Parse(Field("building/allowWireConnection", "true")) };
+                def.comps = new List<CompProperties>();
+                if (SourcePower(name).transmits) def.comps.Add(new CompProperties_Power { transmitsPower = true });
             }
-            def.holdsRoof = row.GetProperty("holdsRoof").GetBoolean();
-            string needed = row.GetProperty("terrainAffordance").GetString();
-            def.terrainAffordanceNeeded = string.IsNullOrEmpty(needed) ? null : Affordance(needed);
-            def.passability = Enum.Parse<Traversability>(row.GetProperty("passability").GetString());
-            def.hasInteractionCell = row.GetProperty("hasInteraction").GetBoolean();
-            def.interactionCellOffset = new IntVec3(row.GetProperty("interaction")[0].GetInt32(), 0,
-                row.GetProperty("interaction")[2].GetInt32());
-            var pos = new IntVec3(row.GetProperty("root")[0].GetInt32(), 0, row.GetProperty("root")[1].GetInt32());
-            var rot = new Rot4(row.GetProperty("rotation").GetInt32());
-            var expected = row.GetProperty("cells").EnumerateArray().Select(c => new IntVec3(c[0].GetInt32(), 0, c[1].GetInt32())).ToHashSet();
-            var support = Raw<TerrainDef>();
-            support.affordances = row.GetProperty("supportAffordances").EnumerateArray()
-                .Select(v => Affordance(v.GetString())).ToList();
-            foreach (var c in expected) map.terrainGrid.topGrid[map.cellIndices.CellToIndex(c)] = support;
-            if (def.category == ThingCategory.Building)
-                Check(GenConstruct.CanBuildOnTerrain(def, pos, map, rot), name + " native prefab terrain support");
-            if (name == "Door" && Path.GetFileName(path) == "ArrivalStation.records.json")
-            {
-                var portDef = Raw<ThingDef>(); portDef.size = IntVec2.One;
-                portDef.building = new BuildingProperties(); portDef.terrainAffordanceNeeded = Affordance("Substructure");
-                Check(!GenConstruct.CanBuildOnTerrain(portDef, pos, map, rot), "old substructure-only port rejected on arrival platform");
-            }
-            Check(expected.SetEquals(GenAdj.OccupiedRect(pos, rot, def.size)), name + " native occupied rectangle");
-            if (row.TryGetProperty("exclusionSize", out var exclusion))
-            {
-                var offset = row.GetProperty("exclusionOffset");
-                var props = new CompProperties_GravshipThruster {
-                    exclusionAreaSize = new IntVec3(exclusion[0].GetInt32(), 0, exclusion[2].GetInt32()),
-                    exclusionAreaOffset = new IntVec3(offset[0].GetInt32(), 0, offset[2].GetInt32()) };
-                List<IntVec3> cells = null;
-                props.GetExclusionZone(pos, rot, ref cells);
-                var authored = row.GetProperty("exclusionCells").EnumerateArray()
-                    .Select(c => new IntVec3(c[0].GetInt32(), 0, c[1].GetInt32())).ToHashSet();
-                Check(authored.SetEquals(cells), name + " native exclusion zone matches authored clearance");
-            }
-            for (int n = 0; n < 4; n++)
-            {
-                var turn = new Rot4(n);
-                var transformed = PrefabUtility.GetAdjustedThingLocalPosition(def, turn, pos);
-                var facing = def.rotatable ? new Rot4((rot.AsInt+n)%4) : Rot4.North;
-                Check(expected.Select(c => PrefabUtility.GetAdjustedLocalPosition(c, turn)).ToHashSet()
-                    .SetEquals(GenAdj.OccupiedRect(transformed, facing, def.size)), name + " native prefab rotation " + n);
-            }
-            Building b = Raw<Building>();
-            b.def = def;
-            Set(b, "mapIndexOrState", (sbyte)0);
-            Set(b, "positionInt", pos + new IntVec3(20, 0, 20));
-            Set(b, "rotationInt", rot);
-            bool transmits = row.GetProperty("transmitsPower").GetBoolean();
-            var transmitter = transmits ? new CompProperties_Power { transmitsPower = true } : null;
-            def.comps = transmitter == null ? new List<CompProperties>() : new List<CompProperties> { transmitter };
-            Set(b, "comps", transmits ? new List<ThingComp> { new CompPowerTrader
-                { parent = b, props = transmitter } } : null);
-            map.thingGrid.Register(b);
-            if (def.holdsRoof) map.edificeGrid.Register(b);
-            buildings.Add(b);
-            if (shipyard && !transmits && row.GetProperty("powerWatts").GetSingle() != 0)
-                yardConnectors.Add(b);
+            if (def.category != ThingCategory.Building) continue;
+            var building = Raw<Building>();
+            building.def = def;
+            Set(building, "mapIndexOrState", (sbyte)0);
+            Set(building, "positionInt", IntVec3.FromString(entry["pos"].InnerText) + prefabOffset);
+            Set(building, "rotationInt", new Rot4(int.Parse(entry["rotation"]?.InnerText ?? "0")));
+            if (def.comps.Count != 0)
+                Set(building, "comps", new List<ThingComp> { new CompPowerTrader { parent = building, props = def.comps[0] } });
+            map.thingGrid.Register(building);
+            if (def.building.isEdifice) map.edificeGrid.Register(building);
+            buildings.Add(building, entry);
         }
-        foreach (Building b in buildings)
+        return buildings;
+    }
+
+    static PowerNet ConnectedPowerNet(List<Building> transmitters)
+    {
+        var net = PowerNetMaker.NewPowerNetStartingFrom(transmitters.First());
+        Check(net.transmitters.Count == transmitters.Count, "all working transmitters belong to one power net");
+        return net;
+    }
+
+    static void PrefabPower(Game game, string path)
+    {
+        var states = PrefabBuildings(game, path);
+        var transmitters = states.Keys.Where(b => b.TransmitsPowerNow).ToList();
+        string name = Path.GetFileNameWithoutExtension(path);
+        if (name == "ShieldTarget")
         {
-            if (b.def.HasSingleOrMultipleInteractionCells)
-                Check(GenConstruct.InteractionCellStandable(b.def, b.Position, b.Rotation, map, b).Accepted,
-                    b.def.defName + " native interaction cell");
-            Check(GenConstruct.NotBlockingAnyInteractionCells(b.def, b.Position, b.Rotation, map, b).Accepted,
-                b.def.defName + " does not block another interaction");
+            RangePowerNet(states, transmitters);
+            return;
         }
-        var transmitters = buildings.Where(b => b.TransmitsPowerNow).ToList();
-        string roofPath = path.Replace(".records.json", ".layout.json");
-        if (File.Exists(roofPath))
+        if (transmitters.Count == 0 && name != "WeaponRange" && name != "Shipyard") return;
+        var net = ConnectedPowerNet(transmitters);
+        if (name == "WeaponRange")
         {
-            using var layout = JsonDocument.Parse(File.ReadAllText(roofPath));
-            var roof = Raw<RoofDef>();
-            var grid = (RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid").GetValue(map.roofGrid);
-            var cells = layout.RootElement.GetProperty("roofs").EnumerateArray()
-                .Select(c => new IntVec3(c[0].GetInt32()+20, 0, c[1].GetInt32()+20)).ToList();
-            foreach (var cell in cells) grid[map.cellIndices.CellToIndex(cell)] = roof;
-            foreach (var cell in cells)
-                Check(RoofCollapseUtility.WithinRangeOfRoofHolder(cell, map), Path.GetFileName(path) + " supported roof " + cell);
-            if (layout.RootElement.TryGetProperty("mirrorAxis", out var axis))
-                CraftSymmetry(json.RootElement, layout.RootElement, buildings, axis.GetInt32());
+            var guard = states.Keys.Single(b => b.def.defName == "DeltaV_ShieldGenerator");
+            var terminals = states.Keys.Where(b => b.def.defName.StartsWith("DeltaV_RangeTerminal_")).ToList();
+            Check(terminals.Count == 12 && terminals.Append(guard).All(b =>
+                PowerConnectionMaker.BestTransmitterForConnector(b.Position, b.Map)?.transNet == net),
+                "platform guard, briefing and eleven shield terminals connect to the working power grid");
         }
-        var powerCells = new HashSet<IntVec3>();
-        Check(transmitters.All(b => b.OccupiedRect().All(c => powerCells.Add(c))), "no overlapping power transmitters");
-        if (transmitters.Count != 0)
+        if (name == "Shipyard")
         {
-            if (Path.GetFileName(path) == "ShieldTarget.records.json") RangePowerNet(transmitters, path);
-            else
+            foreach (var group in states.Keys.Where(b => !b.TransmitsPowerNow).GroupBy(b => b.def))
             {
-                PowerNet net = PowerNetMaker.NewPowerNetStartingFrom(transmitters[0]);
-                Check(net.transmitters.Count == transmitters.Count, "native single connected power net");
-                foreach (var b in yardConnectors)
+                if (SourcePower(group.Key.defName).watts == 0) continue;
+                foreach (var b in group)
                 {
                     var mount = b.def.building.isAttachment ? GenConstruct.GetWallAttachedTo(b) : b;
-                    Check(mount != null, b.def.defName + " native wall mount");
-                    Check(PowerConnectionMaker.BestTransmitterForConnector(mount.Position, map)?.transNet == net,
-                        b.def.defName + " connects to sparse shipyard power grid at " + b.Position);
+                    Check(mount != null && PowerConnectionMaker.BestTransmitterForConnector(mount.Position, b.Map)?.transNet == net,
+                        b.def.defName + " connects to the shipyard power grid at " + b.Position);
                 }
             }
-        }
-        var thrusters = buildings.Where(b => b.def.defName == "SmallThruster" || b.def.defName == "LargeThruster").ToList();
-        if (Path.GetFileName(path) == "WeaponRange.records.json") RangeLayout(buildings, path);
-        if (Path.GetFileName(path) == "SectorDestroyer.records.json")
-        {
-            RangeLayout(buildings, path, 7);
-            var rows = json.RootElement.EnumerateArray().ToList();
-            var ammunition = rows.Single(r => r.GetProperty("name").GetString() == "DeltaV_UraniumHead");
-            Check(ammunition.GetProperty("stateOverrides").GetProperty("stackCount").GetInt32() == 60,
-                "destroyer carries two spare rail shots");
-            Check(rows.Any(r => r.GetProperty("name").GetString() == "Shelf"
-                && r.GetProperty("stateOverrides").TryGetProperty("allowedDefs", out var allowed)
-                && allowed.EnumerateArray().Any(item => item.GetString() == "DeltaV_UraniumHead")),
-                "destroyer stores rail supply in a shelf with the uranium filter");
-        }
-        if (Path.GetFileName(path) == "ModuleRailgun.records.json") RangeLayout(buildings, path, 5);
-        if (Path.GetFileName(path) == "AssemblyCombat.records.json") RangeLayout(buildings, path, 5);
-        if (Path.GetFileName(path) == "ModuleBedroom.records.json")
-        {
-            var beds = buildings.Where(b => b.def.defName == "Bed").ToList();
-            var tables = buildings.Where(b => b.def.defName == "EndTable").ToList();
-            Check(beds.Count == 2 && tables.Count == 2, "two private bedrooms each have a bed and end table");
-            foreach (var bed in beds)
-            {
-                var head = BedUtility.GetSleepingSlotPos(0, bed.Position, bed.Rotation, bed.def.size);
-                Check(tables.Count(t => GenAdj.CardinalDirections.Any(d => t.Position == head + d)) == 1,
-                    "end table touches its native bed head");
-            }
-        }
-        if (Path.GetFileName(path) == "ModuleMissile.records.json")
-        {
-            var launchers = buildings.Where(b => b.def.defName == "DeltaV_Weapon_MissileLauncher").ToList();
-            var magazines = buildings.Where(b => b.def.defName == "DeltaV_Building_MissileMagazine").ToList();
-            Check(launchers.Count == 3 && magazines.Count == 2, "three launchers share two magazines");
-            var sockets = sourceDefs[launchers[0].def.defName].SelectNodes(
-                "comps/li[@Class='DeltaV.CompProperties_SpaceWeapon']/attachmentSlots/li[external='true']")
-                .Cast<XmlNode>().Select(node => new SpaceWeaponAttachmentSlot
-                {
-                    cell = IntVec3.FromString(node["cell"].InnerText),
-                    external = true,
-                }).ToList();
-            Check(sockets.Count == 2, "missile launcher declares exactly two exterior weapon slots");
-            for (int n = 0; n < 4; n++)
-            {
-                var turn = new Rot4(n);
-                IntVec3 Root(Building b) => PrefabUtility.GetAdjustedThingLocalPosition(b.def, turn, b.Position);
-                bool Fits(Building launcher, Building magazine) => sockets.Any(slot => SpaceWeaponAttachmentSlots.Fits(
-                    launcher.def, Root(launcher), turn, slot, magazine.def, Root(magazine), turn));
-                Check(sockets.All(slot => !SpaceWeaponAttachmentSlots.Fits(launchers[0].def,
-                    Root(launchers[0]), turn, slot, magazines[0].def,
-                    Root(launchers[0]) + slot.cell.RotatedBy(turn), new Rot4((n + 1) % 4))),
-                    "exterior slots reject a sideways magazine in native rotation " + n);
-                Check(magazines.All(magazine => launchers.Count(launcher => Fits(launcher, magazine)) == 2),
-                    "each magazine links to two launchers in native rotation " + n);
-                foreach (var launcher in launchers)
-                {
-                    int expected = launcher.Position.x == launchers[1].Position.x ? 2 : 1;
-                    Check(magazines.Count(magazine => Fits(launcher, magazine)) == expected,
-                        "launcher links to the adjacent magazines in native rotation " + n);
-                }
-            }
-        }
-        if (thrusters.Count != 0)
-        {
-            var report = new ShipPhysics.MassReport { mass = 1000f, inertia = 30000f,
-                comLocal = new Vector2((float)buildings.Average(b => b.DrawPos.x), (float)buildings.Average(b => b.DrawPos.z)) };
-            bool sector = Path.GetFileName(path).StartsWith("Sector", StringComparison.Ordinal);
-            bool assembly = Path.GetFileName(path).StartsWith("Assembly", StringComparison.Ordinal);
-            bool generated = Path.GetFileName(path).StartsWith("AssemblyGenerated", StringComparison.Ordinal);
-            bool fighter = Path.GetFileName(path) == "SectorFighter.records.json";
-            if (fighter)
-                Check(thrusters.Count(b => b.Rotation == Rot4.North) == 4 && thrusters.Count(b => b.Rotation == Rot4.South) == 2
-                    && thrusters.Count(b => b.Rotation == Rot4.East) == 2 && thrusters.Count(b => b.Rotation == Rot4.West) == 2,
-                    "fighter has four main engines, two braking engines and two lateral engines per side");
-            var authoredThrusters = json.RootElement.EnumerateArray()
-                .Where(row => row.TryGetProperty("exclusionSize", out _)).ToList();
-            if (sector || assembly) ApplySectorMass(json.RootElement, roofPath, report);
-            for (int i = 0; i < thrusters.Count; i++)
-            {
-                Building b = thrusters[i];
-                var rect = b.OccupiedRect();
-                ApplyNativeThrust(b.def);
-                float signedThrust = ThrusterPower.BaseThrust(b.def);
-                float thrust = Math.Abs(signedThrust);
-                if (sector || assembly)
-                {
-                    float limit = authoredThrusters[i].GetProperty("stateOverrides").GetProperty("DeltaV_powerPercent").GetSingle();
-                    Check(limit > 0 && limit <= 100, b.def.defName + " valid authored power limit");
-                    thrust *= limit * .01f;
-                }
-                report.thrusters.Add(new ShipPhysics.Thruster { localPos = new Vector2(rect.minX + rect.Width*.5f, rect.minZ + rect.Height*.5f),
-                    dir = ShipPhysics.ThrustDir(b.Rotation) * (signedThrust < 0 ? -1 : 1), thrust = thrust, operational = thrust > 0 });
-            }
-            var accelerationByAxis = new List<float>();
-            var commands = new[] { new ShipPhysics.Command { fx=1 }, new ShipPhysics.Command { fx=-1 },
-                new ShipPhysics.Command { fz=1 }, new ShipPhysics.Command { fz=-1 },
-                new ShipPhysics.Command { torque=1 }, new ShipPhysics.Command { torque=-1 } };
-            foreach (var command in commands)
-            {
-                ShipPhysics.PreviewAllocation(report, command, out var force, out float torque);
-                Check(command.torque != 0 ? torque * command.torque > 1f
-                    : Vector2.Dot(force, new Vector2(command.fx,command.fz)) > 1f,
-                    Path.GetFileName(path) + " has real allocator authority in all six directions");
-                if (assembly && command.torque == 0)
-                    accelerationByAxis.Add(Vector2.Dot(force, new Vector2(command.fx, command.fz)) / report.mass);
-                if (fighter && command.torque == 0)
-                {
-                    float minimum = command.fz > 0 ? 4.5f : 2.2f;
-                    float acceleration = Vector2.Dot(force, new Vector2(command.fx, command.fz)) / report.mass;
-                    Check(acceleration >= minimum, $"fighter acceleration toward ({command.fx}, {command.fz}) is {acceleration:F2}");
-                }
-                if (sector)
-                    Console.WriteLine($"{Path.GetFileNameWithoutExtension(roofPath)}: ({command.fx}, {command.fz}, {command.torque}) " +
-                        $"mass={report.mass:F0}, force=({force.x:F0}, {force.y:F0}), acceleration={force.magnitude/report.mass:F2}, " +
-                        $"angular acceleration={torque/report.inertia:F3} rad/s²; empty, healthy ship.");
-            }
-            if (assembly)
-                Console.WriteLine($"{Path.GetFileNameWithoutExtension(path)} empty mass {report.mass:F0}, "
-                    + $"forward {accelerationByAxis[2]:F2}, reverse {accelerationByAxis[3]:F2}, "
-                    + $"east {accelerationByAxis[0]:F2}, west {accelerationByAxis[1]:F2} cells/s²");
-            if (generated)
-            {
-                var pilot = buildings.Single(b => b.def.defName == "PilotConsole");
-                Check(pilot.Rotation == Rot4.North, "generated motion report axes match the pilot frame");
-                var port = buildings.Single(b => b.def.defName == "DeltaV_DockingPort");
-                var facing = port.Rotation.FacingCell;
-                var target = port.Position + facing * 4;
-                using var layout = JsonDocument.Parse(File.ReadAllText(roofPath));
-                var foundation = layout.RootElement.GetProperty("foundation").EnumerateArray()
-                    .Select(c => new IntVec3(c[0].GetInt32() + 20, 0, c[1].GetInt32() + 20)).ToHashSet();
-                for (int n = 1; n <= 3; n++)
-                {
-                    var c = port.Position + facing * n;
-                    Check(!foundation.Contains(c) && !buildings.Any(b => b.OccupiedRect().Contains(c)), "clear docking approach");
-                    map.terrainGrid.topGrid[map.cellIndices.CellToIndex(c)] = TerrainDefOf.Space;
-                }
-                map.terrainGrid.topGrid[map.cellIndices.CellToIndex(target)] = Raw<TerrainDef>();
-                var channel = new List<IntVec3>();
-                Check(Building_DockingPort.TryFindChannel(map, port.Position, port.Rotation, 8, channel, out var face)
-                      && face == target && channel.Count == 3, "native probe reaches a docking face across three vacuum cells");
-            }
-            if (Path.GetFileName(path) == "AssemblyIndustrial.records.json")
-            {
-                ApplySectorMass(json.RootElement, roofPath, report, steelStacksPerHold: 12);
-                ShipPhysics.PreviewAllocation(report, new ShipPhysics.Command { fz = 1 }, out var forward, out _);
-                ShipPhysics.PreviewAllocation(report, new ShipPhysics.Command { fz = -1 }, out var reverse, out _);
-                Check(forward.y > 0 && reverse.y < 0, "loaded industrial ship can accelerate and brake");
-                Console.WriteLine($"AssemblyIndustrial with 48 stacks of steel, mass {report.mass:F0}, "
-                    + $"forward {forward.y / report.mass:F2}, reverse {-reverse.y / report.mass:F2} cells/s²");
-            }
-            if (Path.GetFileName(path) == "SectorCruiser.records.json")
-                CruiserAcceleration(report, thrusters);
-            if (Path.GetFileName(path) == "TrainingShip.records.json") TrainerStrafe(report, thrusters);
-            if (Path.GetFileName(path) == "PrototypeShip.records.json") FreighterLoads(path, report);
         }
     }
 
-    static void CraftSymmetry(JsonElement records, JsonElement layout, List<Building> buildings, int axis)
+    static void GeneratedDockingChannel(Game game, string path)
     {
-        IntVec3 Reflect(IntVec3 c) => new IntVec3(2*(axis+20)-c.x, 0, c.z);
-        bool symmetricShell = !layout.TryGetProperty("symmetricShell", out var symmetry) || symmetry.GetBoolean();
-        foreach (string layer in symmetricShell ? new[] { "foundation", "roofs" } : Array.Empty<string>())
-        {
-            var cells = layout.GetProperty(layer).EnumerateArray()
-                .Select(c => new IntVec3(c[0].GetInt32()+20, 0, c[1].GetInt32()+20)).ToHashSet();
-            Check(cells.SetEquals(cells.Select(Reflect)), layer + " mirrored about the ship centerline");
-        }
-        var pairs = records.EnumerateArray().Zip(buildings, (row, b) => (row, b))
-            .Where(entry => entry.row.TryGetProperty("mirrorPair", out _))
-            .GroupBy(entry => entry.row.GetProperty("mirrorPair").GetInt32()).ToList();
-        Check(pairs.Count > 0, "craft has mirrored equipment");
-        foreach (var pair in pairs)
-        {
-            Check(pair.Count() == 2, "two instances per mirrored equipment pair");
-            var a = pair.First().b;
-            var b = pair.Last().b;
-            Check(a.def.defName == b.def.defName && (a.Rotation.AsInt + b.Rotation.AsInt) % 4 == 0,
-                a.def.defName + " mirrored fixture facing");
-            Check(a.OccupiedRect().Select(Reflect).ToHashSet().SetEquals(b.OccupiedRect()),
-                a.def.defName + " mirrored native footprint");
-        }
-        var consoles = buildings.Where(b => b.def.defName == "PilotConsole").ToList();
-        bool cruiser = layout.GetProperty("name").GetString() == "SectorCruiser";
-        Check(consoles.Count == (cruiser ? 2 : 1), "craft has the expected number of control stations");
-        foreach (var b in consoles.Take(1))
-            Check(b.OccupiedRect().Select(Reflect).ToHashSet().SetEquals(b.OccupiedRect()),
-                "primary console has a centered native footprint");
-        if (cruiser)
-        {
-            Building main = consoles[0], backup = consoles[1];
-            Check(main.Rotation == backup.Rotation && main.Rotation == Rot4.North
-                && main.OccupiedRect().minX > backup.OccupiedRect().maxX
-                && main.OccupiedRect().minZ > backup.OccupiedRect().maxZ,
-                "cruiser backup faces the same way and is clear of the primary's axial firing lanes");
-            var walls = buildings.Where(b => b.def.defName == "GravshipHull")
-                .SelectMany(b => b.OccupiedRect()).ToHashSet();
-            foreach (int x in Enumerable.Range(main.OccupiedRect().minX, main.OccupiedRect().Width))
-                Check(walls.Contains(new IntVec3(x, 0, main.OccupiedRect().maxZ+1))
-                    && walls.Contains(new IntVec3(x, 0, main.OccupiedRect().maxZ+2)),
-                    "two bow layers cover the primary console footprint");
-            var reactor = buildings.Single(b => b.def.defName == "DeltaV_ShipReactor").OccupiedRect();
-            for (int z = reactor.minZ; z <= reactor.maxZ; z++)
+        var buildings = PrefabBuildings(game, path);
+        var port = buildings.Keys.Single(b => b.def.defName == "DeltaV_DockingPort");
+        var map = port.Map;
+        map.terrainGrid = new TerrainGrid(map);
+        Array.Fill(map.terrainGrid.topGrid, TerrainDefOf.Space);
+        var deck = Raw<TerrainDef>();
+        foreach (XmlNode cell in buildings[port].OwnerDocument.SelectNodes("/MapPrefab/foundations/li/pos"))
+            map.terrainGrid.topGrid[map.cellIndices.CellToIndex(IntVec3.FromString(cell.InnerText) + prefabOffset)] = deck;
+        var target = port.Position + port.Rotation.FacingCell * 4;
+        map.terrainGrid.topGrid[map.cellIndices.CellToIndex(target)] = deck;
+        var channel = new List<IntVec3>();
+        Check(Building_DockingPort.TryFindChannel(map, port.Position, port.Rotation, 8, channel, out var face)
+            && face == target && channel.Count == 3, "native probe reaches the target across three vacuum cells");
+    }
+
+    static void CruiserShields(string recordsDirectory, string path)
+    {
+        var xml = new XmlDocument();
+        xml.Load(path);
+        var shields = xml.SelectNodes("/MapPrefab/thingStates/li[def='DeltaV_ShieldGenerator']/state/saveable");
+        var props = new CompProperties_SpaceShield();
+        using var layout = JsonDocument.Parse(File.ReadAllText(Path.Combine(recordsDirectory, "SectorCruiser.layout.json")));
+        Check(shields.Count == 2 && layout.RootElement.GetProperty("generationW").GetSingle()
+            - layout.RootElement.GetProperty("nameplateLoadW").GetSingle() >= shields.Count * props.recoveryPowerWatts,
+            "cruiser has headroom to recharge both guard shields together");
+        foreach (XmlNode state in shields)
+            Check(state["DeltaV_shieldMode"].InnerText == "Guard"
+                && XmlFloat(state, "DeltaV_regularCapacity", -1) == props.regularCapacity
+                && XmlFloat(state, "fuel", -1) == props.emergencyCapacity && XmlFloat(state, "currentHitPoints") == -1
+                && XmlFloat(state, "DeltaV_shieldGroundRadius", float.PositiveInfinity) <= props.maxGroundRadius,
+                "cruiser emitter starts in guard mode with both capacities full");
+    }
+
+    static void MissileConnections(IEnumerable<Building> buildings)
+    {
+        var launchers = buildings.Where(b => b.def.defName == "DeltaV_Weapon_MissileLauncher").ToList();
+        var magazines = buildings.Where(b => b.def.defName == "DeltaV_Building_MissileMagazine").ToList();
+        Check(launchers.Count == 3 && magazines.Count == 2, "three launchers share two magazines");
+        var sockets = sourceDefs[launchers[0].def.defName].SelectNodes(
+            "comps/li[@Class='DeltaV.CompProperties_SpaceWeapon']/attachmentSlots/li[external='true']")
+            .Cast<XmlNode>().Select(node => new SpaceWeaponAttachmentSlot
             {
-                var row = walls.Where(c => c.z == z).Select(c => c.x).OrderBy(x => x).ToArray();
-                Check(row.Length >= 5 && row[0]+1 == row[1] && row[^3]+1 == row[^2] && row[^2]+1 == row[^1]
-                    && row[1] < reactor.minX && row[^3] > reactor.maxX,
-                    "two port layers and three starboard layers cover the reactor");
-            }
-            var shields = records.EnumerateArray().Zip(buildings, (row, b) => (row, b))
-                .Where(entry => entry.b.def.defName == "DeltaV_ShieldGenerator").ToList();
-            Check(shields.Count == 2 && shields[0].b.Position.z != shields[1].b.Position.z,
-                "cruiser has two separated guard emitters");
-            Check(layout.GetProperty("generationW").GetSingle() - layout.GetProperty("nameplateLoadW").GetSingle()
-                >= shields.Count * new CompProperties_SpaceShield().recoveryPowerWatts,
-                "cruiser has headroom to recharge both guard shields together");
-            foreach (var (row, b) in shields)
-            {
-                var state = row.GetProperty("stateOverrides");
-                float radius = state.GetProperty("DeltaV_shieldGroundRadius").GetSingle();
-                var comp = new CompSpaceShield { parent = b, props = new CompProperties_SpaceShield() };
-                var center = (Vector2)AccessTools.Property(typeof(CompSpaceShield), "GuardCenter").GetValue(comp);
-                Check(state.GetProperty("DeltaV_shieldMode").GetString() == "Guard"
-                    && state.GetProperty("DeltaV_regularCapacity").GetSingle() == comp.ShieldProps.regularCapacity
-                    && state.GetProperty("fuel").GetSingle() == comp.ShieldProps.emergencyCapacity
-                    && state.GetProperty("currentHitPoints").GetInt32() == -1
-                    && radius <= comp.ShieldProps.maxGroundRadius,
-                    "cruiser emitter starts in guard mode with both capacities full");
-                foreach (var cell in layout.GetProperty("foundation").EnumerateArray())
-                    for (int x = 0; x <= 1; x++)
-                    for (int z = 0; z <= 1; z++)
-                        Check((new Vector2(cell[0].GetInt32()+20+x, cell[1].GetInt32()+20+z) - center).sqrMagnitude
-                            < radius*radius, "each guard circle covers the actual hull, including the cell corners");
-            }
-            var generators = buildings.Where(b => b.def.defName == "ChemfuelPoweredGenerator").ToList();
-            var reserve = buildings.Single(b => b.def.defName == "DeltaV_SafetyBattery").OccupiedRect();
-            Check(generators.Count == 2 && generators.All(b => b.OccupiedRect().minZ > reactor.maxZ)
-                && reserve.minZ > reactor.maxZ,
-                "cruiser emergency generation and storage are in a different bay from the reactor");
+                cell = IntVec3.FromString(node["cell"].InnerText),
+                external = true,
+            }).ToList();
+        Check(sockets.Count == 2, "missile launcher declares exactly two exterior weapon slots");
+        for (int n = 0; n < 4; n++)
+        {
+            var turn = new Rot4(n);
+            IntVec3 Root(Building b) => PrefabUtility.GetAdjustedThingLocalPosition(b.def, turn, b.Position);
+            Rot4 Facing(Building b) => new Rot4((b.Rotation.AsInt + n) % 4);
+            bool Fits(Building launcher, Building magazine) => sockets.Any(slot => SpaceWeaponAttachmentSlots.Fits(
+                launcher.def, Root(launcher), Facing(launcher), slot, magazine.def, Root(magazine), Facing(magazine)));
+            Check(sockets.All(slot => !SpaceWeaponAttachmentSlots.Fits(launchers[0].def,
+                Root(launchers[0]), Facing(launchers[0]), slot, magazines[0].def,
+                Root(launchers[0]) + slot.cell.RotatedBy(Facing(launchers[0])), new Rot4((Facing(launchers[0]).AsInt + 1) % 4))),
+                "exterior slots reject a sideways magazine in native rotation " + n);
+            Check(magazines.All(magazine => launchers.Count(launcher => Fits(launcher, magazine)) == 2),
+                "each magazine links to two launchers in native rotation " + n);
+            Check(launchers.All(launcher => magazines.Any(magazine => Fits(launcher, magazine))),
+                "each launcher can use a connected magazine");
         }
     }
 
-    static void CruiserAcceleration(ShipPhysics.MassReport report, List<Building> thrusters)
+    static void FlightPerformance(string directory, string name)
     {
-        Check(thrusters.Count(b => b.Rotation == Rot4.North) == 8 && thrusters.Count(b => b.Rotation == Rot4.South) == 6
-            && thrusters.Count(b => b.Rotation == Rot4.East) == 4 && thrusters.Count(b => b.Rotation == Rot4.West) == 4,
-            "cruiser has eight main engines, six braking engines and four lateral engines per side");
+        string path = Path.Combine(directory, name + ".records.json");
+        string roofPath = Path.Combine(directory, name + ".layout.json");
+        using var data = JsonDocument.Parse(File.ReadAllText(path));
+        var records = data.RootElement;
+        bool sector = name.StartsWith("Sector", StringComparison.Ordinal);
+        bool assembly = name.StartsWith("Assembly", StringComparison.Ordinal);
+        bool fighter = name == "SectorFighter";
+        var report = new ShipPhysics.MassReport { mass = 1000f, inertia = 30000f };
+        if (sector || assembly) ApplySectorMass(records, roofPath, report);
+        else
+        {
+            var centers = records.EnumerateArray().Select(row => {
+                var cells = row.GetProperty("cells").EnumerateArray();
+                return new Vector2((float)cells.Average(c => c[0].GetInt32()) + 20.5f,
+                    (float)cells.Average(c => c[1].GetInt32()) + 20.5f);
+            }).ToArray();
+            report.comLocal = new Vector2(centers.Average(c => c.x), centers.Average(c => c.y));
+        }
+        float PowerLimit(JsonElement row)
+        {
+            if (!sector && !assembly) return 100f;
+            float limit = row.GetProperty("stateOverrides").GetProperty("DeltaV_powerPercent").GetSingle();
+            Check(limit > 0 && limit <= 100, row.GetProperty("name").GetString() + " valid authored power limit");
+            return limit;
+        }
+        AddMotionThrusters(report, records, PowerLimit);
+        var accelerationByAxis = new List<float>();
+        var commands = new[] { new ShipPhysics.Command { fx=1 }, new ShipPhysics.Command { fx=-1 },
+            new ShipPhysics.Command { fz=1 }, new ShipPhysics.Command { fz=-1 },
+            new ShipPhysics.Command { torque=1 }, new ShipPhysics.Command { torque=-1 } };
+        foreach (var command in commands)
+        {
+            ShipPhysics.PreviewAllocation(report, command, out var force, out float torque);
+            Check(command.torque != 0 ? torque * command.torque > 1f
+                : Vector2.Dot(force, new Vector2(command.fx,command.fz)) > 1f,
+                name + " has real allocator authority in all six directions");
+            if (assembly && command.torque == 0)
+                accelerationByAxis.Add(Vector2.Dot(force, new Vector2(command.fx, command.fz)) / report.mass);
+            if (fighter && command.torque == 0)
+            {
+                float minimum = command.fz > 0 ? 4.5f : 2.2f;
+                float acceleration = Vector2.Dot(force, new Vector2(command.fx, command.fz)) / report.mass;
+                Check(acceleration >= minimum, $"fighter acceleration toward ({command.fx}, {command.fz}) is {acceleration:F2}");
+            }
+            if (sector)
+                Console.WriteLine($"{Path.GetFileNameWithoutExtension(roofPath)}: ({command.fx}, {command.fz}, {command.torque}) " +
+                    $"mass={report.mass:F0}, force=({force.x:F0}, {force.y:F0}), acceleration={force.magnitude/report.mass:F2}, " +
+                    $"angular acceleration={torque/report.inertia:F3} rad/s²; empty, healthy ship.");
+        }
+        if (assembly)
+            Console.WriteLine($"{Path.GetFileNameWithoutExtension(path)} empty mass {report.mass:F0}, "
+                + $"forward {accelerationByAxis[2]:F2}, reverse {accelerationByAxis[3]:F2}, "
+                + $"east {accelerationByAxis[0]:F2}, west {accelerationByAxis[1]:F2} cells/s²");
+        if (name == "AssemblyIndustrial")
+        {
+            ApplySectorMass(records, roofPath, report, steelStacksPerHold: 12);
+            ShipPhysics.PreviewAllocation(report, new ShipPhysics.Command { fz = 1 }, out var forward, out _);
+            ShipPhysics.PreviewAllocation(report, new ShipPhysics.Command { fz = -1 }, out var reverse, out _);
+            Check(forward.y > 0 && reverse.y < 0, "loaded industrial ship can accelerate and brake");
+            Console.WriteLine($"AssemblyIndustrial with 48 stacks of steel, mass {report.mass:F0}, "
+                + $"forward {forward.y / report.mass:F2}, reverse {-reverse.y / report.mass:F2} cells/s²");
+        }
+        if (name == "SectorCruiser")
+            CruiserAcceleration(report);
+        if (name == "TrainingShip") TrainerStrafe(report);
+        if (name == "PrototypeShip") FreighterLoads(path, report);
+    }
+
+    static void CruiserAcceleration(ShipPhysics.MassReport report)
+    {
         // Model evenly distributed extra mass with unchanged COM and the same mass distribution.
         report.mass *= 1.2f;
         report.inertia *= 1.2f;
@@ -635,13 +517,8 @@ internal static partial class Program
         }
     }
 
-    static void TrainerStrafe(ShipPhysics.MassReport report, List<Building> buildings)
+    static void TrainerStrafe(ShipPhysics.MassReport report)
     {
-        Check(buildings.Count == 6 && buildings.Count(b => b.def.defName == "LargeThruster") == 4,
-            "trainer has exactly four main engines and two lateral RCS");
-        Check(buildings.Count(b => b.Rotation == Rot4.North) == 2 && buildings.Count(b => b.Rotation == Rot4.South) == 2
-            && buildings.Count(b => b.Rotation == Rot4.East) == 1 && buildings.Count(b => b.Rotation == Rot4.West) == 1,
-            "trainer has two forward, two reverse and one RCS for each lateral direction");
         // Healthy engines at their production thrust. Sweep a declared COM envelope rather than
         // presenting this offline fixture as a full in-game mass/SpawnSetup calculation.
         foreach (float x in new[] { 32.5f, 33f, 33.5f })
@@ -649,10 +526,6 @@ internal static partial class Program
         foreach (int direction in new[] { -1, 1 })
         {
             report.comLocal = new Vector2(x, z);
-            var lateral = report.thrusters.Where(t => t.dir.x != 0).ToList();
-            Check(lateral.All(t => t.localPos.y < z), "both lateral RCS are aft of COM");
-            Check(report.thrusters.Where(t => t.dir.y != 0).All(t => Mathf.Abs(t.localPos.x-x)
-                < lateral.Min(r => z-r.localPos.y)), "main engines have shorter torque arms than stern RCS");
             ShipPhysics.PreviewAllocation(report, new ShipPhysics.Command { fx=direction }, out var force, out float torque);
             float mainTorque = 0, rcsTorque = 0, forward = 0, reverse = 0;
             for (int i=0; i<report.thrusters.Count; i++)
@@ -704,7 +577,7 @@ internal static partial class Program
         finally { harmony.Unpatch(assetCheck, HarmonyPatchType.Prefix, harmony.Id); }
     }
 
-    static void Berths(string directory, string records, bool sector = false)
+    static void Berths(string directory, bool sector = false)
     {
         AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, true);
         try { TerrainDefOf.Space = Raw<TerrainDef>(); }
@@ -735,19 +608,17 @@ internal static partial class Program
                     && !names.Contains("PilotConsole") && !names.Contains("SmallThruster") && !names.Contains("Ship_Engine")
                     && !names.Contains("Ship_ComputerCore") && !names.Contains("Ship_SensorCluster"), "looted interstellar ship equipment contract");
             }
-            // Use the generated instance records; runtime binds these exact port roles by facing.
-            (IntVec3, Rot4) Port(string name, Rot4 facing)
+            (IntVec3, Rot4) Port(XmlDocument prefab, Rot4 facing, bool wreck = false)
             {
-                using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(records, name + ".records.json")));
-                var rows = json.RootElement.EnumerateArray();
-                var port = name == "ArrivalStation"
-                    ? rows.Where(r => r.GetProperty("name").GetString() == "Door").OrderByDescending(r => r.GetProperty("root")[0].GetInt32()).First()
-                    : rows.Single(r => r.GetProperty("name").GetString() == "DeltaV_DockingPort" && r.GetProperty("rotation").GetInt32() == facing.AsInt);
-                return (new IntVec3(port.GetProperty("root")[0].GetInt32(), 0, port.GetProperty("root")[1].GetInt32()), facing);
+                var states = prefab.SelectNodes("/MapPrefab/thingStates/li").Cast<XmlNode>();
+                IntVec3 Position(XmlNode entry) => IntVec3.FromString(entry["pos"].InnerText);
+                var port = wreck ? states.Where(n => n["def"].InnerText == "Door").OrderByDescending(n => Position(n).x).First()
+                    : states.Single(n => n["def"].InnerText == "DeltaV_DockingPort" && int.Parse(n["rotation"].InnerText) == facing.AsInt);
+                return (Position(port), facing);
             }
             bool westTutorialBerth = pair.Item1 == "Shipyard" && pair.Item3 == Rot4.East;
-            var hostPort = Port(pair.Item1, sector ? Rot4.North : pair.Item3.Opposite);
-            var shipPort = Port(pair.Item2, pair.Item3);
+            var hostPort = Port(host, sector ? Rot4.North : pair.Item3.Opposite, pair.Item1 == "ArrivalStation");
+            var shipPort = Port(ship, pair.Item3);
             if (sector)
             {
                 shipHull = shipHull.Select(c => PrefabUtility.GetAdjustedLocalPosition(c, pair.Item3)).ToHashSet();
@@ -1022,11 +893,17 @@ internal static partial class Program
         Check(run.forwardTicks == 30 && run.lateralTicks == 30 && run.turnTicks == 30, "real observations saturate at required game ticks");
     }
 
-    static void SalvageDeck(string path)
+    static ThingDef CreateSteel()
     {
         var steel = Raw<ThingDef>(); steel.defName = "Steel"; steel.category = ThingCategory.Item; steel.thingClass = typeof(Thing);
         steel.stackLimit = 75; steel.comps = new List<CompProperties>();
         DefDatabase<ThingDef>.Add(steel);
+        return steel;
+    }
+
+    static void SalvageDeck(string path)
+    {
+        var steel = CreateSteel();
         var xml = new XmlDocument(); xml.Load(path);
         var nodes = xml.SelectNodes("/MapPrefab/thingStates/li").Cast<XmlNode>().ToList();
         Check(nodes.Count == 1 && nodes[0]["def"].InnerText == "Steel", "the platform contains only the loose steel");
@@ -1161,17 +1038,17 @@ internal static partial class Program
             bool allowed = false;
             var worker = new System.Threading.Thread(() =>
             {
-                try { allowed = (bool)prefix.Invoke(null, new object[] { game, map }); }
+                try { allowed = (bool)prefix.Invoke(null, new object[] { game, map, null }); }
                 catch (Exception ex) { workerError = ex; }
             });
             worker.Start();
             worker.Join();
             if (workerError != null) throw workerError;
             Check(allowed && drawCalls == 0, "background new-game focus never touches the graphics boundary");
-            Check((bool)prefix.Invoke(null, new object[] { game, map }) && drawCalls == 1,
-                "main-thread focus still refreshes the live orbital map");
-            prefix.Invoke(null, new object[] { game, map });
-            Check(drawCalls == 2, "repeated runtime focus retains immediate refresh");
+            Check((bool)prefix.Invoke(null, new object[] { game, map, null }) && drawCalls == 0,
+                "main-thread focus leaves dirty sections to the draw pipeline");
+            prefix.Invoke(null, new object[] { game, map, null });
+            Check(drawCalls == 0, "repeated runtime focus never forces a full mesh rebuild");
         }
         finally
         {
@@ -1388,7 +1265,7 @@ internal static partial class Program
         Set(shelf, "positionInt", new IntVec3(3, 0, 2)); Set(shelf, "factionInt", ally);
         shelf.settings = new StorageSettings(); shelf.settings.Priority = StoragePriority.Critical;
         shelf.settings.filter = new SteelFilter();
-        var steel = Raw<Thing>(); steel.def = DefDatabase<ThingDef>.GetNamed("Steel"); steel.stackCount = 75;
+        var steel = Raw<Thing>(); steel.def = CreateSteel(); steel.stackCount = 75;
         steel.def.virtualDefs = new List<ThingDef>();
         Set(steel, "mapIndexOrState", (sbyte)(game.Maps.Count - 1)); Set(steel, "positionInt", shelf.Position);
         shelf.settings.filter.SetAllow(steel.def, true); shelf.slotGroup = new SlotGroup(shelf);

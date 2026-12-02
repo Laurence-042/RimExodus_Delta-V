@@ -9,13 +9,21 @@
 
 `NpcRetreatRegression/run.ps1 -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>` 默认全套包括 `NonCombatCruiseChecks.cs`：无敌舰快照早退与首次／零推力基线、敌舰进出、展示读取不检查硬件、实执行重新检查动力，以及批内距离复用／当前位姿／失效和恢复门槛。舰队专项另由 `FleetFormationChecks.cs` 检查不限数量的布局、可调船壳净距、真实主舰而非共享容器几何、前后软排位、静止保持航向和运动平滑转向；`FleetCommandTreeChecks.cs` 检查跨 Personnel／飞船类型关系及布局净距随树操作保持；`FleetLaunchFollowerChecks.cs` 检查共享人员出口不做排他预约；`FleetBehaviorGraphChecks.cs` 检查内建目录图、各行为组独立目标／距离、递归用户覆盖、Scribe 复制／粘贴及逐引用失效回退；`ShipControlSlotChecks.cs` 从玩家控制器的确定性齐射意图运行真实控制 tick，并观察从舰提交给 `SpaceWeaponService.ApplyControl` 的命令，成对检查协同／无视敌人、舰队自动任务门禁、主副组、纯瞄准和会话清理；同时断言手动火控不创建机动且保持普通编队航行对象，自动策略的跟随机动与协同火控资格互相独立，相同机动不重建 MPC，切换为手动火控会淘汰旧策略输出，不再以内部方法调用关系或规划器字典代替行为验收；`FireControlContractChecks.cs` 检查火控命令不携带舰队专用安全标志、整船开关下自动火控拒绝同阵营挡线且手动火控不增加跨船门禁；`PawnSpaceflightChecks.cs` 检查人员支持自动火控、把共同目标换算到本地图并调用真实武器、纯自动瞄准复用手控四向转身且只在当前命令 tick 压过原版空闲旋转、自动射击使用整船安全门禁、硬对接参考所有权、共同升格自动征召与活动飞行空闲自动解征召门禁。这是 1.6 DLL 的离线场景检查，两版编译及游戏内验收分别记录。
 
+### 离线功能回归的并行运行
+
+**日常验证优先并行运行。** 直接运行相关功能专项，默认最多同时执行 4 个场景。PowerShell 入口用 `-Jobs` 调整并发数。失败后在同一专项追加 `-Case 场景名` 单独复跑，也可选择多项，例如 `-EvaOnly -Case eva-cargo,eva-focus -Jobs 2`。排查执行顺序或资源争用时使用 `-Jobs 1` 做串行对照。直接运行 CombatStrategy 或 GuardShield 项目时，在 `dotnet run` 参数末尾使用 `-- --jobs=2 --case=场景名`。
+
+每个选中的场景使用独立进程和临时目录。父进程等到所有场景结束，逐项报告通过、失败或超时，有失败时返回非零。终端输出本轮日志目录，其中每个场景有一个同名日志。功能回归脚本每次调用生成独立的构建目录，同一专项也可以同时启动两轮。独立计时基准、审计导出和教程的 `-CompileOnly` 保留各自的输出约定。交战位置功能回归的 `position-*.json` 随各场景日志保存在本轮目录中。
+
+在仓库根目录运行 `./scripts/NpcRetreatRegression/run.ps1 -FleetOnly -GameRoot <1.6 游戏目录> -HarmonyPath <net8.0 的 0Harmony.dll>` 即可并行验证舰队。终端会打印 `Fleet logs` 目录，打开其中的 `<场景名>.log` 可查看断言和异常。例如，追加 `-Case launch-gate` 复跑起飞门禁。舰队场景超时为 120 秒，`-FleetCase` 和 `-FleetJobs` 仍可使用。全部场景名见 [FleetRegressionCases.cs](NpcRetreatRegression/FleetRegressionCases.cs)。
+
 `MapTransitionBoundaryChecks.cs` 随 `NpcRetreatRegression` 默认全套运行，核对统一地图事务入口、外部 `CurrentMap` 交接、连续相机恢复、REF 原样宿主 identity 计划、非聚焦显示开关分别进入 REF 原样地图和 REF 自定义船壳路径，以及共享搬运核心的事务门禁；同时断言该开关不控制宿主帧。它只验证生产接线和离线边界，不替代两版游戏内镜头连续性验收。
 
 `ShipCapabilityChecks.cs` 同时读取 1.6／1.7 跳帮艇 Def，确认其继承原版穿梭机的地形承载与科技要求，同时保留专属建造工时、材料造价、质量、飞行及战术组件。
 
 `ShuttleLifecycleChecks.cs` 的战略地址专项验证口袋图不取得 world tile、确认时冻结来源、`TryLaunch` 提交一致，以及按源 Map／原版运输组登记的短期离图地址只能消费一次并会在 2500 tick 后惰性清理；同时覆盖空 worldtile 的多舰目的地枚举、逐舰身份到达重解析及 Delta-V 口袋图不被 `ShipJob_Arrive` 改投宿主图。`EnvironmentLayerChecks.cs` 对两版真实 `FlyShipLeaving.LeaveMap` IL 断言最终 `TravellingTransporters` 来源也进入同一地址服务，并确认逐舰选项和运输船到达补丁目标在当前程序集上存在；真实 `FloatMenuOption` 依赖游戏 UI 运行时，丢失选项移除与逐舰落格交互留给游戏内验收。
 
-隔离微基准在已编译的同一驱动上设置环境变量 `DELTAV_CRUISE_BENCHMARK=1`，然后运行 `dotnet Source/obj/NpcRetreatRegression/NpcRetreatRegression.dll <1.6 Managed目录>`；正式全套不设该变量。旧 DLL 与新 DLL 分目录运行，各自预热三轮、串行计时三轮，比较时统一关闭分层编译（`DOTNET_TieredCompilation=0`）。原始输出在忽略目录 `Source/obj/NonCombatCruiseBaseline/`，场景、结果与限制集中于[轮询审计](../doc/轮询审计.md#非战斗巡航前三项优化2026-11-18)。
+隔离微基准在已编译的同一驱动上设置环境变量 `DELTAV_CRUISE_BENCHMARK=1`，然后运行 `dotnet <本轮构建目录>/NpcRetreatRegression.dll <1.6 Managed目录> <1.6 游戏目录>`；正式全套不设该变量。旧 DLL 与新 DLL 分目录运行，各自预热三轮、串行计时三轮，比较时统一关闭分层编译（`DOTNET_TieredCompilation=0`）。原始输出在忽略目录 `Source/obj/NonCombatCruiseBaseline/`，场景、结果与限制集中于[轮询审计](../doc/轮询审计.md#非战斗巡航前三项优化2026-11-18)。
 
 `NpcRetreatRegression/run.ps1 -CombatManeuverOnly -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>`：生产持续意图／飞行参考／MPC／真实分配与积分的三分钟闭环，覆盖周期刹车、无收益反向、强轴／弱转向、显式朝向、途中动力下降、极区参考导数、旋转预测模型，以及 AI 日志逐 tick 对拍和设置 Scribe。`MOTION_PERF` 输出规划、QP 和驾驶总耗时；旧 DLL 基线与最新结果集中在[持续机动重构记录](../doc/持续战斗机动重构计划.md)。无武器闭环和独立火力约束检查不能替代实弹交火验收。
 
@@ -25,17 +33,17 @@
 - `NpcRetreatRegression/run.ps1 -EngagementRegression`：冻结几何的三分钟占位、共用策略配置、风险曲线、单发相对碰撞速度、暂时冷却和供电／弹药门禁，以及真实混装武器／防护改变评分与规划方位。该运动专项不发射实弹。
 - `NpcRetreatRegression/run.ps1 -EngagementBattle`：实际火控、发射、激光碰撞和原版建筑／基架毁伤下，固定方位与自动策略的成对比较；另含 2048 次原生基架拦截／破坏对照。固定目标与给定驱动，不含拓扑拆图、船员或完整电网 tick。
 - `RailgunRegression/run.ps1 -EngagementForecast`：只读毁伤对照生产碰撞与原版扣血，覆盖不同防护、单发脉冲供能、多格脚印及 2048 发分层掩体统计。
-- 编译 NPC 驱动后，直接运行 `dotnet Source/obj/NpcRetreatRegression/NpcRetreatRegression.dll <1.6 Managed目录> --engagement-fleet-regression`，串行测 1／4／12／24 舰的完整驾驶决策；可追加 `--engagement-profile-window` 获取四舰阶段剖析。有限值检查不代表性能通过，门槛比较仍需三轮串行中位数。
+- 编译 NPC 驱动后，直接运行 `dotnet <本轮构建目录>/NpcRetreatRegression.dll <1.6 Managed目录> <1.6 游戏目录> --engagement-fleet-regression`，串行测 1／4／12／24 舰的完整驾驶决策；可追加 `--engagement-profile-window` 获取四舰阶段剖析。有限值检查不代表性能通过，门槛比较仍需三轮串行中位数。
 
-新结果写到忽略目录 `Source/obj/EngagementForecast`。原 `-EngagementBaseline` 与 `--engagement-fleet-baseline` 只用于保存的旧 DLL，不能拿新实现覆盖基线；冻结参数、已通过与未过关项目统一记录在[实施计划](../doc/有利射位与交战收益规划.md#工作树实施检查点2026-11-08尚未交付)。
+实弹比较和毁伤预测的结果写入 `Source/obj/EngagementForecast`，位置回归的结果位于本轮场景目录。原 `-EngagementBaseline` 与 `--engagement-fleet-baseline` 只用于保存的旧 DLL，不能拿新实现覆盖基线；冻结参数、已通过与未过关项目统一记录在[实施计划](../doc/有利射位与交战收益规划.md#工作树实施检查点2026-11-08尚未交付)。
 
 `GuardShieldRegression/GuardShieldRegression.csproj` 直接编译生产护盾贴图裁剪算法，对拍随机覆盖、UV 范围与退化几何，并测量裁剪重建耗时；运行和验证边界见[守卫盾裁剪检查](GuardShieldRegression/README.md)。
 
-`TutorialRegression/run.ps1` 默认检查教程使用的 prefab、教学流程及委托接线，并验证地面基架主台建立 Ground FoundationShip 身份、原版 Gravship 捕获保留定制主台且不创建 SpaceObject。`-SectorOnly` 独立检查星区资源、12 个叶子类型的默认池、实装舰船和站点几何、电网、维生及泊位。用 `-Version 1.6` 或 `-Version 1.7` 选择环境，并通过 `-HarmonyPath` 传入对应的 Lib.Harmony .NET 运行时 DLL。
+`TutorialRegression/run.ps1` 默认检查教程使用的 prefab、教学流程及委托接线，并验证地面基架主台建立 Ground FoundationShip 身份、原版 Gravship 捕获保留定制主台且不创建 SpaceObject。`-SectorOnly` 独立检查星区资源、12 个叶子类型的默认池、舰船机动、电网、维生及泊位。用 `-Version 1.6` 或 `-Version 1.7` 选择环境，并通过 `-HarmonyPath` 传入对应的 Lib.Harmony .NET 运行时 DLL。
 
 `TutorialRegression/run.ps1` 默认流程包含 `EnvironmentLayerChecks.cs`：对当前版本的游戏程序集逐个解析 `Patch_SpaceEnvironment`、逆重驾驶台与 `CompLaunchable` 战略地址补丁的目标并运行生产 transpiler，断言限定的 `Map.Tile`／`Thing.Tile` 读取全部被替换、补丁目标均能解析。`-Version 1.6` 与 `-Version 1.7` 分别覆盖两版 IL；行为本身留待游戏内验收。
 
-`TutorialRegression/run.ps1 -RangeOnly` 只读取试验平台与靶舰 prefab，检查本地占地、操作格、电网、轨道链、自瞄槽位、嵌套枪械、原版数字 ID、武器／终端 Scribe、护盾预设、射界和可选课程状态。脚本读取 `Source/obj/TutorialContent/` 下的同源布局记录。正式布局由 `TutorialContent/build.py --only WeaponRange ShieldTarget` 生成。
+`TutorialRegression/run.ps1 -RangeOnly` 检查试验平台与靶舰的电网、轨道炮连接、自瞄插件、嵌套枪械、武器与终端存读档、护盾预设及射界。可用 `-Case rail-WeaponRange` 单跑轨道炮连接。正式 prefab 由 `TutorialContent/build.py --only WeaponRange ShieldTarget` 生成。
 
 `PrefabRegression/run.ps1` 默认执行原有 Scribe 回归。用 `-PrefabPath` 传一个或多个文件或目录即可检查指定 prefab，目录内递归读取 XML。默认验证 REF 环境数据及原版数字 ID。可独立组合以下要求。
 
@@ -53,7 +61,7 @@ $harmony = '<Lib.Harmony/lib/net8.0/0Harmony.dll>'
 & scripts/PrefabRegression/run.ps1 -GameRoot $game -HarmonyPath $harmony -PrefabPath Common/Prefabs/Tutorial/PrototypeShip.xml -RequireEnvironment -RequireRoofCoverage -ExpectedTemperature 21 -ExpectedVacuum 0
 ```
 
-教程内容由 [`TutorialContent/build.py`](TutorialContent/README.md) 生成正式 prefab 与同源布局图；`TutorialRegression/run.ps1` 使用 1.6 实际程序集验证占地／四向、地形承载、单侧气闸通道、操作格、电网、课程存档与信号边界、八座船用休眠舱／货架实例化、原版通讯接线、出生图重力范围与位姿存取、六推进器侧移力矩补偿／原版排气区、理论课阶段与推力证据、公共设施权限／原版搬运选址／关系扣减及资源路径，不替代新档游戏内验收。
+教程内容由 [`TutorialContent/build.py`](TutorialContent/README.md) 生成。`TutorialRegression/run.ps1` 使用所选版本的游戏程序集验证课程存档和信号、休眠舱与货架实例化、通讯、飞行控制、公共设施权限和资源路径。模块内容、供电和武器连接可直接用发布 XML 复测。飞行质量、推力和维生模拟仍使用制作记录作为输入。
 
 这些脚本不随游戏执行，也不影响游戏性能。标准构建入口是根目录的 `just build`（1.7）及 `just build 1.6`；共同地图能力的 1.7 回归走 `just test-ref`。保留 1.6 支持期间，不能仅因脚本引用 Unity 或 `Assembly-CSharp.dll` 就认定无用。
 
@@ -64,8 +72,8 @@ $harmony = '<Lib.Harmony/lib/net8.0/0Harmony.dll>'
 | `WeaponTuningRegression/run.ps1` | 当前 1.7 武器数值／伤害回归；`-OutputAudit` 扫描全部调校组合及现行盾；`-ShieldDurationAudit` 追加候选盾容／恢复、多炮齐射与间歇交火时长对照，均调用生产组件、不改游戏数值，详见其 README |
 | `RailgunRegression/run.ps1 -RailgunOnly` | 1.6 轨道炮开火、冷却存读档、共享电网扣费、欠费跳段、回收与电容混装、长炮标定；装弹机与加速段的四向占格和侧槽由两版 `TutorialRegression -RangeOnly` 验证 |
 | `RailgunRegression/run.ps1 -EquipmentOnly` | 1.6 电池隔离与短路、反应堆、货柜温控和生命周期、ASF 图形与库存、终端交易、覆盖挂件施工。地面货柜夹具用真实基架 owner 和生产 `PlaceWorker_SpaceWeaponAttachment` 验证温控模块只在声明槽位放行；交易夹具提供真实 Map 必备状态、动态物理域与信标覆盖，使用生产选船、原版信标枚举和成交复核，覆盖货源断开、主台或派系变化及库存离开信标覆盖；覆盖挂件检查用原版 `XmlInheritance` 解析真实 XML，验证两版 Def 一致、全部挂件继承 `DeltaV_SpaceWeaponAttachmentBase`，并用原版 `GenConstruct.BlocksConstruction` 核对蓝图与框架不把炮塔宿主判为阻挡，默认值对照复现阻挡 |
-| `RailgunRegression/run.ps1 -EnergyOnly` | 兼容入口，仍按顺序运行轨道炮组和设备组，并提示改用各自入口 |
-| `CombatStrategyRegression/` | 使用最小占位类型的策略、曲线与文件校验；不替代游戏运行时验证 |
+| `RailgunRegression/run.ps1 -EnergyOnly` | 兼容入口，一次选择轨道炮组和设备组，默认并行执行 |
+| `CombatStrategyRegression/` | 使用 1.6 生产 DLL 和原版运行时检查策略、曲线和 XML 往返，可用 MSBuild 属性 RimWorld16Dir 指定游戏目录；不替代游戏运行时验证 |
 | `NpcRetreatRegression/run.ps1` | 1.6 的战斗、驾驶、结构和生命周期专项；已接 REF，名称不代表只测撤退；`FoundationLifecycleChecks` 验证运行模式 Scribe／主台继任，以及 Ground→Space→Ground 时双模式设备同步且地面无 Frame；`-PlayerFlightOnly` 验证驾驶权限、显式驾驶和原版按键抑制边界、导航参考与任务替换（2026-11-02 共 72 项通过；模拟焦点／按键绑定环境，不启动游戏）；`-SeparationOnly` 验证实际 Mod DLL 的归属、增量断裂检查与出力分离门禁；`-DockingOnly` 验证作业图、对接、地图事务在 REF 计划收集前消费、表示版本失效拒绝、战略选点两处 Map.Tile 的限定改写、地面降落归属会话的幂等收尾，以及战略离场只选择实际 worldtile 源图、不把口袋源的星区地址 POI 当成弃置目标；`-TractorOnly` 验证自动跨船独占与过滤、手动叠力、残骸分离请求、点防伤害分配及坐标／存读档 |
 | `MpcRegression`、`EngineeringRegression`、`RailgunRegression` | 1.6 控制器、工程与碰撞链回归；工程专项校验小型／中型采矿光束的无人底座、专用槽、射程／DPS、货箱 8 堆、默认低优先级与默认岩块过滤，以及目标识别 Gizmo 接线；轨道炮数值现状以武器基线及 1.7 回归为准 |
 | `RailgunRegression/run.ps1` 默认入口 | 守卫归属使用原版建筑登记和实际基架拓扑。以扣容前后的差值检查同图隔离、断裂与接回、失去与替换主台、归属转移及发生器移除 |

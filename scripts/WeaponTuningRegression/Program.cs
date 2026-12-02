@@ -24,9 +24,13 @@ internal static partial class Program
             return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
         };
         try {
-            Run(args[1]);
-            RunNativeProjectileAdaptationChecks(args[1]);
-            Console.WriteLine($"PASS {checks} weapon checks");
+            DeepProfiler.enabled = false;
+            RegressionCaseRunner.Run("Weapons", new() {
+                ["tuning"] = () => Run(args[1]), ["projectile-adaptation"] = () => RunNativeProjectileAdaptationChecks(args[1]),
+                ["shield-energy"] = CheckShieldNormalEnergy, ["lateral-defs"] = () => CheckLateralDefinitions(args[1]),
+                ["shield-capacity"] = () => CheckShieldCapacity(args[1]), ["power-and-facing"] = CheckTurretPowerAndShieldFacing
+            });
+            if (RegressionCaseRunner.IsWorker) return 0;
             if (args.Contains("--auto-weapon-adaptation-audit")) RunAutoWeaponAdaptationAudit(args[1]);
             else if (args.Contains("--energy-impulse-audit")) RunEnergyImpulseAudit(args[1], RunOutputAudit(args[1]));
             else if (args.Contains("--role-balance-audit")) RunRoleBalanceAudit(args[1], RunOutputAudit(args[1]));
@@ -169,8 +173,7 @@ internal static partial class Program
         Check(SpaceKinetics.ImpactFactor(100, 0) == 0, "stationary fragments cause no impact damage");
         var effect = new ImpactOutcomePart { damage = 24, kineticMassScaling = true };
         Check(Near(SpaceImpactEffects.ComputeDamage(effect, heavy, 0, 1, 16), 24), "production damage uses actual mass and speed");
-        CheckShieldNormalEnergy();
-        CheckLateralDefinitions(repo);
+
         var rapid = Gun(Def("DeltaV_Weapon_RapidMainSmall"));
         var cannon = Gun(Def("DeltaV_Weapon_CannonTurret"));
         cannon.charge = cannon.mass = 1; cannon.CommitShot();
@@ -223,7 +226,7 @@ internal static partial class Program
         dragProperty.SetValue(headBar, true);
         Check((bool)dragProperty.GetValue(headBar) && !(bool)dragProperty.GetValue(chargeBar), "dual native sliders do not share dragging state");
         cannon.charge = 21; cannon.mass = 27; cannon.CommitShot(); Tick(cannon, 43);
-        string save = Path.Combine(repo, "Source/obj/WeaponTuningRegression/state.xml");
+        string save = Path.Combine(RegressionCaseRunner.DirectoryForCase, "state.xml");
         Scribe.saver.InitSaving(save, "weapon"); cannon.PostExposeData(); ExposeMagazine(magazine); Scribe.saver.FinalizeSaving();
         var restored = Gun(Def("DeltaV_Weapon_CannonTurret"));
         var restoredMagazine = Magazine(Def("DeltaV_Weapon_CannonTurret"));
@@ -318,8 +321,7 @@ internal static partial class Program
         int smallBurst = BurstTicks(Gun(Def("DeltaV_Weapon_RapidMainSmall"))), mediumBurst = BurstTicks(mediumRapid);
         Check(smallBurst == -1 && mediumBurst == 550,
             $"default rapid burst durations match their thermal hardware: {smallBurst}/{mediumBurst} ticks");
-        CheckShieldCapacity(repo);
-        CheckTurretPowerAndShieldFacing();
+
     }
 
     static void CheckTurretPowerAndShieldFacing()

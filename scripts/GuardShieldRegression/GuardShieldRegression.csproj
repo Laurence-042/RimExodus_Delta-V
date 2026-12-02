@@ -5,6 +5,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/RegressionCaseRunner.cs" Link="RegressionCaseRunner.cs" />
     <Compile Include="../../Source/Rendering/GuardShieldOutline.cs" Link="GuardShieldOutline.cs" />
   </ItemGroup>
 </Project>

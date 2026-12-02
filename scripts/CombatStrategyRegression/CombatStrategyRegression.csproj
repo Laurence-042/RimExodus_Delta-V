@@ -2,11 +2,14 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <RimWorld16Dir Condition="'$(RimWorld16Dir)' == ''">D:/SteamLibrary/steamapps/common/RimWorld_1.6</RimWorld16Dir>
+    <ManagedDir>$(RimWorld16Dir)/RimWorldWin64_Data/Managed</ManagedDir>
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Source/Core/CombatStrategy.cs" Link="CombatStrategy.cs" />
-    <Compile Include="../../Source/Core/CombatScoreCurve.cs" Link="CombatScoreCurve.cs" />
+    <Compile Include="../Shared/RegressionCaseRunner.cs" Link="RegressionCaseRunner.cs" />
+    <Reference Include="DeltaV" HintPath="../../1.6/Assemblies/DeltaV.dll" />
+    <Reference Include="Assembly-CSharp" HintPath="$(ManagedDir)/Assembly-CSharp.dll" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)/UnityEngine.CoreModule.dll" />
   </ItemGroup>
 </Project>

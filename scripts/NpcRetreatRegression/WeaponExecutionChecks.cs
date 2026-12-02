@@ -108,9 +108,20 @@ internal static partial class Program
         finally { powerProbe = null; patch.UnpatchAll(patch.Id); universe.Weapons.ForgetMap(map); }
     }
 
+    static void ObserveWeaponQueries(Harmony patch)
+    {
+        patch.Patch(AccessTools.Method(typeof(CompSpaceWeapon), "SelectMagazine"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponAmmo)));
+        patch.Patch(AccessTools.Method(typeof(SpaceWeaponEnergy), "Evaluate"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponEnergy)));
+        patch.Patch(AccessTools.Method(typeof(CompSpaceRailgun), "TraceConnections"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponTopology)));
+        patch.Patch(AccessTools.Method(typeof(CompSpaceWeaponTraverse), "AimAt"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(CaptureWeaponAngle)));
+    }
+
     static void CheckWeaponExecution(UniverseManager universe, Faction faction)
     {
-        CheckWeaponPowerEvents(universe, faction);
         Map map = TestMap(1995), alternateMap = TestMap(1996);
         var stamp = new PlayerInputStamp();
         int samples = 0;
@@ -139,16 +150,9 @@ internal static partial class Program
         universe.objects.Add(own); Set(universe, "objectById", null); Set(universe, "objectByMap", null);
         universe.ShipStructure.BindIdentity(weaponOwner);
         var harness = new Harmony("DeltaV.Regression.WeaponExecution");
-        harness.Patch(AccessTools.Method(typeof(CompSpaceWeapon), "SelectMagazine"),
-            prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponAmmo)));
-        harness.Patch(AccessTools.Method(typeof(SpaceWeaponEnergy), "Evaluate"),
-            prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponEnergy)));
-        harness.Patch(AccessTools.Method(typeof(CompSpaceRailgun), "TraceConnections"),
-            prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponTopology)));
+        ObserveWeaponQueries(harness);
         harness.Patch(AccessTools.Method(typeof(SpaceWeaponShot), "Prepare"),
             prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponPreparation)));
-        harness.Patch(AccessTools.Method(typeof(CompSpaceWeaponTraverse), "AimAt"),
-            prefix: new HarmonyMethod(typeof(Program), nameof(CaptureWeaponAngle)));
         harness.Patch(AccessTools.PropertyGetter(typeof(CompSpaceWeaponMagazine), "HasShot"),
             prefix: new HarmonyMethod(typeof(Program), nameof(ExecutionMagazineLoaded)));
         try
@@ -217,8 +221,6 @@ internal static partial class Program
             universe.Weapons.ForgetMap(map);
             Check(AccessTools.Field(typeof(CompSpaceWeapon), "layout").GetValue(weapon) == null,
                 "map removal releases the weapon connection model");
-            CheckWeaponConnectionLayout(universe, faction);
-            CheckWeaponOwnershipReuse(universe, faction);
         }
         finally
         {
@@ -314,6 +316,7 @@ internal static partial class Program
         var patch = new Harmony("DeltaV.Regression.WeaponOwnership");
         patch.Patch(AccessTools.Method(typeof(ShipRegistry), "ShipOf"),
             prefix: new HarmonyMethod(typeof(Program), nameof(CountWeaponOwnership)));
+        ObserveWeaponQueries(patch);
         ownershipProbeThing = body; weaponOwnershipReads = 0;
         universe.Weapons.RegisterWeapon(weapon);
         try

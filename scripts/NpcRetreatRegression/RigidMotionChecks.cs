@@ -110,7 +110,7 @@ internal static partial class Program
             && Mathf.Abs(body.pose.angularVelocity - partner.pose.angularVelocity - spinDifference * .5f) < .001f,
             "coupling equal COM drift exchanges spin without creating translation on offset bodies");
         SpacePose saved = body.pose, restored = default;
-        string path = System.IO.Path.Combine(AppContext.BaseDirectory, "offset-pose.xml");
+        string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "offset-pose.xml");
         try
         {
             Scribe.saver.InitSaving(path, "offset-pose"); saved.ExposeData(); Scribe.saver.FinalizeSaving();

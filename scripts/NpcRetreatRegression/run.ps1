@@ -7,7 +7,8 @@
       [ValidateSet('Wide', 'Point')][string]$CollisionFleet,
       [switch]$CollisionDense, [switch]$CollisionParity,
       [ValidateSet('Preflight','All','Crossover','Experiment','HeadingTime','AimRefresh','AimRefreshTime')][string]$Mothership,
-      [ValidateRange(1,3600)][int]$DamageWindowTicks = 600)
+      [ValidateRange(1,3600)][int]$DamageWindowTicks = 600,
+      [Alias('Case')][string[]]$FleetCase, [Alias('Jobs')][ValidateRange(1,2147483647)][int]$FleetJobs = 4)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 if (!$GameRoot) { $GameRoot = "$repo/../.." }
@@ -20,6 +21,7 @@ $sdkVersion = Get-ChildItem "$env:ProgramFiles/dotnet/sdk" -Directory | Where-Ob
 $refs = Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref" -Directory | Where-Object { $_.Name -match '^8\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (!$sdkVersion -or !$refs) { throw 'Install .NET 8 SDK to run the offline retreat regression.' }
 $out = if ($OutputRoot) { [IO.Path]::GetFullPath($OutputRoot) } else { Join-Path $repo 'Source/obj/NpcRetreatRegression' }
+if (!$Mothership -and !$StaticEngagement -and !$EngagementBaseline -and !$EngagementBattle -and !$HullCollisionPerformance -and !$CollisionFleet) { $out = Join-Path $out ('Run-' + [guid]::NewGuid().ToString('N')) }
 if ($Mothership) { $out = Join-Path $repo 'Source/obj/MothershipEngagement' }
 if ($Mothership -eq 'All') { $out = Join-Path $out 'DualTable' }
 if ($Mothership -eq 'Crossover') { $out = Join-Path $out 'Crossover' }
@@ -316,6 +318,7 @@ Copy-Item -LiteralPath $HarmonyPath -Destination $out -Force
 foreach ($name in @('Assembly-CSharp.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.IMGUIModule.dll', 'DeltaV.dll', 'RimExodus.Maps.dll', '0Harmony.dll')) { $lines += '/r:"' + "$out/$name" + '"' }
 $lines += Get-ChildItem $PSScriptRoot -Filter '*.cs' | ForEach-Object { '"' + $_.FullName + '"' }
 $lines += '"' + "$repo/scripts/Shared/VanillaGameFixture.cs" + '"'
+$lines += '"' + "$repo/scripts/Shared/RegressionCaseRunner.cs" + '"'
 $lines | Set-Content -LiteralPath "$out/build.rsp"
 & dotnet "$($sdkVersion.FullName)/Roslyn/bincore/csc.dll" /noconfig "@$out/build.rsp"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -351,7 +354,14 @@ if ($ThrusterPauseOnly) { $regressionArguments += '--thruster-pause-only' }
 if ($EvaOnly) { $regressionArguments += '--eva-only' }
 if ($TractorOnly) { $regressionArguments += '--tractor-only' }
 if ($PawnSpaceflightOnly) { $regressionArguments += '--pawn-spaceflight-only' }
-if ($FleetOnly) { $regressionArguments += '--fleet-only' }
+if ($FleetOnly) {
+    Push-Location -LiteralPath $repo
+    try {
+        & dotnet "$out/NpcRetreatRegression.dll" $managed $GameRoot --fleet-only $FleetJobs @FleetCase
+        exit $LASTEXITCODE
+    }
+    finally { Pop-Location }
+}
 if ($Mothership -in @('Experiment','AimRefresh')) {
     $modes = if ($Mothership -eq 'AimRefresh') { @('topology','aim-cause','health','production','heading') } else { @('health','production','heading') }
     foreach ($mode in $modes) {
@@ -483,5 +493,8 @@ if ($Mothership -eq 'All') {
     Write-Output "Results written to $out"
     exit 0
 }
-& dotnet "$out/NpcRetreatRegression.dll" @regressionArguments
+if ($FleetCase) { $regressionArguments += @($FleetCase | ForEach-Object { "--case=$_" }) }
+if ($PSBoundParameters.ContainsKey('FleetJobs')) { $regressionArguments += "--jobs=$FleetJobs" }
+Push-Location -LiteralPath $repo
+try { & dotnet "$out/NpcRetreatRegression.dll" @regressionArguments } finally { Pop-Location }
 exit $LASTEXITCODE

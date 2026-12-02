@@ -282,7 +282,7 @@ internal static partial class Program
         }
 
         List<GlobeTarget> pins = new List<GlobeTarget> { GlobeTarget.Of(station), GlobeTarget.Of(moved) }, loaded = null;
-        string path = Path.Combine(AppContext.BaseDirectory, "navigation-pins.xml");
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "navigation-pins.xml");
         try
         {
             Scribe.saver.InitSaving(path, "navigation"); Scribe_Collections.Look(ref pins, "pins", LookMode.Deep); Scribe.saver.FinalizeSaving();

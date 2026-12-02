@@ -8,9 +8,12 @@ param(
     [switch]$ModulesOnly,
     [switch]$CompileOnly,
     [string]$ShipSearchDirectory,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [string[]]$Case,
+    [ValidateRange(1,2147483647)][int]$Jobs = 4
 )
 $ErrorActionPreference = 'Stop'
+$caseArgs = @("--jobs=$Jobs") + @(foreach ($name in $Case) { "--case=$name" })
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 if (!$GameRoot) { $GameRoot = if ($Version -eq '1.7') { 'D:/SteamLibrary/steamapps/common/RimWorld' } else { 'D:/SteamLibrary/steamapps/common/RimWorld_1.6' } }
 $managed = if ($Version -eq '1.7') { (Resolve-Path $GameRoot).Path } else { (Resolve-Path "$GameRoot/RimWorldWin64_Data/Managed").Path }
@@ -23,6 +26,7 @@ if (!$sdkVersion -or !$refs) { throw "Install .NET $major SDK for the native off
 $out = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else {
     Join-Path $repo $(if ($Version -eq '1.7') { 'Source/obj/TutorialRegression17' } else { 'Source/obj/TutorialRegression' })
 }
+if (!$CompileOnly) { $out = Join-Path $out ('Run-' + [guid]::NewGuid().ToString('N')) }
 New-Item -ItemType Directory -Force $out | Out-Null
 $lines = @('/nostdlib+', '/target:exe', '/optimize+', '/langversion:latest', ('/out:"' + "$out/TutorialRegression.dll" + '"'))
 $lines += Get-ChildItem "$($refs.FullName)/ref/net$major.0" -Filter '*.dll' | ForEach-Object { '/r:"' + $_.FullName + '"' }
@@ -68,6 +72,7 @@ $lines += '"' + "$PSScriptRoot/ThrusterThrustChecks.cs" + '"'
 $lines += '"' + "$PSScriptRoot/ShieldSettingChecks.cs" + '"'
 $lines += '"' + "$PSScriptRoot/RangeChecks.cs" + '"'
 $lines += '"' + "$PSScriptRoot/EnvironmentLayerChecks.cs" + '"'
+$lines += '"' + "$repo/scripts/Shared/RegressionCaseRunner.cs" + '"'
 $lines | Set-Content -LiteralPath "$out/build.rsp"
 & $dotnet "$($sdkVersion.FullName)/Roslyn/bincore/csc.dll" /noconfig "@$out/build.rsp"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -76,5 +81,5 @@ if ($CompileOnly) { exit 0 }
 [string[]]$extra = if ($ShipSearchDirectory) {
     @('ship-search', (Resolve-Path -LiteralPath $ShipSearchDirectory).Path)
 } elseif ($ModulesOnly) { @('modules') } elseif ($RangeOnly) { @('range') } elseif ($SectorOnly) { @('sector') } elseif ($ShipyardOnly) { @('shipyard') } else { @() }
-& $dotnet "$out/TutorialRegression.dll" $managed "$repo/Source/obj/TutorialContent/ArrivalStation.records.json" "$repo/Common/Prefabs/Tutorial/ArrivalStation.xml" "$repo/Common/Prefabs" @extra
+& $dotnet "$out/TutorialRegression.dll" $managed "$repo/Source/obj/TutorialContent/ArrivalStation.records.json" "$repo/Common/Prefabs/Tutorial/ArrivalStation.xml" "$repo/Common/Prefabs" @extra @caseArgs
 exit $LASTEXITCODE

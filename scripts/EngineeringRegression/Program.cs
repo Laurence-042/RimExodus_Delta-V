@@ -50,7 +50,9 @@ internal static class Program
             string path = Path.Combine(args[0], name.Name + ".dll");
             return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
         };
-        try { Run(); CheckDefs(args[0]); Console.WriteLine($"PASS {checks} engineering checks"); return 0; }
+        try { RegressionCaseRunner.Run("Engineering", new() {
+            ["definitions"] = () => CheckDefs(args[0]), ["impact"] = Run, ["momentum"] = CheckMomentum, ["drift"] = CheckDrifting
+        }); return 0; }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
 
@@ -293,6 +295,10 @@ internal static class Program
             && a.pose.angle == beforeA.angle && b.pose.angle == beforeB.angle,
             "impact coupling does not integrate position or angle");
 
+    }
+
+    static void CheckMomentum()
+    {
         // Known solution: equal masses translate together after a full pulse; angular exchange likewise.
         object[] known = { 10f, 20f, 10f, 20f,
             new Vector2(2, 0), 1f, new Vector2(0, 0), -1f, 1f, 10000f, 10000f };
@@ -307,6 +313,10 @@ internal static class Program
                 new Vector2(R(-100, 100), R(-100, 100)), R(-5, 5),
                 i % 10 == 0 ? 0f : R(0.01f, 1), i % 11 == 0 ? 0f : 400f, i % 11 == 0 ? 0f : 4000f);
 
+    }
+
+    static void CheckDrifting()
+    {
         Vector2 translation = new Vector2(4, -6);
         float omega = 0.4f;
         object[] rigid = { 200f, 1000f, 20f, 100f,

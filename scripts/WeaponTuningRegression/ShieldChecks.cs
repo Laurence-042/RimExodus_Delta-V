@@ -161,7 +161,7 @@ internal static partial class Program
 
             a = Shield(); Hit(a, 1234.5); a.AutoRejoinPercent = 37; a.EnterManualEmergency(); ShieldTicks(a, 719);
             a.mode = SpaceShieldMode.Kinetic;
-            string path = Path.Combine(repo, "Source/obj/WeaponTuningRegression/shield.xml");
+            string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "shield.xml");
             var fuel = a.parent.GetComp<CompRefuelable>();
             fuel.TargetFuelLevel = 1234; fuel.allowAutoRefuel = false;
             Scribe.saver.InitSaving(path, "shield"); a.PostExposeData(); fuel.PostExposeData(); Scribe.saver.FinalizeSaving();

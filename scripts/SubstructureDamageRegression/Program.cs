@@ -97,7 +97,13 @@ internal static partial class Program
             string path = Path.Combine(args[0], name.Name + ".dll");
             return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
         };
-        try { CheckSpaceFilthInheritance(args[0]); Run(); Console.WriteLine($"PASS {checks} substructure checks"); return 0; }
+        try { RegressionCaseRunner.Run("Substructure", new() {
+            ["terrain-mesh"] = CheckTerrainMesh,
+            ["terrain-draw-order"] = CheckTerrainDrawOrder,
+            ["turret-damage-alpha"] = CheckTurretDamageAlpha,
+            ["filth-defs"] = () => CheckSpaceFilthInheritance(args[0]), ["damage"] = () => Run("damage"),
+            ["collision"] = () => Run("collision"), ["cross-block"] = () => Run("cross-block"), ["roofs"] = () => Run("roofs")
+        }); return 0; }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
     static void CheckSpaceFilthInheritance(string managed)
@@ -186,7 +192,7 @@ internal static partial class Program
         RemoveFixtureBuilding(map, barrier);
     }
 
-    static void Run()
+    static void Run(string scenario)
     {
         using var logs = Log.LockMessages();
         DeepProfiler.enabled = false;
@@ -247,6 +253,12 @@ internal static partial class Program
         int index = map.cellIndices.CellToIndex(cell);
         var roof = (RoofDef)Raw(typeof(RoofDef));
         for (int i = 0; i < grid.topGrid.Length; i++) grid.topGrid[i] = space;
+        switch (scenario)
+        {
+            case "collision": grid.foundationGrid[index] = deck; CheckBuildingCollisionRules(map, cell); return;
+            case "cross-block": CheckCrossBlockFoundationLoss(universe, space, deck); return;
+            case "roofs": CheckRoofs(game, universe, deck, space, roof); return;
+        }
         var rubbleDef = (ThingDef)Raw(typeof(ThingDef));
         rubbleDef.defName = "Filth_RubbleBuilding";
         rubbleDef.category = ThingCategory.Filth;
@@ -342,7 +354,7 @@ internal static partial class Program
         Layers(space, true, true);
         Check(SpaceStructureRules.ClassifyCell(map, cell, out _) == SpaceCellKind.Substructure,
             "ordinary power conduits follow the same non-structural collision rule");
-        CheckBuildingCollisionRules(map, cell);
+
         var def = (ThingDef)Raw(typeof(ThingDef));
         def.defName = "wide low-cover building"; def.category = ThingCategory.Building;
         def.size = new IntVec2(2, 2); def.building = new BuildingProperties(); def.fillPercent = 0.1f;
@@ -463,7 +475,7 @@ internal static partial class Program
         Check(transferRubble.Destroyed && host.Spawned,
             "transfer cleanup clears only invalid filth without destructive foundation effects");
 
-        CheckCrossBlockFoundationLoss(universe, space, deck);
+
 
         // No universe context: vanilla ground-map removal must keep the floor.
         game.components.Clear();
@@ -473,7 +485,7 @@ internal static partial class Program
             "unmanaged terrain removal retains vanilla behavior");
         Check(host.Spawned && map.roofGrid.RoofAt(cell) == roof,
             "unmanaged removal preserves buildings and roof");
-        CheckRoofs(game, universe, deck, space, roof);
+
     }
 
     static int foundationFullBuilds, foundationBlockRefreshes;

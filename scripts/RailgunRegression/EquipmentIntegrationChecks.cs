@@ -187,12 +187,6 @@ internal static partial class Program
 
     static void CheckEquipmentIntegration()
     {
-        CheckOverlayAttachmentConstruction();
-        CheckGroundAttachmentOwnership();
-        CheckCargoLifecycle();
-        CheckCargoModes();
-        CheckStationTrade();
-        CheckCargoVisualGeometry();
         var patch = new Harmony("DeltaV.Regression.EquipmentIntegration");
         patch.CreateClassProcessor(typeof(Patch_SwitchableBatteryPowerConnection)).Patch();
         try

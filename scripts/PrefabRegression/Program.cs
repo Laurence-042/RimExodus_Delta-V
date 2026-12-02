@@ -31,9 +31,17 @@ internal static class Program
         };
         try
         {
-            if (args.Length == 2) Run(args[1]);
+            args = RegressionCaseRunner.DriverArguments(args);
+            if (args.Length == 2)
+                RegressionCaseRunner.Run("Prefab", new() {
+                    ["state-roundtrip"] = () => NativeCase(CheckTurretRoundTrip),
+                    ["ship-orders"] = () => NativeCase(() => CheckShipOrders(args[1])),
+                    ["stable-ids"] = StablePrefabUuids,
+                    ["missing-defs"] = () => NativeCase(ImportMissingDefs),
+                    ["plant-growers"] = () => NativeCase(PlantGrowerContents)
+                });
             else RunContent(args.Skip(2).ToArray());
-            Console.WriteLine($"PASS {checks} prefab checks (production DLL + vanilla Scribe)");
+
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
@@ -71,22 +79,31 @@ internal static class Program
                 default:
                     if (Directory.Exists(args[i]))
                         paths.AddRange(Directory.GetFiles(args[i], "*.xml", SearchOption.AllDirectories));
-                    else if (File.Exists(args[i])) paths.Add(args[i]);
-                    else throw new ArgumentException("Prefab path does not exist: " + args[i]);
+                    else paths.Add(args[i]);
                     break;
             }
         }
         if (paths.Count == 0) throw new ArgumentException("Specify at least one prefab XML file or a directory containing prefab XML.");
         var requirements = new PrefabEnvironmentRequirements(requireEnvironment, requireRoofCoverage, temperature, vacuum);
+        var cases = new Dictionary<string, Action>();
+        foreach (string path in paths.Select(Path.GetFullPath).Distinct().OrderBy(p => p, StringComparer.Ordinal))
+        {
+            string name = $"{cases.Count + 1}-{Path.GetFileNameWithoutExtension(path)}";
+            cases.Add(name, () => NativeCase(() => {
+                var xml = new System.Xml.XmlDocument();
+                xml.Load(path);
+                PrefabContentValidation.Validate(xml, path, requirements, errors, Check);
+            }));
+        }
+        RegressionCaseRunner.Run("PrefabContent", cases);
+    }
+
+    static void NativeCase(Action check)
+    {
         using var logLock = Log.LockMessages();
         PrepareNativeFixture();
-        foreach (string path in paths.Select(Path.GetFullPath).Distinct().OrderBy(p => p))
-        {
-            var xml = new System.Xml.XmlDocument();
-            xml.Load(path);
-            PrefabContentValidation.Validate(xml, path, requirements, errors, Check);
-        }
-        NoErrors("prefab content");
+        check();
+        NoErrors("native fixture");
     }
 
     static void PrepareNativeFixture()
@@ -173,7 +190,7 @@ internal static class Program
         deleted.defName = missingThing;
         source.thingEntries.Insert(1, new MapPrefabThingEntry { def = deleted, pos = IntVec3.Zero });
         string missing = source.ToXml().Replace(">" + validStuff.defName + "<", ">" + missingStuff + "<");
-        string fixturePath = Path.Combine(AppContext.BaseDirectory, "missing-def-prefab.xml");
+        string fixturePath = Path.Combine(RegressionCaseRunner.DirectoryForCase, "missing-def-prefab.xml");
 
         MapPrefabDocument Read(string xml, PrefabImportOptions options)
         {
@@ -359,15 +376,8 @@ internal static class Program
             "prefab loading contains no UUID validation gate");
     }
 
-    static void Run(string gameRoot)
+    static void CheckTurretRoundTrip()
     {
-        using var logLock = Log.LockMessages();
-        PrepareNativeFixture();
-        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
-        NoErrors("native storage fixture");
-        StablePrefabUuids();
-        ImportMissingDefs();
-        PlantGrowerContents();
         // Def constructors preload shaders; only those rendering defaults are bypassed here.
         var gunDef = (ThingDef)RuntimeHelpers.GetUninitializedObject(typeof(ThingDef));
         gunDef.defName = "PrefabRegressionGun";
@@ -398,7 +408,7 @@ internal static class Program
         var entries = new List<MapPrefabThingEntry> {
             new MapPrefabThingEntry { def = turretDef, stateXml = (string)Call("Capture", turret) }
         };
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "prefab-source.xml"), entries[0].stateXml);
+        File.WriteAllText(Path.Combine(RegressionCaseRunner.DirectoryForCase, "prefab-source.xml"), entries[0].stateXml);
         var first = (Building_TurretGun)Instantiate(entries).Single();
         var second = (Building_TurretGun)Instantiate(entries).Single();
         NoErrors("capture and instantiate twice");
@@ -417,6 +427,31 @@ internal static class Program
         }
         Check(first.GunCompEq.PrimaryVerb.GetUniqueLoadID() != second.GunCompEq.PrimaryVerb.GetUniqueLoadID(), "cloned Verb IDs differ");
 
+        // Save the source and two prefab clones together; then use ordinary Scribe, no prefab remap.
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "prefab-roundtrip.xml");
+        var saved = new List<Thing> { turret, first, second };
+        Scribe.saver.InitSaving(path, "fixture");
+        Scribe_Collections.Look(ref saved, "things", LookMode.Deep);
+        Scribe.saver.FinalizeSaving();
+        List<Thing> restored = null;
+        Scribe.loader.InitLoading(path);
+        Scribe_Collections.Look(ref restored, "things", LookMode.Deep);
+        var loadedObjects = Scribe.loader.crossRefs.crossReferencingExposables.ToArray();
+        var loadIDs = loadedObjects.OfType<ILoadReferenceable>().Select(t => t.GetUniqueLoadID()).ToList();
+        Check(loadIDs.Count == loadIDs.Distinct().Count(), "ordinary reload registry contains no duplicate load IDs");
+        Scribe.loader.FinalizeLoading();
+        NoErrors("ordinary save/reload");
+        Check(restored.Count == 3, "ordinary reload preserves all three turrets");
+        foreach (Building_TurretGun copy in restored)
+            Check(ReferenceEquals(copy.GetComp<CompPrefabRegressionReference>().target, copy.gun)
+                && ReferenceEquals(copy.GetComp<CompPrefabRegressionReference>().verb, copy.GunCompEq.PrimaryVerb)
+                && copy.GunCompEq.PrimaryVerb.LastShotTick == 123, "ordinary reload preserves each turret's own graph and Verb state");
+    }
+
+    static void CheckShipOrders(string gameRoot)
+    {
+        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
+        NoErrors("native storage fixture");
         var strategyDef = (ThingDef)RuntimeHelpers.GetUninitializedObject(typeof(ThingDef));
         strategyDef.defName = "PrefabRegressionStrategyHolder";
         strategyDef.category = ThingCategory.Item;
@@ -493,7 +528,7 @@ internal static class Program
             new MapPrefabThingEntry { def = strategyDef, stateXml = (string)Call("Capture", b) }
         };
         var originals = new List<Thing> { a, b };
-        string savePath = Path.Combine(AppContext.BaseDirectory, "ship-orders.xml");
+        string savePath = Path.Combine(RegressionCaseRunner.DirectoryForCase, "ship-orders.xml");
         Scribe.saver.InitSaving(savePath, "fixture");
         Scribe_Collections.Look(ref originals, "ships", LookMode.Deep);
         Scribe.saver.FinalizeSaving();
@@ -548,7 +583,7 @@ internal static class Program
                 .maneuverCurves.distance.points[1].y == 40f
             && StrategyOf(a).name == "heavy cruiser",
             "repeated prefab instances do not share strategy objects");
-        string strategiesPath = Path.Combine(AppContext.BaseDirectory, "prefab-strategies.xml");
+        string strategiesPath = Path.Combine(RegressionCaseRunner.DirectoryForCase, "prefab-strategies.xml");
         List<Thing> strategySaved = pairOne.Cast<Thing>().ToList();
         Scribe.saver.InitSaving(strategiesPath, "fixture");
         Scribe_Collections.Look(ref strategySaved, "things", LookMode.Deep);
@@ -564,12 +599,12 @@ internal static class Program
             "ordinary Scribe reload preserves distinct strategies");
         Type files = typeof(CompShipCombatAI).Assembly.GetType("DeltaV.CombatStrategyFile");
         MethodInfo import = files.GetMethod("ImportFrom", BindingFlags.Static | BindingFlags.NonPublic);
-        string validFile = Path.Combine(AppContext.BaseDirectory, "combat-strategy-valid.xml");
-        string invalidFile = Path.Combine(AppContext.BaseDirectory, "combat-strategy-invalid.xml");
+        string validFile = Path.Combine(RegressionCaseRunner.DirectoryForCase, "combat-strategy-valid.xml");
+        string invalidFile = Path.Combine(RegressionCaseRunner.DirectoryForCase, "combat-strategy-invalid.xml");
         var serializer = new System.Xml.Serialization.XmlSerializer(typeof(CombatStrategy));
         using (var output = File.Create(validFile)) serializer.Serialize(output,
             StrategyOf(pairTwo[1]));
-        var imported = (CombatStrategy)import.Invoke(null, new object[] { AppContext.BaseDirectory, validFile });
+        var imported = (CombatStrategy)import.Invoke(null, new object[] { RegressionCaseRunner.DirectoryForCase, validFile });
         Check(imported.name == "interceptor" && !ReferenceEquals(imported,
             StrategyOf(pairTwo[1]))
             && imported.maneuverRules[0].maneuverCurves.distance.points[0].x == 10f,
@@ -577,32 +612,12 @@ internal static class Program
         File.WriteAllText(invalidFile, "<CombatStrategy><format>999</format></CombatStrategy>");
         CombatStrategy selectedBefore = StrategyOf(pairOne[0]);
         bool rejected = false;
-        try { import.Invoke(null, new object[] { AppContext.BaseDirectory, invalidFile }); }
+        try { import.Invoke(null, new object[] { RegressionCaseRunner.DirectoryForCase, invalidFile }); }
         catch (TargetInvocationException ex) when (ex.InnerException is InvalidDataException)
         { rejected = true; }
         Check(rejected && ReferenceEquals(StrategyOf(pairOne[0]),
             selectedBefore), "invalid import leaves the selected comp strategy untouched");
         NoErrors("strategy Scribe resolves the loaded Mod assembly");
-
-        // Save the source and two prefab clones together; then use ordinary Scribe, no prefab remap.
-        string path = Path.Combine(AppContext.BaseDirectory, "prefab-roundtrip.xml");
-        var saved = new List<Thing> { turret, first, second };
-        Scribe.saver.InitSaving(path, "fixture");
-        Scribe_Collections.Look(ref saved, "things", LookMode.Deep);
-        Scribe.saver.FinalizeSaving();
-        List<Thing> restored = null;
-        Scribe.loader.InitLoading(path);
-        Scribe_Collections.Look(ref restored, "things", LookMode.Deep);
-        var loadedObjects = Scribe.loader.crossRefs.crossReferencingExposables.ToArray();
-        var loadIDs = loadedObjects.OfType<ILoadReferenceable>().Select(t => t.GetUniqueLoadID()).ToList();
-        Check(loadIDs.Count == loadIDs.Distinct().Count(), "ordinary reload registry contains no duplicate load IDs");
-        Scribe.loader.FinalizeLoading();
-        NoErrors("ordinary save/reload");
-        Check(restored.Count == 3, "ordinary reload preserves all three turrets");
-        foreach (Building_TurretGun copy in restored)
-            Check(ReferenceEquals(copy.GetComp<CompPrefabRegressionReference>().target, copy.gun)
-                && ReferenceEquals(copy.GetComp<CompPrefabRegressionReference>().verb, copy.GunCompEq.PrimaryVerb)
-                && copy.GunCompEq.PrimaryVerb.LastShotTick == 123, "ordinary reload preserves each turret's own graph and Verb state");
     }
 }
 

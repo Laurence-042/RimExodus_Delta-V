@@ -25,51 +25,65 @@ internal static class Program
         foreach (string arg in args)
             if (arg.StartsWith("--profile=")) profile = Enum.Parse<AutopilotMpcProfile>(arg.Substring(10), true);
         Console.WriteLine($"Profile={profile} accuracy={(exactOnly ? "strict" : "staged")}");
+        var cases = new Dictionary<string, Action>();
+        void Add(string name, Func<bool> test) => cases.Add(name, () => {
+            InstallSettings();
+            if (!test()) throw new InvalidOperationException(name + " failed");
+        });
+        Add("boarding", () => RunIntercept("boarding", new Vector2(-80, 0), Vector2.zero, 0, true,
+            requireForwardThrust: true));
+        Add("boarding-turn", () => RunIntercept("boarding-turn", new Vector2(-80, -20), new Vector2(0, 4), Mathf.PI, true));
+        Add("boarding-moving-loaded", () => RunIntercept("boarding-moving-loaded", new Vector2(-180, -25), Vector2.zero, 0,
+            true, 780, new Vector2(2, 1)));
+        Add("boarding-unboosted", () => RunIntercept("boarding-unboosted", new Vector2(-80, 0), Vector2.zero, 0, false,
+            requireForwardThrust: true));
+        Add("boarding-full-load-pursuit", () => RunIntercept("boarding-full-load-pursuit", new Vector2(-120, 0), new Vector2(-36, 0), 0,
+            false, 780, new Vector2(36, 0)));
+        Add("boarding-close", () => RunIntercept("boarding-close", new Vector2(-9, 0), new Vector2(15, 0), 0, true,
+            requireForwardThrust: true));
+        Add("boarding-crosses-within-step", () => RunIntercept("boarding-crosses-within-step", new Vector2(-5.5f, 0), new Vector2(65, 0), 0, true,
+            requireForwardThrust: true));
+        if (!args.Contains("--intercept-only"))
+        {
+            Add("prediction-factors", CheckPredictionFactors);
+            Add("solver", CheckSolver);
+            Add("solver-constraints", SolverChecks.Run);
+            Add("straight", () => Run("straight", new Vector2(-58.7f, 0), Vector2.zero, 0f, 0f, strict));
+            Add("turn-55", () => Run("turn-55", new Vector2(-58.7f, -0.657f), Vector2.zero, 0f, -55f * Mathf.Deg2Rad, strict));
+            Add("lateral", () => Run("lateral", new Vector2(-20f, -8f), new Vector2(4f, 3f), -55f * Mathf.Deg2Rad, -55f * Mathf.Deg2Rad, strict));
+            Add("playback-4", () => Run("playback-4", new Vector2(-58.7f, -0.657f), Vector2.zero, 0f, -55f * Mathf.Deg2Rad, strict, 1f, 4));
+            Add("asymmetric", () => Run("asymmetric", new Vector2(-58.7f, -10f), Vector2.zero, 0f, 0f, strict, 0.35f));
+            Add("fast-20", () => Run("fast-20", new Vector2(-160f, -8f), new Vector2(20f, 2f), 0f, 0f, strict, 0.55f, 4));
+            Add("turn-180", () => Run("turn-180", new Vector2(-60f, -20f), Vector2.zero, 0f, Mathf.PI, strict));
+            Add("drag", () => Run("drag", new Vector2(-58.7f, -0.657f), Vector2.zero, 0f, -55f * Mathf.Deg2Rad, strict, drag: true));
+            Add("moving-drag", () => Run("moving-drag", new Vector2(-58.7f, -10f), Vector2.zero, 0f, 0f, strict,
+                reverseFactor: 0.55f, drag: true, targetVelocity: new Vector2(2f, 1f)));
+            Add("retreat-1500", () => Run("retreat-1500", new Vector2(-1500, 0), new Vector2(22.83f, 0), 0, 0, strict, playbackSteps: 0, precision: true));
+            Add("retreat-fast", () => Run("retreat-fast", new Vector2(-1500, 0), new Vector2(55, 0), 0, 0, strict, playbackSteps: 0, precision: true));
+            Add("retreat-drag", () => Run("retreat-drag", new Vector2(-1500, 0), new Vector2(22.83f, 0), 0, 0, strict, playbackSteps: 0, drag: true, precision: true));
+            Add("retreat-weak", () => Run("retreat-weak", new Vector2(-1500, -8), new Vector2(22.83f, 3), 0, 0, strict, reverseFactor: .55f, playbackSteps: 0, precision: true));
+            // Balanced baseline: production ADMM, same physical allocator, actual arrival tolerances,
+            // followed by a full second in the window. Allow at most 5% longer to arrive.
+            Add("dock-rest60", () => Run("dock-rest60", new Vector2(-60, 0), Vector2.zero, 0, 0, strict, precision: true, requireFullThrust: true, baselineSeconds: 14.55));
+            Add("dock-40-v12", () => Run("dock-40-v12", new Vector2(-40, 0), new Vector2(12, 0), 0, 0, strict, precision: true, requireFullThrust: true, baselineSeconds: 11.08));
+            Add("dock-20-v8", () => Run("dock-20-v8", new Vector2(-20, 0), new Vector2(8, 0), 0, 0, strict, precision: true, baselineSeconds: 9.48));
+            Add("dock-5-v2", () => Run("dock-5-v2", new Vector2(-5, 0), new Vector2(2, 0), 0, 0, strict, precision: true, baselineSeconds: 7.60));
+            Add("dock-weak160", () => Run("dock-weak160", new Vector2(-160, 0), new Vector2(20, 0), 0, 0, strict, reverseFactor: .55f, precision: true, requireFullThrust: true, baselineSeconds: 19.42));
+            Add("personnel-pass-through", () => Run("personnel-pass-through", new Vector2(-20, 0), new Vector2(8, 0),
+                0, 0, strict, precision: true, arrivalSpeed: 1.5f, completionSpeed: 2f));
+        }
+        RegressionCaseRunner.Run("MPC", cases);
+        return 0;
+    }
+
+    static void InstallSettings()
+    {
         var mod = (DeltaVMod)RuntimeHelpers.GetUninitializedObject(typeof(DeltaVMod));
         typeof(DeltaVMod).GetField("<Settings>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)
             .SetValue(mod, new DeltaVSettings());
         var mods = (Dictionary<Type, Mod>)typeof(LoadedModManager)
             .GetField("runningModClasses", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
         mods[typeof(DeltaVMod)] = mod;
-        bool interceptPassed = RunIntercept("boarding", new Vector2(-80, 0), Vector2.zero, 0, true,
-            requireForwardThrust: true);
-        interceptPassed &= RunIntercept("boarding-turn", new Vector2(-80, -20), new Vector2(0, 4), Mathf.PI, true);
-        interceptPassed &= RunIntercept("boarding-moving-loaded", new Vector2(-180, -25), Vector2.zero, 0,
-            true, 780, new Vector2(2, 1));
-        interceptPassed &= RunIntercept("boarding-unboosted", new Vector2(-80, 0), Vector2.zero, 0, false,
-            requireForwardThrust: true);
-        interceptPassed &= RunIntercept("boarding-full-load-pursuit", new Vector2(-120, 0), new Vector2(-36, 0), 0,
-            false, 780, new Vector2(36, 0));
-        interceptPassed &= RunIntercept("boarding-close", new Vector2(-9, 0), new Vector2(15, 0), 0, true,
-            requireForwardThrust: true);
-        interceptPassed &= RunIntercept("boarding-crosses-within-step", new Vector2(-5.5f, 0), new Vector2(65, 0), 0, true,
-            requireForwardThrust: true);
-        if (Array.IndexOf(args, "--intercept-only") >= 0) return interceptPassed ? 0 : 1;
-        bool passed = interceptPassed & CheckPredictionFactors() & CheckSolver() & SolverChecks.Run();
-        passed &= Run("straight", new Vector2(-58.7f, 0), Vector2.zero, 0f, 0f, strict);
-        passed &= Run("turn-55", new Vector2(-58.7f, -0.657f), Vector2.zero, 0f, -55f * Mathf.Deg2Rad, strict);
-        passed &= Run("lateral", new Vector2(-20f, -8f), new Vector2(4f, 3f), -55f * Mathf.Deg2Rad, -55f * Mathf.Deg2Rad, strict);
-        passed &= Run("playback-4", new Vector2(-58.7f, -0.657f), Vector2.zero, 0f, -55f * Mathf.Deg2Rad, strict, 1f, 4);
-        passed &= Run("asymmetric", new Vector2(-58.7f, -10f), Vector2.zero, 0f, 0f, strict, 0.35f);
-        passed &= Run("fast-20", new Vector2(-160f, -8f), new Vector2(20f, 2f), 0f, 0f, strict, 0.55f, 4);
-        passed &= Run("turn-180", new Vector2(-60f, -20f), Vector2.zero, 0f, Mathf.PI, strict);
-        passed &= Run("drag", new Vector2(-58.7f, -0.657f), Vector2.zero, 0f, -55f * Mathf.Deg2Rad, strict, drag: true);
-        passed &= Run("moving-drag", new Vector2(-58.7f, -10f), Vector2.zero, 0f, 0f, strict,
-            reverseFactor: 0.55f, drag: true, targetVelocity: new Vector2(2f, 1f));
-        passed &= Run("retreat-1500", new Vector2(-1500, 0), new Vector2(22.83f, 0), 0, 0, strict, playbackSteps: 0, precision: true);
-        passed &= Run("retreat-fast", new Vector2(-1500, 0), new Vector2(55, 0), 0, 0, strict, playbackSteps: 0, precision: true);
-        passed &= Run("retreat-drag", new Vector2(-1500, 0), new Vector2(22.83f, 0), 0, 0, strict, playbackSteps: 0, drag: true, precision: true);
-        passed &= Run("retreat-weak", new Vector2(-1500, -8), new Vector2(22.83f, 3), 0, 0, strict, reverseFactor: .55f, playbackSteps: 0, precision: true);
-        // Balanced baseline: production ADMM, same physical allocator, actual arrival tolerances,
-        // followed by a full second in the window. Allow at most 5% longer to arrive.
-        passed &= Run("dock-rest60", new Vector2(-60, 0), Vector2.zero, 0, 0, strict, precision: true, requireFullThrust: true, baselineSeconds: 14.55);
-        passed &= Run("dock-40-v12", new Vector2(-40, 0), new Vector2(12, 0), 0, 0, strict, precision: true, requireFullThrust: true, baselineSeconds: 11.08);
-        passed &= Run("dock-20-v8", new Vector2(-20, 0), new Vector2(8, 0), 0, 0, strict, precision: true, baselineSeconds: 9.48);
-        passed &= Run("dock-5-v2", new Vector2(-5, 0), new Vector2(2, 0), 0, 0, strict, precision: true, baselineSeconds: 7.60);
-        passed &= Run("dock-weak160", new Vector2(-160, 0), new Vector2(20, 0), 0, 0, strict, reverseFactor: .55f, precision: true, requireFullThrust: true, baselineSeconds: 19.42);
-        passed &= Run("personnel-pass-through", new Vector2(-20, 0), new Vector2(8, 0),
-            0, 0, strict, precision: true, arrivalSpeed: 1.5f, completionSpeed: 2f);
-        return passed ? 0 : 1;
     }
 
     static bool RunIntercept(string name, Vector2 position, Vector2 velocity, float angle,

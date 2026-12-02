@@ -149,18 +149,23 @@ internal static partial class Program
                 return building.GetComp<CompStructureMass>();
             }
             var comp = sealedCargo.GetComp<CompStructureMass>();
+            comp.PostSpawnSetup(false);
             var stock = new ThingWithComps { def = itemDef, stackCount = 10 };
             var shuttle = new Building { def = MakeDef("RegressionTransporter"), thingIDNumber = 760002 };
             shuttle.def.comps = new List<CompProperties> { new CompProperties_Transporter() };
             CompStructureMass shuttleMass = InstallMass(shuttle);
             var transporter = shuttle.GetComp<CompTransporter>();
             Set(shuttle, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(source));
+            shuttleMass.PostSpawnSetup(false);
             source.listerThings.AllThings.Add(shuttle);
             var secondCabinet = new LifecycleCargo { def = MakeDef("RegressionSecondCabinet"), thingIDNumber = 760003 };
             secondCabinet.def.comps = new List<CompProperties> { new CompProperties_SpaceCargo() };
             var second = InstallMass(secondCabinet);
             Set(secondCabinet, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(source));
+            second.PostSpawnSetup(false);
             source.listerThings.AllThings.Add(secondCabinet);
+            foreach (Building building in new Building[] { sealedCargo, shuttle, secondCabinet })
+                SubstructureOwnership.For(source).UpdateSpawnedBuilding(building);
             float dryMass = ShipPhysics.MassPerBuilding * 3;
             ShipPhysics.MassReport report = ShipPhysics.GetReport(frame);
             cargoMassSamples = cargoMassEntityReads = 0;
@@ -175,7 +180,7 @@ internal static partial class Program
             Check(transporter.innerContainer.TryAdd(shuttleLoad) && transporter.innerContainer.TryAdd(passenger)
                 && shuttleMass.CurrentMass == transporter.MassUsage && shuttleMass.CurrentMass == 10f
                 && ShipPhysics.GetReport(frame).mass == dryMass + 10f,
-                "ordinary shuttle uses vanilla manifest weight including passengers in the live flight report");
+                $"ordinary shuttle uses vanilla manifest weight including passengers in the live flight report (manifest={transporter.MassUsage}, current={shuttleMass.CurrentMass}, total={ShipPhysics.GetReport(frame).mass}, dry={dryMass})");
             stock.stackCount = 11;
             comp.NotifyItem(stock, true);
             Check(comp.DueTick == tick + 600 && ShipPhysics.GetReport(frame).mass == dryMass + 10f,
@@ -301,6 +306,11 @@ internal static partial class Program
         Find.World.factionManager = (FactionManager)Raw(typeof(FactionManager));
         Set(Find.World.factionManager, "ofPlayer", player);
         var cargoMap = (Map)Raw(typeof(Map));
+        cargoMap.info = new MapInfo { Size = new IntVec3(8, 1, 8) };
+        cargoMap.cellIndices = new CellIndices(cargoMap);
+        cargoMap.thingGrid = new ThingGrid(cargoMap);
+        cargoMap.listerThings = new ListerThings(ListerThingsUse.Region);
+        cargoMap.components = new List<MapComponent>();
         Find.Maps.Add(cargoMap);
         foreach (Map m in Find.Maps) m.designationManager ??= (DesignationManager)Raw(typeof(DesignationManager));
         crateDropped.Clear();
@@ -403,11 +413,8 @@ internal static partial class Program
             Check(crateDropped.Single() == goods && cargo.Contents.Count == 0 && !cargo.CanOpen,
                 "ordinary native Open unloads the original stack and an empty crate cannot open");
 
-            cargoMap.info = new MapInfo { Size = new IntVec3(8, 1, 8) };
-            cargoMap.cellIndices = new CellIndices(cargoMap);
-            cargoMap.thingGrid = new ThingGrid(cargoMap);
             var cargoFrame = new Hull(cargoMap);
-            universe.objects.Add(cargoFrame);
+            universe.RegisterObject(cargoFrame);
             fixtureScatterObjects.Clear();
             try
             {
@@ -551,7 +558,7 @@ internal static partial class Program
             }
             finally
             {
-                universe.objects.Remove(cargoFrame);
+                universe.UnregisterObject(cargoFrame);
                 Set(universe, "objectByMap", null);
                 fixtureScatterObjects.Clear();
                 storageContentsAtBaseDestroy = null;

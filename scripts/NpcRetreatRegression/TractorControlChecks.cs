@@ -48,10 +48,6 @@ internal static partial class Program
     static void CheckTractorControl(UniverseManager universe, Faction player, Faction enemy)
     {
         var harmony = new Harmony("DeltaV.Regression.TractorControl");
-        harmony.Patch(AccessTools.Method(typeof(ThingFilter), "Allows", new[] { typeof(Thing) }),
-            transpiler: new HarmonyMethod(typeof(Program), nameof(TractorDlcFixture)));
-        harmony.Patch(AccessTools.PropertyGetter(typeof(RaceProperties), "IsAnomalyEntity"),
-            transpiler: new HarmonyMethod(typeof(Program), nameof(TractorDlcFixture)));
         harmony.Patch(AccessTools.PropertyGetter(typeof(Find), "ActiveLanguageWorker"),
             prefix: new HarmonyMethod(typeof(Program), nameof(WeaponMenuLanguage)));
         var factionManager = (FactionManager)Raw(typeof(FactionManager));
@@ -67,11 +63,7 @@ internal static partial class Program
         Set(enemy, "relations", new List<FactionRelation> { new() { other = player, kind = FactionRelationKind.Hostile } });
         Current.Game.currentMapIndex = -1;
         Set(Find.TickManager, "ticksGameInt", 45000);
-        var itemDef = TestBuildingDef("tractor_control_item"); itemDef.category = ThingCategory.Item;
-        itemDef.virtualDefs = new List<ThingDef>();
-        DefDatabase<ThingDef>.Add(itemDef);
-        AccessTools.Field(typeof(StorageSettings), "cachedEverStorableFixedSettings").SetValue(null, new StorageSettings());
-        StorageSettings.EverStorableFixedSettings().filter.SetAllow(itemDef, true);
+        var itemDef = VanillaGameFixture.Cargo;
 
         (SpaceObject body, CompSpaceWeapon weapon, CompSpaceTractor tractor, CompPowerTrader power) Emitter(int id, float x)
         {
@@ -173,7 +165,7 @@ internal static partial class Program
             a.tractor.GetStoreSettings().filter.SetAllow(itemDef, true);
             Check(a.tractor.Allows(first.Payload.Entity), "living toggle does not change item filter");
             a.tractor.pawnMask = 0x801;
-            string path = Path.GetFullPath("Source/obj/tractor-settings.xml");
+            string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "tractor-settings.xml");
             var restored = new TractorSave { comp = new CompSpaceTractor { parent = a.weapon.parent } };
             try
             {
@@ -449,7 +441,7 @@ internal static partial class Program
             Check(tractorTransferredBuildings.SetEquals(new[] { hull }) && !tractorTransferredTerrain,
                 "unsupported hull is independently towable");
 
-            CheckTractorReceive(universe, receiveOnly: true);
+
         }
         finally
         {

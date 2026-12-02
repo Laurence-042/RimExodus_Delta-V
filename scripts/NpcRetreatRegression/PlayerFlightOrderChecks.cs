@@ -23,8 +23,6 @@ internal static partial class Program
             && typeof(TractorLinkService).GetMethod("CancelDocking",
                 BindingFlags.Instance | BindingFlags.NonPublic) != null,
             "manual operator force and docking-owned capture links keep separate lifecycles");
-        CheckShipControlSave();
-        CheckPlayerControlAuthority(universe);
         Type goalType = typeof(ShipAutopilot).Assembly.GetType("DeltaV.PlayerNavigationTarget", true);
         ConstructorInfo constructor = goalType.GetConstructor(Private, null,
             new[] { typeof(Vector3), typeof(float), typeof(int), typeof(Vector2) }, null);
@@ -143,7 +141,7 @@ internal static partial class Program
             CompSpaceShuttle shuttle => shuttle.Vessel,
             _ => throw new ArgumentException()
         };
-        string path = System.IO.Path.Combine(AppContext.BaseDirectory, "ship-control.xml");
+        string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "ship-control.xml");
         foreach (ThingComp anchor in new ThingComp[] { new CompDeltaVPilotConsole { isMain = true },
             new CompSpaceShuttle(), new CompEvaSuit(), new CompPawnFleetCommand() })
         foreach (PlayerAutoTaskKind task in Enum.GetValues(typeof(PlayerAutoTaskKind)))

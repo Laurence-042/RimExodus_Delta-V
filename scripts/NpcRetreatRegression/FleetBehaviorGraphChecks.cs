@@ -7,7 +7,7 @@ using Verse;
 
 internal static partial class Program
 {
-    static void CheckFleetBehaviorGraph(UniverseManager universe)
+    static void CheckFleetBundledGraphs()
     {
         string[] bundledGraphs = Directory.GetFiles("Common/FleetBehaviors", "*.xml",
             SearchOption.AllDirectories);
@@ -27,7 +27,10 @@ internal static partial class Program
         Check(Enum.TryParse(damageOverride, out Verse.CheckJobOverrideOnDamageMode parsedOverride)
             && parsedOverride == Verse.CheckJobOverrideOnDamageMode.Always,
             "fleet personnel exit JobDef uses the current damage-override enum contract");
+    }
 
+    static void CheckFleetGraphValidation()
+    {
         var emptyAnchor = new FleetCommandState();
         Check(emptyAnchor.behavior == null && emptyAnchor.members == null,
             "an unrelated identity anchor keeps a fixed empty fleet state without a graph allocation");
@@ -67,89 +70,8 @@ internal static partial class Program
         Check(large.Validate().Accepted,
             "fleet graph validation accepts large finite graphs without an arbitrary state limit");
 
-        FleetBehaviorGraph copied = FleetBehaviorGraph.SingleFollowLeader();
-        copied.states[0].config.movementTargetDistance = 123f;
-        copied.states[0].config.collectionTargetDistance = 234f;
-        copied.states[0].config.hostileTargetDistance = 345f;
-        copied.states[0].config.movementTarget.kind = FleetTargetSelectorKind.Self;
-        copied.states[0].config.collectionTarget.kind = FleetTargetSelectorKind.Leader;
-        copied.states[0].config.hostileTarget.kind = FleetTargetSelectorKind.SpecificSpaceObject;
-        copied.states[0].config.hostileTarget.objectId = 99;
-        copied.states[0].config.dockingTarget.kind = FleetTargetSelectorKind.Self;
-        copied.states[0].config.objectFilter.types.Add("Natural");
-        string clipboard = FleetBehaviorGraphFile.Copy(copied, "clipboard roundtrip");
-        FleetBehaviorGraphDocument pasted = FleetBehaviorGraphFile.Paste(clipboard);
-        Check(pasted.graph.Validate().Accepted
-            && pasted.graph.states[0].config.movementTargetDistance == 123f
-            && pasted.graph.states[0].config.collectionTargetDistance == 234f
-            && pasted.graph.states[0].config.hostileTargetDistance == 345f
-            && pasted.graph.states[0].config.movementTarget.kind == FleetTargetSelectorKind.Self
-            && pasted.graph.states[0].config.collectionTarget.kind == FleetTargetSelectorKind.Leader
-            && pasted.graph.states[0].config.hostileTarget.kind
-                == FleetTargetSelectorKind.SpecificSpaceObject
-            && pasted.graph.states[0].config.hostileTarget.objectId == 99
-            && pasted.graph.states[0].config.dockingTarget.kind == FleetTargetSelectorKind.Self
-            && pasted.graph.states[0].config.objectFilter.types.SequenceEqual(new[] { "Natural" })
-            && pasted.graph.states[0].config.cargoFilter != null,
-            "copy and paste use the same full Scribe graph document for nested behavior configuration");
-
-        FleetBehaviorGraph missingReference = FleetBehaviorGraph.SingleFollowLeader();
-        FleetBehaviorConfig missingConfig = missingReference.states[0].config;
-        missingConfig.movementTarget = new FleetTargetSelector
-            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue };
-        missingConfig.collectionTarget = new FleetTargetSelector
-            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 1 };
-        missingConfig.hostileTarget = new FleetTargetSelector
-            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 2 };
-        missingConfig.dockingTarget = new FleetTargetSelector
-            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 3 };
-        missingReference.states[0].transitions.Add(new FleetBehaviorTransition
-        {
-            targetStateId = "follow",
-            condition = new FleetBehaviorCondition
-            {
-                kind = FleetConditionKind.TargetReleased,
-                target = new FleetTargetSelector
-                    { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 4 }
-            }
-        });
-        Check(missingReference.NormalizeMissingReferences(universe) == 5
-            && missingConfig.Targets().All(target => target.kind == FleetTargetSelectorKind.Leader)
-            && missingReference.states[0].transitions[0].condition.target.kind
-                == FleetTargetSelectorKind.Leader,
-            "each missing behavior-group and condition target independently falls back to leader");
-
-        string catalogRoot = Path.Combine(Path.GetTempPath(), "DeltaV-FleetCatalog-" + Guid.NewGuid());
-        string userRoot = Path.Combine(catalogRoot, "user");
-        string commonRoot = Path.Combine(catalogRoot, "common");
-        Directory.CreateDirectory(Path.Combine(userRoot, "Drones"));
-        Directory.CreateDirectory(Path.Combine(commonRoot, "Drones"));
-        string userOverride = Path.Combine(userRoot, "Drones", "Combat.xml");
-        string commonOverride = Path.Combine(commonRoot, "Drones", "Combat.xml");
-        try
-        {
-            File.WriteAllText(userOverride, "user");
-            File.WriteAllText(commonOverride, "common");
-            string[] roots = { userRoot, commonRoot };
-            Check(DeltaVResourceCatalog.ListFiles(roots).SequenceEqual(new[] { "Drones/Combat.xml" })
-                && DeltaVResourceCatalog.Resolve(roots, "Drones/Combat.xml", "test") == userOverride,
-                "shared resource catalog recursively merges paths and gives user files precedence");
-            bool escaped = false;
-            try { DeltaVResourceCatalog.Resolve(roots, "../escape.xml", "test"); }
-            catch (ArgumentException) { escaped = true; }
-            Check(escaped, "shared resource catalog rejects relative path escape");
-        }
-        finally
-        {
-            File.Delete(userOverride);
-            File.Delete(commonOverride);
-            Directory.Delete(Path.Combine(userRoot, "Drones"));
-            Directory.Delete(Path.Combine(commonRoot, "Drones"));
-            Directory.Delete(userRoot);
-            Directory.Delete(commonRoot);
-            Directory.Delete(catalogRoot);
-        }
-
+        // Invalid distances and thresholds format a translated rejection reason.
+        InstallSceneLanguage();
         FleetBehaviorGraph invalidDistance = FleetBehaviorGraph.SingleFollowLeader();
         invalidDistance.states[0].config.collectionTargetDistance = float.NaN;
         Check(!invalidDistance.Validate().Accepted,
@@ -185,7 +107,102 @@ internal static partial class Program
         personnelGraph.states[0].config.collection = FleetCollectionMode.CollectMatchingCargo;
         Check(!personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
             "personnel keeps only execution-specific collection and target-search restrictions");
+    }
 
+    static void CheckFleetGraphClipboard()
+    {
+        FleetBehaviorGraph copied = FleetBehaviorGraph.SingleFollowLeader();
+        copied.states[0].config.movementTargetDistance = 123f;
+        copied.states[0].config.collectionTargetDistance = 234f;
+        copied.states[0].config.hostileTargetDistance = 345f;
+        copied.states[0].config.movementTarget.kind = FleetTargetSelectorKind.Self;
+        copied.states[0].config.collectionTarget.kind = FleetTargetSelectorKind.Leader;
+        copied.states[0].config.hostileTarget.kind = FleetTargetSelectorKind.SpecificSpaceObject;
+        copied.states[0].config.hostileTarget.objectId = 99;
+        copied.states[0].config.dockingTarget.kind = FleetTargetSelectorKind.Self;
+        copied.states[0].config.objectFilter.types.Add("Natural");
+        string clipboard = FleetBehaviorGraphFile.Copy(copied, "clipboard roundtrip");
+        FleetBehaviorGraphDocument pasted = FleetBehaviorGraphFile.Paste(clipboard);
+        Check(pasted.graph.Validate().Accepted
+            && pasted.graph.states[0].config.movementTargetDistance == 123f
+            && pasted.graph.states[0].config.collectionTargetDistance == 234f
+            && pasted.graph.states[0].config.hostileTargetDistance == 345f
+            && pasted.graph.states[0].config.movementTarget.kind == FleetTargetSelectorKind.Self
+            && pasted.graph.states[0].config.collectionTarget.kind == FleetTargetSelectorKind.Leader
+            && pasted.graph.states[0].config.hostileTarget.kind
+                == FleetTargetSelectorKind.SpecificSpaceObject
+            && pasted.graph.states[0].config.hostileTarget.objectId == 99
+            && pasted.graph.states[0].config.dockingTarget.kind == FleetTargetSelectorKind.Self
+            && pasted.graph.states[0].config.objectFilter.types.SequenceEqual(new[] { "Natural" })
+            && pasted.graph.states[0].config.cargoFilter != null,
+            "copy and paste use the same full Scribe graph document for nested behavior configuration");
+    }
+
+    static void CheckFleetGraphTargets(UniverseManager universe)
+    {
+        FleetBehaviorGraph missingReference = FleetBehaviorGraph.SingleFollowLeader();
+        FleetBehaviorConfig missingConfig = missingReference.states[0].config;
+        missingConfig.movementTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue };
+        missingConfig.collectionTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 1 };
+        missingConfig.hostileTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 2 };
+        missingConfig.dockingTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 3 };
+        missingReference.states[0].transitions.Add(new FleetBehaviorTransition
+        {
+            targetStateId = "follow",
+            condition = new FleetBehaviorCondition
+            {
+                kind = FleetConditionKind.TargetReleased,
+                target = new FleetTargetSelector
+                    { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = int.MaxValue - 4 }
+            }
+        });
+        Check(missingReference.NormalizeMissingReferences(universe) == 5
+            && missingConfig.Targets().All(target => target.kind == FleetTargetSelectorKind.Leader)
+            && missingReference.states[0].transitions[0].condition.target.kind
+                == FleetTargetSelectorKind.Leader,
+            "each missing behavior-group and condition target independently falls back to leader");
+    }
+
+    static void CheckFleetGraphCatalog()
+    {
+        string catalogRoot = Path.Combine(Path.GetTempPath(), "DeltaV-FleetCatalog-" + Guid.NewGuid());
+        string userRoot = Path.Combine(catalogRoot, "user");
+        string commonRoot = Path.Combine(catalogRoot, "common");
+        Directory.CreateDirectory(Path.Combine(userRoot, "Drones"));
+        Directory.CreateDirectory(Path.Combine(commonRoot, "Drones"));
+        string userOverride = Path.Combine(userRoot, "Drones", "Combat.xml");
+        string commonOverride = Path.Combine(commonRoot, "Drones", "Combat.xml");
+        try
+        {
+            File.WriteAllText(userOverride, "user");
+            File.WriteAllText(commonOverride, "common");
+            string[] roots = { userRoot, commonRoot };
+            Check(DeltaVResourceCatalog.ListFiles(roots).SequenceEqual(new[] { "Drones/Combat.xml" })
+                && DeltaVResourceCatalog.Resolve(roots, "Drones/Combat.xml", "test") == userOverride,
+                "shared resource catalog recursively merges paths and gives user files precedence");
+            bool escaped = false;
+            try { DeltaVResourceCatalog.Resolve(roots, "../escape.xml", "test"); }
+            catch (ArgumentException) { escaped = true; }
+            Check(escaped, "shared resource catalog rejects relative path escape");
+        }
+        finally
+        {
+            File.Delete(userOverride);
+            File.Delete(commonOverride);
+            Directory.Delete(Path.Combine(userRoot, "Drones"));
+            Directory.Delete(Path.Combine(commonRoot, "Drones"));
+            Directory.Delete(userRoot);
+            Directory.Delete(commonRoot);
+            Directory.Delete(catalogRoot);
+        }
+    }
+
+    static void CheckFleetGraphSignals(UniverseManager universe)
+    {
         var leader = new DriveSubject(0, 201, DriveSubjectKind.Foundation);
         var follower = new DriveSubject(0, 202, DriveSubjectKind.Shuttle);
         bool cargoHigh = false;

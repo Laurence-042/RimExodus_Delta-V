@@ -20,10 +20,21 @@ internal static partial class Program
         public void ExposeData() => comp.PostExposeData();
     }
 
-    static void CheckEva(UniverseManager universe, Faction faction)
+    static XElement EvaSuitDef(XDocument xml) => xml.Root.Elements("ThingDef")
+        .Single(x => (string)x.Element("defName") == "DeltaV_EvaSuit");
+
+    static Vector2 EvaPair(XElement node)
     {
-        var xml = XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_Eva.xml");
-        XElement suit = xml.Root.Elements("ThingDef").Single(x => (string)x.Element("defName") == "DeltaV_EvaSuit");
+        string[] parts = node.Value.Trim('(', ')').Split(',');
+        return new Vector2(float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture),
+            float.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    static XDocument EvaDefs() => XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_Eva.xml");
+
+    static void CheckEvaDefs()
+    {
+        XElement suit = EvaSuitDef(EvaDefs());
         Check((float)suit.Element("statBases").Element("Mass") == 20
             && (int)suit.Element("statBases").Element("MaxHitPoints") == 150
             && (string)suit.Element("size") == "(1,1)", "EVA Def supplies 1x1, 20 kg and 150 HP");
@@ -31,27 +42,23 @@ internal static partial class Program
             && suit.Descendants("mounts").Elements().Count() == 3, "EVA Def has four RCS and three separate mounts");
         Check(suit.Descendants("virtualThrusters").Elements("li").All(x =>
             {
-                Vector2 force = ReadPair(x.Element("force"));
+                Vector2 force = EvaPair(x.Element("force"));
                 return Mathf.Approximately(Mathf.Abs(force.x), 120f)
                     && Mathf.Approximately(Mathf.Abs(force.y), 120f);
             }),
             "EVA diagonal components supply 240 thrust per axis for 12 empty and 3 fully loaded acceleration");
+    }
+
+    static (CompEvaSuit eva, MapSpaceObject body) CreateEva(UniverseManager universe, Faction faction)
+    {
+        XElement suit = EvaSuitDef(EvaDefs());
         ThingDefOf.PilotConsole = TestBuildingDef("evaConsole");
-        faction.def = new FactionDef { isPlayer = true };
-        var factions = (FactionManager)Raw(typeof(FactionManager));
-        Set(factions, "ofPlayer", faction); Set(Find.World, "factionManager", factions);
         Current.Game.currentMapIndex = -1;
         var map = TestMap(58001);
-        Vector2 ReadPair(XElement node)
-        {
-            string[] parts = node.Value.Trim('(', ')').Split(',');
-            return new Vector2(float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture),
-                float.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
-        }
         var eva = new CompEvaSuit { props = new CompProperties_EvaSuit {
             virtualThrusters = suit.Descendants("virtualThrusters").Elements("li")
                 .Select(x => new ShuttleThrusterConfig {
-                    position = ReadPair(x.Element("position")), force = ReadPair(x.Element("force")) }).ToList()
+                    position = EvaPair(x.Element("position")), force = EvaPair(x.Element("force")) }).ToList()
         } };
         AddTestHull(map, faction, 58002, eva);
         var body = new MapSpaceObject(58001, map, new SpacePose(Vector3.forward, .31f));
@@ -59,22 +66,13 @@ internal static partial class Program
         eva.combat.weaponsArmed = true;
         eva.combat.fireControlMode = ShipFireControlMode.Manual;
         eva.combat.weaponGroupsSecondary = 3;
-        ShipBase ship = eva.Vessel;
-        CheckEvaThrusters(ship);
-        Check(ship.CanDriveIn(body) && !ship.AllowsAngularMotion && !ship.CanBoard
-            && !ship.RequiresHeadingAlignment && !ship.RequiresAngularVelocityMatch,
-            "EVA capabilities relax docking orientation and forbid angular motion / intrusion");
-        Check(ship.DefaultFireControlMode == ShipFireControlMode.Manual
-            && ship.SupportsFireControlMode(ShipFireControlMode.Automatic)
-            && ship.SupportsFireControlMode(ShipFireControlMode.Disabled),
-            "EVA defaults to manual while supporting automatic and disabled fire control");
-        eva.combat.fireControlMode = ShipFireControlMode.Automatic;
-        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Automatic,
-            "EVA accepts automatic fire control as a first-class mode");
-        eva.combat.fireControlMode = ShipFireControlMode.Manual;
+        return (eva, body);
+    }
 
+    static CompVirtualWeapons EquipEva(CompEvaSuit eva)
+    {
         var properties = new CompProperties_VirtualWeapons();
-        foreach (XElement mount in xml.Root.Elements("DeltaV.VirtualWeaponDef"))
+        foreach (XElement mount in EvaDefs().Root.Elements("DeltaV.VirtualWeaponDef"))
         {
             XElement node = mount.Element("comps").Elements().First();
             var weapon = new CompProperties_SpaceWeapon { manualOnly = true, baseSpreadDeg = 0,
@@ -89,6 +87,24 @@ internal static partial class Program
         var embedded = new CompVirtualWeapons { parent = eva.parent, props = properties };
         AddFixtureComponents(eva.parent, embedded);
         embedded.PostSpawnSetup(true);
+        return embedded;
+    }
+
+    static void CheckEvaMounts(UniverseManager universe, CompEvaSuit eva, SpaceObject body)
+    {
+        var ship = eva.Vessel;
+        Check(ship.CanDriveIn(body) && !ship.AllowsAngularMotion && !ship.CanBoard
+            && !ship.RequiresHeadingAlignment && !ship.RequiresAngularVelocityMatch,
+            "EVA capabilities relax docking orientation and forbid angular motion / intrusion");
+        Check(ship.DefaultFireControlMode == ShipFireControlMode.Manual
+            && ship.SupportsFireControlMode(ShipFireControlMode.Automatic)
+            && ship.SupportsFireControlMode(ShipFireControlMode.Disabled),
+            "EVA defaults to manual while supporting automatic and disabled fire control");
+        eva.combat.fireControlMode = ShipFireControlMode.Automatic;
+        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Automatic,
+            "EVA accepts automatic fire control as a first-class mode");
+        eva.combat.fireControlMode = ShipFireControlMode.Manual;
+        var embedded = EquipEva(eva);
         CompSpaceWeapon[] weapons = embedded.Weapons.ToArray();
         var physical = new CompSpaceWeapon { parent = eva.parent, props = new CompProperties_SpaceWeapon() };
         AddFixtureComponents(eva.parent, physical);
@@ -104,8 +120,8 @@ internal static partial class Program
         Check(!first.GroupsWith(second), "settings on different slots do not merge into one UI action");
         weapons[0].cooldownUntilTick = 130; weapons[1].cooldownUntilTick = 110; weapons[2].cooldownUntilTick = 101;
         weapons[1].groupNumber = 6;
-        var loaded = new MountSave { comp = new CompVirtualWeapons { parent = eva.parent, props = properties } };
-        string path = Path.GetFullPath("Source/obj/eva-mounts.xml");
+        var loaded = new MountSave { comp = new CompVirtualWeapons { parent = eva.parent, props = embedded.props } };
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "eva-mounts.xml");
         try
         {
             Scribe.saver.InitSaving(path, "mounts"); embedded.PostExposeData(); Scribe.saver.FinalizeSaving();
@@ -120,6 +136,19 @@ internal static partial class Program
         }
         finally { Scribe.ForceStop(); }
 
+        var groups = (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary);
+        universe.Controls.ToggleFireControl(ship);
+        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Disabled && weapons.All(w =>
+            !universe.Weapons.ApplyControl(w, body, new WeaponControlCommand(new Vector2(3, 3), true))),
+            "shared fire-control toggle disables every mounted tool at the execution boundary");
+        universe.Controls.ToggleFireControl(ship);
+        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Automatic
+            && groups == (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary),
+            "EVA fire-control cycle includes automatic mode and preserves groups");
+    }
+
+    static void CheckEvaPocketSize()
+    {
         foreach (int margin in new[] { 0, 1, 12 })
             Check(ShipPocketMapFactory.CompactSize(new IntVec2(1, 1), margin) == new IntVec3(1 + 2 * margin, 1, 1 + 2 * margin),
                 "explicit margin produces expected map size: " + margin);
@@ -137,21 +166,6 @@ internal static partial class Program
                 .All(c => c.x >= margin && c.z >= margin && c.x < size.x - margin && c.z < size.z - margin)),
                 "rotational footprint union and placement use the same margin: " + margin);
         }
-        var groups = (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary);
-        universe.Controls.ToggleFireControl(ship);
-        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Disabled && weapons.All(w =>
-            !universe.Weapons.ApplyControl(w, body, new WeaponControlCommand(new Vector2(3, 3), true))),
-            "shared fire-control toggle disables every mounted tool at the execution boundary");
-        universe.Controls.ToggleFireControl(ship);
-        Check(ship.EffectiveFireControlMode == ShipFireControlMode.Automatic
-            && groups == (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary),
-            "EVA fire-control cycle includes automatic mode and preserves groups");
-        CheckEvaGeometry(ship, body);
-        CheckEvaEffects(universe);
-        CheckEvaCargo(universe, eva, weapons[2]);
-        CheckDepartureAndBeamFixes(universe, eva, weapons[0]);
-        CheckEvaFocusActivation(universe, eva, body);
-        CheckEvaUntetheredArrival(universe, eva, body);
     }
 
     static bool FocusFixtureZeroGravity(ref bool __result) { __result = true; return false; }

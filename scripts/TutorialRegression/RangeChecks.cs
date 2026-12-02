@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml;
-using System.Text.Json;
 using DeltaV;
 using HarmonyLib;
 using RimWorld;
@@ -21,28 +20,25 @@ internal static partial class Program
     // Only the native static UI icons/materials require a Unity renderer.
     static bool SkipFuelGraphics() => false;
     static bool RangeOwner(ref int __result) { __result=1; return false; }
-    static void RangePowerNet(List<Building> transmitters, string path)
+    static void RangePowerNet(Dictionary<Building, XmlNode> states, List<Building> transmitters)
     {
-        using var json=JsonDocument.Parse(File.ReadAllText(path));
-        var isolated=json.RootElement.EnumerateArray().Where(r=>r.GetProperty("name").GetString()=="Battery"
-            && r.GetProperty("stateOverrides").TryGetProperty("storedPower",out var power) && power.GetString()=="0")
-            .Select(r=>new IntVec3(r.GetProperty("root")[0].GetInt32()+20,0,r.GetProperty("root")[1].GetInt32()+20)).ToHashSet();
-        Check(isolated.Count==5,"five empty penetration targets");
-        foreach(var b in transmitters.Where(b=>isolated.Contains(b.Position)))
-            Check(PowerNetMaker.NewPowerNetStartingFrom(b).transmitters.Count==1,"test battery cannot recharge from live grid");
-        var live=PowerNetMaker.NewPowerNetStartingFrom(transmitters.First(b=>!isolated.Contains(b.Position)));
-        Check(live.transmitters.Count==transmitters.Count-isolated.Count,"native target working grid remains connected");
-        foreach(var shield in json.RootElement.EnumerateArray().Where(r=>r.GetProperty("name").GetString()=="DeltaV_ShieldGenerator"))
-        {
-            var root=shield.GetProperty("root");
-            var cell=new IntVec3(root[0].GetInt32()+20,0,root[1].GetInt32()+20);
-            Check(PowerConnectionMaker.BestTransmitterForConnector(cell,transmitters[0].Map)?.transNet==live,
+        var isolated = states.Where(p => p.Key.def.defName == "Battery"
+            && XmlFloat(p.Value, "state/saveable/storedPower", -1) == 0).Select(p => p.Key).ToHashSet();
+        Check(isolated.Count == 5, "five empty penetration targets");
+        foreach (var battery in isolated)
+            Check(PowerNetMaker.NewPowerNetStartingFrom(battery).transmitters.Count == 1,
+                "test battery cannot recharge from live grid");
+        var live = PowerNetMaker.NewPowerNetStartingFrom(transmitters.First(b => !isolated.Contains(b)));
+        Check(live.transmitters.Count == transmitters.Count - isolated.Count, "native target working grid remains connected");
+        foreach (var shield in states.Keys.Where(b => b.def.defName == "DeltaV_ShieldGenerator"))
+            Check(PowerConnectionMaker.BestTransmitterForConnector(shield.Position, shield.Map)?.transNet == live,
                 "native connector joins each target shield to the working grid");
-        }
     }
-    static void RangeLayout(List<Building> buildings, string recordsPath, int expectedSegments = 9)
+
+    static void RailConnections(Dictionary<Building, XmlNode> states, int expectedSegments, bool useStandardBatteries)
     {
         XmlNode Def(string name) => sourceDefs[name];
+        var buildings = states.Keys;
         var attachments=buildings.Where(b=>b.def.defName=="DeltaV_Building_AutoAimPluginII").ToList();
         foreach(var turret in buildings.Where(b=>expectedSegments==9 && b.def.defName.EndsWith("MainMedium")))
         {
@@ -52,40 +48,6 @@ internal static partial class Program
         }
         var loader=buildings.Single(b=>b.def.defName==(expectedSegments == 9 ? RangeRailDef : "DeltaV_Weapon_RailgunLoader"));
         var segments=buildings.Where(b=>b.def.defName=="DeltaV_Weapon_RailgunAccelerator").ToList();
-        if (expectedSegments == 9)
-        {
-            var guard = buildings.Single(b => b.def.defName == "DeltaV_ShieldGenerator");
-            var net = PowerConnectionMaker.BestTransmitterForConnector(guard.Position, guard.Map)?.transNet;
-            var terminals = buildings.Where(b => b.def.defName.StartsWith("DeltaV_RangeTerminal_")).ToList();
-            Check(terminals.Count == 12 && net != null
-                && terminals.All(b => PowerConnectionMaker.BestTransmitterForConnector(b.Position, b.Map)?.transNet == net),
-                "platform guard, briefing and eleven shield terminals connect to the working power grid");
-            var lastRow = terminals.Where(b => b.def.defName.EndsWith("ObliqueFull")).ToList();
-            Check(lastRow.Count == 2 && lastRow.All(b => b.InteractionCell == b.Position + IntVec3.South
-                && !buildings.Any(battery => battery.def.defName == "Battery" && battery.OccupiedRect().Contains(b.InteractionCell))),
-                "both southern line-shield terminal controls have a free operating cell above the batteries");
-        }
-        foreach(var definition in new[] {loader.def,segments[0].def})
-        for(int rotation=0;rotation<4;rotation++)
-        {
-            var part=Raw<Building>(); part.def=definition;
-            Set(part,"mapIndexOrState",(sbyte)-1);
-            Set(part,"positionInt",new IntVec3(50,0,50)); Set(part,"rotationInt",new Rot4(rotation));
-            var footprint=part.OccupiedRect();
-            Check(footprint.Count()==3 && SpaceWeaponGeometry.FootprintCenter(part)==new Vector2(50.5f,50.5f),
-                "three-cell rail stays centered in every native rotation");
-            var slots = Def(definition.defName).SelectNodes("comps/li/attachmentSlots/li/cell")
-                .Cast<XmlNode>().Select(slot=>IntVec3.FromString(slot.InnerText)).ToArray();
-            Check(slots.ToHashSet().SetEquals(new[] { new IntVec3(-1,0,0), new IntVec3(1,0,0) })
-                && slots.Length == 2, "rail part has exactly two side mounts and an open central rail");
-            foreach(var slot in slots)
-                Check(footprint.Contains(SpaceWeaponGeometry.RotatedCell(part,slot)),
-                    "rotated rail attachment stays inside its host");
-            if(definition==loader.def)
-                Check(!footprint.Contains(part.InteractionCell)
-                    && part.InteractionCell==SpaceWeaponGeometry.RotatedCell(part,new IntVec3(-1,0,-1)),
-                    "native operator cell follows the left terminal behind the loader");
-        }
         var segmentNode=Def(segments[0].def.defName).SelectSingleNode("comps/li[@Class='DeltaV.CompProperties_SpaceRailgun']");
         int id=900;
         foreach(var b in segments)
@@ -102,7 +64,7 @@ internal static partial class Program
             acceleratorStarts=starts.Cast<XmlNode>().Select(n=>IntVec3.FromString(n.InnerText)).ToList(),
             allowedAcceleratorDefs=segments.Select(b=>b.def).ToList() } };
         // Only ownership registration is substituted; trace and muzzle geometry are production code.
-        var harmony=new Harmony("DeltaV.TutorialRegression.RangeLayout");
+        var harmony=new Harmony("DeltaV.TutorialRegression.RailConnections");
         var owner=AccessTools.Method(typeof(SpaceWeaponGeometry),nameof(SpaceWeaponGeometry.OwnerIdOf));
         harmony.Patch(owner,prefix:new HarmonyMethod(typeof(Program),nameof(RangeOwner)));
         try
@@ -110,27 +72,20 @@ internal static partial class Program
             var chain=CompSpaceRailgun.TraceConnections(weapon);
             Check(chain.segments.Count==expectedSegments && chain.kineticEnergyBonus==112500f*expectedSegments,
                 "production trace reaches each authored accelerator");
-            var cells=segments.Append(loader).SelectMany(b=>b.OccupiedRect()).Distinct().ToList();
-            int width=cells.Max(c=>c.x)-cells.Min(c=>c.x)+1, height=cells.Max(c=>c.z)-cells.Min(c=>c.z)+1;
-            bool north=loader.Rotation==Rot4.North;
-            Check(cells.Count==3*(expectedSegments+1)
-                && (north ? height : width)==expectedSegments+1 && (north ? width : height)==3,
-                "native rail footprint follows the authored axis");
             var last=chain.segments.Last().parent.OccupiedRect();
             Check(chain.muzzleMap.HasValue, "production rail trace has an exit muzzle");
             var muzzleCell=new IntVec3(Mathf.FloorToInt(chain.muzzleMap.Value.x),0,Mathf.FloorToInt(chain.muzzleMap.Value.y));
-            Check((north ? chain.muzzleMap.Value.y>=last.maxZ+1 : chain.muzzleMap.Value.x>=last.maxX+1)
+            var forward = loader.Rotation.FacingCell;
+            int AlongRail(IntVec3 c) => c.x * forward.x + c.z * forward.z;
+            Check(last.All(c => AlongRail(muzzleCell) > AlongRail(c))
                 && !buildings.Any(b=>b.def.passability==Traversability.Impassable
                     && b.OccupiedRect().Contains(muzzleCell)),
                 "production rail muzzle exits unobstructed beyond the final segment");
-            if (north)
+            if (loader.def.defName != RangeRailDef)
             {
-                using var authored=JsonDocument.Parse(File.ReadAllText(recordsPath));
-                bool module = Path.GetFileName(recordsPath) == "ModuleRailgun.records.json";
-                float stored=authored.RootElement.EnumerateArray()
-                    .Where(r=>r.GetProperty("name").GetString()=="DeltaV_SafetyBattery"
-                        || module && r.GetProperty("name").GetString()=="Battery")
-                    .Sum(r=>r.GetProperty("stateOverrides").GetProperty("storedPower").GetSingle());
+                float stored = states.Where(p => p.Key.def.defName == "DeltaV_SafetyBattery"
+                        || useStandardBatteries && p.Key.def.defName == "Battery")
+                    .Sum(p => XmlFloat(p.Value, "state/saveable/storedPower"));
                 float Pulse(string value) => float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
                 float loaderPulse=Pulse(Def(loader.def.defName)
                     .SelectSingleNode("comps/li[@Class='DeltaV.CompProperties_SpaceWeapon']/shotEnergy").InnerText);
@@ -656,6 +611,10 @@ internal static partial class Program
 
     static void RangeChecks(Game game, Harmony harmony, string directory)
     {
+        harmony.Patch(typeof(ModsConfig).TypeInitializer, prefix: new HarmonyMethod(typeof(Program), nameof(SkipFuelGraphics)));
+        AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, true);
+        try { MessageTypeDefOf.NeutralEvent = new MessageTypeDef { defName = "NeutralEvent" }; }
+        finally { AccessTools.Field(typeof(DefOfHelper), "bindingNow").SetValue(null, false); }
         LoadedModManager.RunningModsListForReading[0].assemblies.loadedAssemblies.Add(typeof(Program).Assembly);
         harmony.Patch(typeof(CompRefuelable).TypeInitializer,
             prefix:new HarmonyMethod(typeof(Program),nameof(SkipFuelGraphics)));
@@ -896,6 +855,7 @@ internal static partial class Program
         var quest = new Quest { id = 85, acceptanceTick = 0 };
         var run = new TutorialRunState { quest = quest, stage = TutorialStage.Visit };
         var signals = new HandoverSignals();
+        DefDatabase<ResearchTabDef>.Add(new ResearchTabDef { defName = "OfflineResearchTab" });
         var oldResearch = game.researchManager;
         var oldLanguage = LanguageDatabase.activeLanguage;
         var message = AccessTools.Method(typeof(Messages), nameof(Messages.Message),

@@ -582,7 +582,7 @@ internal static partial class Program
             Check(!universe.ShipTransitions.RequestFoundationSeparation(universe, main.Ship, false),
                 "failed scatter keeps loose cargo from moving with the ship");
             universe.ShipTransitions.pendingSeparationOwnerIds.Remove(main.shipId);
-            Actions(universe).Clear();
+            MapTransitionActions().Clear();
             Check(universe.Scatter.LooseCargo(map).Contains(cargo),
                 "cargo registration adds an unsupported item to the per-map index");
             map.terrainGrid.topGrid[0] = soil;

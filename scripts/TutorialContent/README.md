@@ -6,7 +6,7 @@
 - `Common/Prefabs/Sector/{Craft,Stations}/Sector*.xml`：星区飞行器与站点的内置默认布局。布局更新沿用原文件名。
 - `Common/Prefabs/Sector/Asteroids/*.xml`：小行星带核心与五份带权子资源；只有 `SectorAsteroid.xml` 含批量标记。
 - `Source/obj/TutorialContent/*.png`：与 XML 同批记录生成的临时布局图；星区舰船和站点同时更新本目录内的 同名 PNG 预览。
-- `Source/obj/TutorialContent/*.records.json`：原版离线检查输入，不入库。
+- `Source/obj/TutorialContent/*.records.json`：生成器的实例记录，供模块组合、飞行质量和维生模拟读取，不入库。
 
 `prototypes.states` 是从本地 Demo／Demo_0 导出中摘取并清除源图、派系、控制台身份、电网引用后的实例状态。空休眠舱按原版 `Building_Casket`／`ThingOwner` 存档契约补齐，并经真实 Scribe 加载验证。不要删掉内部容器的具体 Class 或空列表，也不要把完整 Scribe 替换成普通 PrefabThingData。
 
@@ -16,30 +16,32 @@
 python scripts/TutorialContent/build.py
 python scripts/TutorialContent/build.py --only (Get-ChildItem Common/Prefabs/Sector/Craft/Sector*.xml,Common/Prefabs/Sector/Stations/Sector*.xml | ForEach-Object { $_.BaseName })
 just build 1.6
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/TutorialRegression/run.ps1 -HarmonyPath C:/Users/Laure/.nuget/packages/lib.harmony/2.4.1/lib/net8.0/0Harmony.dll
+$harmony16 = "$env:USERPROFILE/.nuget/packages/lib.harmony/2.4.2/lib/net8.0/0Harmony.dll"
+./scripts/TutorialRegression/run.ps1 -Version 1.6 -HarmonyPath $harmony16
 just build
 ```
 
 可用 `--data` 指定其他安装目录的 Data。构建依赖 Python Pillow；它只用于制作期示意图，不是 Mod 运行前置。
 
-`python scripts/TutorialContent/build.py --only Modules` 生成独立舱室 XML，并把图纸、边界格位报告和两种拼缝示意写入 `Source/obj/TutorialContent/`。逐个改动时也可以直接指定 `ModuleResearch` 等模板名。运行上述原版离线检查命令时加 `-ModulesOnly` 检查模块。模块接口和空基架口径见[独立舱室模板](../../doc/Prefab状态重建.md#独立舱室模板)。
+`python scripts/TutorialContent/build.py --only Modules` 生成独立舱室 XML，并把图纸、边界格位报告和两种拼缝示意写入 `Source/obj/TutorialContent/`。逐个改动时也可以直接指定 `ModuleResearch` 等模板名。功能回归优先使用默认并行。给上述测试命令加 `-ModulesOnly` 运行模块组，或再加 `-Case missile-connections` 单跑导弹连接。内容、供电和武器连接直接读取发布 XML。模块接口和空基架口径见[独立舱室模板](../../doc/Prefab状态重建.md#独立舱室模板)。
 
 `python scripts/TutorialContent/build.py --only AssemblyCombat AssemblyIndustrial` 重建两艘模块试装船。编辑 `module_assemblies.py` 调整组合位置和机务设施。上述 `-ModulesOnly` 回归也检查这两艘船。
 
-用下列命令运行 Workshop 轮廓驱动的离线生成器。CP-SAT 仅用于制作期；先按上文编译 1.6 和运行 `-ModulesOnly`，使生产分配器夹具可用。
+用下列命令运行 Workshop 轮廓驱动的离线生成器。CP-SAT 仅用于制作期；先构建 1.6，再用 `-CompileOnly` 把机动计算驱动编译到生成器默认读取的 `Source/obj/TutorialRegression/TutorialRegression.dll`。
 
 ```powershell
+./scripts/TutorialRegression/run.ps1 -Version 1.6 -HarmonyPath $harmony16 -CompileOnly
 py -3.14 -m pip install --target Source/obj/TutorialContent/SolverDependencies -r scripts/TutorialContent/ship-search-requirements.txt
 $env:PYTHONPATH = 'Source/obj/TutorialContent/SolverDependencies'
 py -3.14 -X utf8 scripts/TutorialContent/generate_ships.py --blind-control --output Source/obj/TutorialContent/ShipSearch
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/TutorialRegression/run.ps1 -HarmonyPath C:/Users/Laure/.nuget/packages/lib.harmony/2.4.1/lib/net8.0/0Harmony.dll -ShipSearchDirectory Source/obj/TutorialContent/ShipSearch
+./scripts/TutorialRegression/run.ps1 -Version 1.6 -HarmonyPath $harmony16 -ShipSearchDirectory Source/obj/TutorialContent/ShipSearch
 ```
 
 可重复传入 `--blueprint` 读取本机 BTD 文件；不传时使用本机 Workshop 的 Freighter、Explorer 和 Tier 0 Ebon Hawk，且 Ebon Hawk 示范要求走廊至少有一处交会。可用 `--seed`、`--weights`、`--material-limits`（Def 名至整数上限的 JSON 对象）、`--distance`、`--harbor-distance` 调整输入。 `--batch-seeds N` 统计连续 N 个种子的功能抽取，再对每个任务实际求解 `--batch-solves` 个已抽取种子（默认一份），分别报告抽取、尝试及通过数。 `--trace` 显示拒绝原因；若要扩大搜索，增加 `--proposals`、`--finalists` 或确定性预算。切换实验时换输出目录，入选文件以该次 `batch.json` 为准。
 
 每艘入选船附同源 XML、PNG、格位／材料账以及原生分配器机动／油耗估算。可手动复制入选 XML 到用户 `DeltaV/Prefabs/ShipSearch/`，从一次性轨道图的 **Prefab: replace focused map...** 导入。预览不随默认生成池发布。设计约束见[离线飞船生成](../../doc/Prefab状态重建.md#离线飞船生成)。
 
-用同一 `-ShipSearchDirectory` 配合 `-Version 1.7` 和安装版 1.7 Harmony 路径复核另一版本。回归同时重新读取 XML、检查原版放置和接近区，再重跑机动及燃料报告。
+用同一 `-ShipSearchDirectory` 配合 `-Version 1.7` 和安装版 1.7 Harmony 路径复核另一版本。回归按入选预览并行，读取导出的 XML 检查供电，对生成舰船验证对接通道，并重跑机动及燃料计算。
 
 ### 舰船创作工具
 

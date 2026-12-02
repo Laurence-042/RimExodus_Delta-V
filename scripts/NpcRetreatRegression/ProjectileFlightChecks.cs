@@ -22,7 +22,7 @@ internal static partial class Program
     static T FlightField<T>(object flight, string name) =>
         (T)flight.GetType().GetField(name).GetValue(flight);
 
-    static void CheckProjectileFlight(UniverseManager universe, Faction player, bool flightOnly = false)
+    static void CheckProjectileFlight(UniverseManager universe)
     {
         var service = universe.Projectiles;
         var props = new CompProperties_SpaceProjectile
@@ -154,9 +154,11 @@ internal static partial class Program
             && FlightField<float>(flight, "motorDeltaVelocityPerTick") == 0
             && !FlightField<bool>(flight, "motorThrusting"),
             "pooled flight record discards stage and RCS state");
-        if (flightOnly) return;
-        CheckMaplessMissile(universe);
-        CheckBoardingBreach();
+    }
+
+    static void CheckBoardingFlight(UniverseManager universe, Faction player)
+    {
+        var service = universe.Projectiles;
 
         // Read the real Def so nozzle checks detect drift between art alignment and physics configuration.
         XElement xml = XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_ShuttlesAndMoonPool.xml")
@@ -315,7 +317,7 @@ internal static partial class Program
                 var restoredTank = new CompAfterburnerTank { parent = restoredBody, props = tankProps };
                 var restored = new CompSpaceShuttle { parent = restoredBody, props = hull.props };
                 Set(typeof(ThingWithComps), restoredBody, "comps", new List<ThingComp> { restoredLaunch, restoredTank, restored });
-                string path = System.IO.Path.Combine(AppContext.BaseDirectory, "shuttle-boost.xml");
+                string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "shuttle-boost.xml");
                 try
                 {
                     Scribe.saver.InitSaving(path, "shuttle");

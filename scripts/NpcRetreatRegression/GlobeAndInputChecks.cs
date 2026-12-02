@@ -264,7 +264,7 @@ internal static partial class Program
         Check(OrbitSphere.ArcCells(entries[0].Pose.position,
             SpaceTransform.ShipLocalToUniverse(archive.pose, new Vector2(12, 3))) < 0.01f,
             "archived marker position uses the same rigid-point transform as loaded ships");
-        string path = Path.Combine(AppContext.BaseDirectory, "globe-summary.xml");
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "globe-summary.xml");
         GlobeDisplaySummary saved = archive.globe, restored = null;
         try
         {

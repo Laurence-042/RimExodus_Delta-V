@@ -149,7 +149,7 @@ internal static partial class Program
             {
                 var saved = new BatterySaveFixture();
                 saved.battery.SetStoredEnergyPct(.375f); saved.battery.SetGridConnected(connected);
-                string path = Path.Combine(AppContext.BaseDirectory, "battery-roundtrip.xml");
+                string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "battery-roundtrip.xml");
                 Scribe.saver.InitSaving(path, "fixture"); Scribe_Deep.Look(ref saved, "battery"); Scribe.saver.FinalizeSaving();
                 string state = File.ReadAllText(path);
                 Check(state.Contains("storedPower") && !state.Contains("storedEnergy") && !state.Contains("gridOutput"),
@@ -204,7 +204,7 @@ internal static partial class Program
         map.edificeGrid.Register(loader);
         var console = new CompDeltaVPilotConsole { isMain = true, shipId = nextId++ };
         Add(4, 5, 100, console);
-        var ship = new FoundationShip(new Ship(console.shipId, map, console)); hull.members.Add(ship);
+        var ship = console.Vessel; hull.members.Add(ship);
         Set(weapon, "cachedOwner", ship); Set(weapon, "ownerMap", map);
         Set(weapon, "ownerPosition", loader.Position); Set(weapon, "ownerRotation", loader.Rotation);
         Set(weapon, "ownerVersion", CompSpaceWeapon.OwnerBinding(weapon.parent));

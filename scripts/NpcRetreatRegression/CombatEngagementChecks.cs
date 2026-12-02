@@ -220,7 +220,7 @@ internal static partial class Program
             Check(dangerous.Score(aggressive) > safer.Score(aggressive),
                 "removing incoming risk favors the thin side on the same observed facts");
         }
-        string path = regression ? $"Source/obj/EngagementForecast/position-{scenario}.json" : "Source/obj/EngagementBaseline-20261108/position.json";
+        string path = regression ? Path.Combine(RegressionCaseRunner.DirectoryForCase, $"position-{scenario}.json") : "Source/obj/EngagementBaseline-20261108/position.json";
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         File.WriteAllText(path, JsonSerializer.Serialize(new { baseline = regression ? "working-tree" : "c81b2eb", scenario, ticks = 10800,
             scope = "Real structure and weapon observations, production tactical planner/MPC/physics; fixed structure, no firing or damage during flight. Damage oracle is the separate production collision fixture.",

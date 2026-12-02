@@ -6,8 +6,9 @@ param([Parameter(Mandatory=$true, ParameterSetName='Regression')][string]$GameRo
       [Parameter(Mandatory=$true, ParameterSetName='RefExtraction')][string]$RefAssembly,
       [Parameter(Mandatory=$true, ParameterSetName='RefExtraction')][switch]$BuildRefExtractionAB,
       [Parameter(ParameterSetName='RefExtraction')][ValidateSet('1.6','1.7')][string]$Version = '1.7',
-      [Parameter(Mandatory=$true, ParameterSetName='ShellTerrainAB')][switch]$BuildShellTerrainAB)
+      [Parameter(Mandatory=$true, ParameterSetName='ShellTerrainAB')][switch]$BuildShellTerrainAB, [string[]]$Case, [ValidateRange(1,2147483647)][int]$Jobs = 4)
 $ErrorActionPreference = 'Stop'
+$caseArgs = @("--jobs=$Jobs") + @(foreach ($name in $Case) { "--case=$name" })
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 if ($BuildRefExtractionAB) {
     $artifacts = Join-Path $repo "Source/obj/ShellTerrainAB/refExtraction/$Version"
@@ -74,6 +75,7 @@ $sdkVersion = Get-ChildItem "$env:ProgramFiles/dotnet/sdk" -Directory | Where-Ob
 $refs = Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref" -Directory | Where-Object { $_.Name -match '^8\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (!$sdkVersion -or !$refs) { throw 'Install .NET 8 SDK to run the offline substructure damage regression.' }
 $out = Join-Path $repo 'Source/obj/SubstructureDamageRegression'
+$out = Join-Path $out ('Run-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $out | Out-Null
 $lines = @('/nostdlib+', '/target:exe', '/optimize+', '/langversion:latest', ('/out:"' + "$out/SubstructureDamageRegression.dll" + '"'))
 $lines += Get-ChildItem "$($refs.FullName)/ref/net8.0" -Filter '*.dll' | ForEach-Object { '/r:"' + $_.FullName + '"' }
@@ -84,13 +86,17 @@ if (!$DeltaVAssembly) { $DeltaVAssembly = "$repo/1.6/Assemblies/DeltaV.dll" }
 Copy-Item -LiteralPath $DeltaVAssembly -Destination "$out/DeltaV.dll" -Force
 if (!$RefAssembly) { $RefAssembly = "$repo/References/REF/1.6/RimExodus.Maps.dll" }
 Copy-Item -LiteralPath $RefAssembly -Destination "$out/RimExodus.Maps.dll" -Force
+foreach ($name in @('AdaptiveStorageFramework', '1ITransformable')) {
+    Copy-Item -LiteralPath "D:/SteamLibrary/steamapps/workshop/content/294100/3033901359/1.6/Assemblies/$name.dll" -Destination $out -Force
+}
 Copy-Item -LiteralPath $HarmonyPath -Destination $out -Force
 foreach ($name in @('Assembly-CSharp.dll', 'UnityEngine.CoreModule.dll', 'DeltaV.dll', 'RimExodus.Maps.dll', '0Harmony.dll')) { $lines += '/r:"' + "$out/$name" + '"' }
 $lines += '"' + "$PSScriptRoot/Program.cs" + '"'
 $lines += '"' + "$PSScriptRoot/RoofChecks.cs" + '"'
+$lines += '"' + "$repo/scripts/Shared/RegressionCaseRunner.cs" + '"'
 $lines | Set-Content -LiteralPath "$out/build.rsp"
 & dotnet "$($sdkVersion.FullName)/Roslyn/bincore/csc.dll" /noconfig "@$out/build.rsp"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 '{"runtimeOptions":{"tfm":"net8.0","framework":{"name":"Microsoft.NETCore.App","version":"8.0.0"}}}' | Set-Content -LiteralPath "$out/SubstructureDamageRegression.runtimeconfig.json"
-& dotnet "$out/SubstructureDamageRegression.dll" $managed
+& dotnet "$out/SubstructureDamageRegression.dll" $managed @caseArgs
 exit $LASTEXITCODE

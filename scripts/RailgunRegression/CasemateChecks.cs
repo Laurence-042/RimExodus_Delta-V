@@ -104,7 +104,7 @@ internal static partial class Program
             var console = new CompDeltaVPilotConsole { isMain = true, shipId = 771 };
             Add(4, 5, 300, console);
             console.combat.weaponsArmed = true;
-            var ship = new FoundationShip(new Ship(console.shipId, map, console));
+            var ship = console.Vessel;
             hull.members.Add(ship);
             var own = new SubstructureOwnership(map);
             map.components.Add(own);

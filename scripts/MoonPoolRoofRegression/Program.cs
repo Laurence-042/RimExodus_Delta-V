@@ -19,21 +19,20 @@ internal static class Program
         };
         try
         {
-            var harmony = new Harmony("DeltaV.MoonPoolRoofRegression");
-            harmony.Patch(AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof)),
-                prefix: new HarmonyMethod(typeof(Program), nameof(SetRoofWithoutMapNotifications)));
             var patches = typeof(MoonPoolUtility).Assembly.GetTypes()
                 .Where(t => t.Name.StartsWith("Patch_MoonPool_", StringComparison.Ordinal))
                 .OrderBy(t => t.Name).ToArray();
-            if (patches.Length < 15) throw new Exception("Moon pool roof patch classes missing");
-            foreach (Type patch in patches)
-            {
-                var methods = harmony.CreateClassProcessor(patch).Patch();
-                if (methods == null || !methods.Any()) throw new Exception("Unbound Harmony patch: " + patch.Name);
-                Console.WriteLine("BOUND " + patch.Name);
-            }
-            CheckRoofState();
-            Console.WriteLine("PASS " + patches.Length + " moon pool Harmony patch classes");
+            var cases = patches.ToDictionary(t => t.Name, t => (Action)(() => Bind(t)));
+            cases.Add("patch-inventory", () => {
+                if (patches.Length < 15) throw new Exception("Moon pool roof patch classes missing");
+            });
+            cases.Add("roof-state", () => {
+                new Harmony("DeltaV.MoonPoolRoofRegression.Scene").Patch(AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof)),
+                    prefix: new HarmonyMethod(typeof(Program), nameof(SetRoofWithoutMapNotifications)));
+                foreach (Type patch in patches) Bind(patch);
+                CheckRoofState();
+            });
+            RegressionCaseRunner.Run("MoonPoolRoof", cases);
             return 0;
         }
         catch (Exception ex)
@@ -41,6 +40,13 @@ internal static class Program
             Console.Error.WriteLine(ex);
             return 1;
         }
+    }
+
+    private static void Bind(Type patch)
+    {
+        var methods = new Harmony("DeltaV.MoonPoolRoofRegression").CreateClassProcessor(patch).Patch();
+        if (methods == null || !methods.Any()) throw new Exception("Unbound Harmony patch: " + patch.Name);
+        Console.WriteLine("BOUND " + patch.Name);
     }
 
     private static bool SetRoofWithoutMapNotifications(RoofGrid __instance, IntVec3 c, RoofDef def)

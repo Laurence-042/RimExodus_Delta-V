@@ -28,12 +28,20 @@ internal static class Program
     { double sum=0; for(int i=0;i<p.Count;i++) sum+=p[i].x*p[(i+1)%p.Count].z-p[(i+1)%p.Count].x*p[i].z; return Math.Abs(sum)*0.5; }
     private static void Main(string[] args)
     {
+        RegressionCaseRunner.Run("ShieldOutline", new() { ["geometry"] = Geometry, ["random-layouts"] = RandomLayouts });
+        if (!RegressionCaseRunner.IsWorker && !args.Any(arg => arg.StartsWith("--case="))) Benchmark();
+    }
+    private static void Geometry()
+    {
         var single=C(1);
         var full=GuardShieldOutline.Clip(single,Array.Empty<Circle>());
         Check(full.Count==4 && Math.Abs(Area(full)-Math.Pow(50*GuardShieldOutline.TextureScale,2))<1e-8,"isolated field preserves native quad and UV extent");
         Check(GuardShieldOutline.Clip(C(2),new[]{C(1)}).Count==0,"coincident fields draw only once");
         Check(GuardShieldOutline.Clip(C(1,radius:10),new[]{C(2)}).Count==0,"contained field draws no internal ring");
         Check(GuardShieldOutline.Clip(C(1),new[]{C(2,80)}).Count==4,"distant field preserves original glow");
+    }
+    private static void RandomLayouts()
+    {
         var random=new Random(71107);
         for(int layout=0;layout<200;layout++)
         {
@@ -61,6 +69,9 @@ internal static class Program
             }
         }
         Console.WriteLine($"PASS: {checks} native texture clipping checks.");
+    }
+    private static void Benchmark()
+    {
         Console.WriteLine("BENCHMARK layout,n,median_ms,p95_ms,vertices,triangles (CPU clipping only)");
         foreach(string layout in new[]{"dense","chain","separate"}) foreach(int n in new[]{8,32,128})
         {

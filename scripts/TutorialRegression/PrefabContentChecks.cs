@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization.Json;
-using System.Text.Json;
 using System.Xml;
 using DeltaV;
 using RimExodus.Maps;
@@ -413,6 +412,13 @@ internal static partial class Program
             var environment = PrefabContentValidation.Validate(xml, name, requirements, errors, Check);
             if (authoredEnvironment && asteroid)
                 Check(environment.environment.Count == 0, name + " leaves atmosphere to the native vacuum room calculation");
+            if (name == "SectorDestroyer")
+            {
+                var ammunition = xml.SelectSingleNode("/MapPrefab/thingStates/li[def='DeltaV_UraniumHead']/stackCount");
+                Check(ammunition?.InnerText == "60", "destroyer carries two spare rail shots");
+                Check(xml.SelectSingleNode("/MapPrefab/thingStates/li[def='Shelf']/state/saveable/settings/filter/allowedDefs/li[.='DeltaV_UraniumHead']") != null,
+                    "destroyer stores rail supply in a shelf with the uranium filter");
+            }
             if (tutorial && name == "Shipyard")
             {
                 Check(xml.SelectNodes("/MapPrefab/thingStates/li[def='GravcorePowerCell']").Count == 0,
@@ -541,7 +547,6 @@ internal static partial class Program
     static readonly Dictionary<string, XmlNode> sourceDefs = new();
     static readonly Dictionary<string, XmlNode> sourceParents = new();
     static readonly Dictionary<string, XmlNode> sourceApparelLayers = new();
-    static readonly HashSet<string> checkedDefs = new();
 
     static void ReadSourceDefs(string data, string modDefs)
     {
@@ -579,17 +584,10 @@ internal static partial class Program
         }
     }
 
-    static void VerifySourceDef(JsonElement row)
+    static (bool transmits, float watts) SourcePower(string name)
     {
-        string name = row.GetProperty("name").GetString();
-        if (!checkedDefs.Add(name)) return;
-        string Scalar(string field, string fallback) => SourceChain(name)
-            .Select(n => n[field]?.InnerText).FirstOrDefault(v => v != null) ?? fallback;
-        Check(row.GetProperty("hasInteraction").GetBoolean() == bool.Parse(Scalar("hasInteractionCell", "false")),
-            name + " interaction flag agrees with installed Def (case insensitive)");
-        Check(row.GetProperty("rotatable").GetBoolean() == bool.Parse(Scalar("rotatable", "true")),
-            name + " rotation flag agrees with installed Def");
         bool transmits = false;
+        float watts = 0;
         foreach (var node in SourceChain(name))
         {
             var comps = node["comps"];
@@ -601,13 +599,14 @@ internal static partial class Program
                 if (type != null && typeof(CompProperties_Power).IsAssignableFrom(type))
                 {
                     var props = (CompProperties_Power)Activator.CreateInstance(type);
+                    watts += XmlFloat(comp, "basePowerConsumption");
                     transmits |= comp["transmitsPower"] == null ? props.transmitsPower : bool.Parse(comp["transmitsPower"].InnerText);
                 }
                 else Check(comp["transmitsPower"] == null, name + " recognized native power component " + typeName);
             }
             if (comps.Attributes["Inherit"]?.Value.Equals("false", StringComparison.OrdinalIgnoreCase) == true) break;
         }
-        Check(row.GetProperty("transmitsPower").GetBoolean() == transmits, name + " power flag includes derived native components");
+        return (transmits, watts);
     }
 
     static void CatalogPaths()

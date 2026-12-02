@@ -62,12 +62,9 @@ internal static partial class Program
         // Fixtures have different Defs; avoid the vanilla DLC/relic lookup requiring Unity.
         __result = false; return false;
     }
-    static void CheckTractorReceive(UniverseManager universe, bool receiveOnly = false)
+    static void CheckTractorReceive(UniverseManager universe, bool pawn)
     {
         var harness = new Harmony("DeltaV.Regression.TractorReceive");
-        var fixedStorageField = AccessTools.Field(typeof(StorageSettings), "cachedEverStorableFixedSettings");
-        object previousStorage = fixedStorageField.GetValue(null);
-        if (previousStorage == null) fixedStorageField.SetValue(null, new StorageSettings());
         TerrainDef previousMoonPool = (TerrainDef)AccessTools.Field(typeof(MoonPoolUtility), "moonPoolDef").GetValue(null);
         bool drag = DeltaVMod.CurrentSettings.passiveDrag;
         var radii = (Dictionary<RimWorld.Planet.PlanetLayer, float>)AccessTools.Field(typeof(OrbitSphere), "RadiusByLayer").GetValue(null);
@@ -100,8 +97,6 @@ internal static partial class Program
         universe.RegisterObject(receiver);
         try
         {
-            harness.Patch(AccessTools.Method(typeof(ThingFilter), "Allows", new[] { typeof(Thing) }),
-                transpiler: new HarmonyMethod(typeof(Program), nameof(TractorDlcFixture)));
             harness.Patch(AccessTools.Method(typeof(GenGrid), nameof(GenGrid.Walkable), new[] { typeof(IntVec3), typeof(Map) }),
                 prefix: new HarmonyMethod(typeof(Program), nameof(ReceiveWalkable)));
             harness.Patch(AccessTools.Method(typeof(GridsUtility), nameof(GridsUtility.GetRoom), new[] { typeof(IntVec3), typeof(Map) }),
@@ -116,29 +111,29 @@ internal static partial class Program
             DeltaVMod.CurrentSettings.passiveDrag = false;
             Current.Game.currentMapIndex = -1;
             Check(SpaceTractor.CanOperate(weapon), "real tractor gate accepts a powered moonpool receiver");
-            foreach (bool pawn in new[] { false, true })
             {
                 Map source = TestMap(pawn ? 49753 : 49752);
                 source.info.Size = new IntVec3(1, 1, 1);
                 source.cellIndices = new CellIndices(source);
                 source.terrainGrid = new TerrainGrid(source);
                 var thing = (Thing)Raw(pawn ? typeof(ReceivingPawn) : typeof(ReceivingItem));
-                thing.def = TestBuildingDef(pawn ? "castaway" : "cargo");
-                thing.def.category = pawn ? ThingCategory.Pawn : ThingCategory.Item;
-                thing.def.virtualDefs = new List<ThingDef>();
                 if (thing is Pawn living)
                 {
+                    thing.def = TestBuildingDef("castaway");
+                    thing.def.category = ThingCategory.Pawn;
+                    thing.def.virtualDefs = new List<ThingDef>();
+                    thing.def.passability = Traversability.Standable;
+                    thing.def.stackLimit = 75;
                     thing.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
                     living.health = new Pawn_HealthTracker(living);
                     Set(typeof(Thing), thing, "factionInt", Faction.OfPlayer);
                 }
                 else
                 {
-                    StorageSettings.EverStorableFixedSettings().filter.SetAllow(thing.def, true);
+                    thing.def = VanillaGameFixture.Cargo;
                     tractor.GetStoreSettings().filter.SetAllow(thing.def, true);
                 }
-                thing.def.passability = Traversability.Standable;
-                thing.def.stackLimit = 75; thing.stackCount = 1;
+                thing.stackCount = 1;
                 ProbeSpawnCargo(thing, IntVec3.Zero, source);
                 Vector3 at = SpaceTransform.MapPointToUniverse(receiver, destination, new Vector2(cell.x + .5f, cell.z + .5f));
                 var scattered = universe.CapturePayload(thing,
@@ -223,45 +218,51 @@ internal static partial class Program
                     "successful tractor handoff unregisters the empty scattered object");
                 thing.DeSpawn(); blocker.DeSpawn(); Find.Maps.Remove(source);
             }
-            if (receiveOnly) return;
-            Map ownMap = TestMap(49754);
-            var own = new MapSpaceObject(49754, ownMap, receiver.pose);
-            universe.objects.Add(own);
-            destination.reachability = (Reachability)Raw(typeof(Reachability));
-            ReceivingPort Port(Map map)
-            {
-                var port = (ReceivingPort)Raw(typeof(ReceivingPort));
-                port.def = TestBuildingDef("receiving_port");
-                Set(typeof(Thing), port, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
-                Set(typeof(Thing), port, "positionInt", cell);
-                Set(typeof(Thing), port, "rotationInt", Rot4.North);
-                return port;
-            }
-            ReceivingPort ownPort = Port(ownMap), otherPort = Port(destination);
-            var dock = new CompSoftDocking { parent = ownPort };
-            var otherDock = new CompSoftDocking { parent = otherPort };
-            Set(typeof(ThingWithComps), ownPort, "comps", new List<ThingComp> { dock });
-            Set(typeof(ThingWithComps), otherPort, "comps", new List<ThingComp> { otherDock });
-            Set(dock, "peer", otherPort); Set(dock, "active", true);
-            Set(dock, "progress", 1f); Set(dock, "connected", true);
-            Set(otherDock, "incomingOwner", dock);
-            universe.SoftDockEnabled = true;
-            var portal = (SoftDockPortal)Raw(typeof(SoftDockPortal));
-            portal.port = ownPort; portal.peer = otherPort;
-            Check(portal.GetOtherMap() == destination && portal.GetDestinationLocation() == cell - Rot4.North.FacingCell,
-                "native MapPortal adapter exposes the opposite ship and interior cell without foreign-pawn reachability");
-            CheckNativePortal(portal, ownMap);
-            universe.SoftDockEnabled = false;
-            universe.objects.Remove(own); Find.Maps.Remove(ownMap);
         }
         finally
         {
             harness.UnpatchAll(harness.Id);
-            fixedStorageField.SetValue(null, previousStorage);
             AccessTools.Field(typeof(MoonPoolUtility), "moonPoolDef").SetValue(null, previousMoonPool);
             DeltaVMod.CurrentSettings.passiveDrag = drag;
             radii[layer] = radius; scales[layer] = scale;
             universe.objects.Remove(receiver); Find.Maps.Remove(destination); receivingFixture = null; receivingBlocked = false;
         }
+    }
+
+    static void CheckTractorPortal(UniverseManager universe)
+    {
+        Map destination = TestMap(49750);
+        var receiver = new MapSpaceObject(49750, destination, new SpacePose(Vector3.forward, 0f));
+        universe.RegisterObject(receiver);
+        IntVec3 cell = new IntVec3(1, 0, 2);
+        Map ownMap = TestMap(49754);
+        var own = new MapSpaceObject(49754, ownMap, receiver.pose);
+        universe.objects.Add(own);
+        destination.reachability = (Reachability)Raw(typeof(Reachability));
+        ReceivingPort Port(Map map)
+        {
+            var port = (ReceivingPort)Raw(typeof(ReceivingPort));
+            port.def = TestBuildingDef("receiving_port");
+            Set(typeof(Thing), port, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+            Set(typeof(Thing), port, "positionInt", cell);
+            Set(typeof(Thing), port, "rotationInt", Rot4.North);
+            return port;
+        }
+        ReceivingPort ownPort = Port(ownMap), otherPort = Port(destination);
+        var dock = new CompSoftDocking { parent = ownPort };
+        var otherDock = new CompSoftDocking { parent = otherPort };
+        Set(typeof(ThingWithComps), ownPort, "comps", new List<ThingComp> { dock });
+        Set(typeof(ThingWithComps), otherPort, "comps", new List<ThingComp> { otherDock });
+        Set(dock, "peer", otherPort); Set(dock, "active", true);
+        Set(dock, "progress", 1f); Set(dock, "connected", true);
+        Set(otherDock, "incomingOwner", dock);
+        universe.SoftDockEnabled = true;
+        var portal = (SoftDockPortal)Raw(typeof(SoftDockPortal));
+        portal.port = ownPort; portal.peer = otherPort;
+        Check(portal.GetOtherMap() == destination && portal.GetDestinationLocation() == cell - Rot4.North.FacingCell,
+            "native MapPortal adapter exposes the opposite ship and interior cell without foreign-pawn reachability");
+        CheckNativePortal(portal, ownMap);
+        universe.SoftDockEnabled = false;
+        universe.objects.Remove(own); Find.Maps.Remove(ownMap);
     }
 }

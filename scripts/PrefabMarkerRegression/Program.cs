@@ -12,8 +12,9 @@ internal static class Program
     {
         try
         {
-            Run();
-            Console.WriteLine($"PASS {checks} prefab marker checks");
+            RegressionCaseRunner.Run("Markers", new() {
+                ["density"] = CheckDensity, ["distribution"] = CheckDistribution, ["spacing"] = CheckSpacing
+            });
             return 0;
         }
         catch (Exception ex)
@@ -30,7 +31,7 @@ internal static class Program
         Console.WriteLine("PASS " + name);
     }
 
-    private static void Run()
+    private static void CheckDensity()
     {
         Check(PrefabObjectMarkerUtility.ClusterCount(0f, 100f, 1f, 128) == 3,
             "density is objects per 10,000 square cells");
@@ -43,12 +44,17 @@ internal static class Program
             && !PrefabObjectMarkerUtility.InheritsClusterChild(false, false),
             "cluster-child provenance propagates through later exact children");
 
-        var pool = new List<PrefabClusterEntry>
+    }
+
+    private static List<PrefabClusterEntry> Pool() => new List<PrefabClusterEntry>
         {
             new PrefabClusterEntry("AsteroidSmall.xml", 3f),
             new PrefabClusterEntry("AsteroidLarge.xml", 1f),
             new PrefabClusterEntry("Ignored.xml", 0f)
         };
+    private static void CheckDistribution()
+    {
+        var pool = Pool();
         List<PrefabObjectSpawnPlan> first = PrefabObjectMarkerUtility.BuildClusterPlans(pool,
             100f, 1000f, 2f, 12f, 500, false, 1234567);
         List<PrefabObjectSpawnPlan> second = PrefabObjectMarkerUtility.BuildClusterPlans(pool,
@@ -74,6 +80,17 @@ internal static class Program
         Check(Math.Abs(averageSquared - expectedSquared) / expectedSquared < 0.08d,
             "annulus sampling is uniform by area");
 
+        List<PrefabObjectSpawnPlan> changed = PrefabObjectMarkerUtility.BuildClusterPlans(pool,
+            100f, 1000f, 2f, 12f, 500, false, 7654321);
+        Check(!Same(first[0], changed[0]), "rerolled seed changes the cluster");
+        Check(PrefabObjectMarkerUtility.BuildClusterPlans(new List<PrefabClusterEntry>(),
+            0f, 100f, 1f, 0f, 10, false, 1).Count == 0,
+            "empty pool produces no plans");
+    }
+
+    private static void CheckSpacing()
+    {
+        var pool = Pool();
         List<PrefabObjectSpawnPlan> sparse = PrefabObjectMarkerUtility.BuildClusterPlans(pool,
             100f, 160f, 5f, 20f, 50, false, 9);
         bool spaced = true;
@@ -92,12 +109,7 @@ internal static class Program
         Check(crowded.Count < PrefabObjectMarkerUtility.ClusterCount(0f, 30f, 100f, 128)
             && crowdedSpaced, "overcrowded clusters reduce count instead of violating spacing");
 
-        List<PrefabObjectSpawnPlan> changed = PrefabObjectMarkerUtility.BuildClusterPlans(pool,
-            100f, 1000f, 2f, 12f, 500, false, 7654321);
-        Check(!Same(first[0], changed[0]), "rerolled seed changes the cluster");
-        Check(PrefabObjectMarkerUtility.BuildClusterPlans(new List<PrefabClusterEntry>(),
-            0f, 100f, 1f, 0f, 10, false, 1).Count == 0,
-            "empty pool produces no plans");
+
     }
 
     private static bool Same(PrefabObjectSpawnPlan a, PrefabObjectSpawnPlan b)

@@ -12,22 +12,6 @@ using DriveInfo = DeltaV.DriveInfo;
 
 internal static partial class Program
 {
-    static void CheckArchiveRecovery(UniverseManager universe)
-    {
-        CheckArchiveReferences();
-        CheckArchiveLoadingContext();
-        CheckPerformanceWindows();
-        CheckRecoveryFailures();
-        foreach (bool drag in new[] { false, true })
-        foreach (float reverse in new[] { .0087f, .00002f, 0f }) CheckWeakBrake(drag, reverse);
-        CheckDamagedFlight(universe, false, false);
-        CheckDamagedFlight(universe, true, false);
-        CheckDamagedFlight(universe, false, true);
-        CheckRecoveryLifecycle(universe);
-        CheckArchiveDeadPawnPins(universe);
-        CheckArchiveRestoreBackoff(universe);
-    }
-
     static Pawn ArchiveDeadPawn(int id)
     {
         var pawn = (Pawn)Raw(typeof(Pawn));

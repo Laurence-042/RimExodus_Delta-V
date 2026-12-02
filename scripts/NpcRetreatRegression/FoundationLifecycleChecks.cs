@@ -11,7 +11,7 @@ internal static partial class Program
 
     static CompDeltaVPilotConsole RoundTripConsole(CompDeltaVPilotConsole console)
     {
-        string path = System.IO.Path.Combine(System.AppContext.BaseDirectory, "foundation-console.xml");
+        string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "foundation-console.xml");
         try
         {
             Scribe.saver.InitSaving(path, "console");

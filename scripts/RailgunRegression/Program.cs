@@ -39,9 +39,18 @@ internal static partial class Program
             string path = Path.Combine(args[0], name.Name + ".dll");
             return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
         };
-        try { Run(args); Console.WriteLine($"PASS {checks} railgun checks");
-            if(args.Contains("--energy-impulse-audit")) RunEnergyImpulsePenetrationAudit();
-            else if(args.Contains("--role-penetration-audit")) RunRolePenetrationAudit(); return 0; }
+        try { Run(args);
+            if (RegressionCaseRunner.IsWorker) return 0;
+            if (args.Contains("--energy-impulse-audit") || args.Contains("--role-penetration-audit"))
+            {
+                using var logs = Log.LockMessages();
+                DeepProfiler.enabled = false;
+                PrepareCombatFixture();
+                if (args.Contains("--energy-impulse-audit")) RunEnergyImpulsePenetrationAudit();
+                else RunRolePenetrationAudit();
+            }
+            return 0;
+        }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
     sealed class Target : Building
@@ -158,7 +167,78 @@ internal static partial class Program
 
     static void Run(string[] args)
     {
-        using var logs = Log.LockMessages(); DeepProfiler.enabled = false;
+        var cases = new Dictionary<string, Action>();
+        void Add(string name, Action<Harmony> test)
+        {
+            cases.Add(name, () => {
+                using var logs = Log.LockMessages();
+                DeepProfiler.enabled = false;
+                test(PrepareCombatFixture());
+            });
+        }
+        cases.Add("recoil-binding", CheckRecoilBinding);
+        bool railOnly = args.Contains("--railgun-only");
+        bool equipmentOnly = args.Contains("--equipment-only");
+        bool energy = args.Contains("--energy-only");
+        if (args.Contains("--engagement-baseline") || args.Contains("--engagement-forecast"))
+            Add("engagement", _ => CheckEngagementProtectionBaseline());
+        else if (args.Contains("--casemate-only")) Add("casemate", _ => CheckCasemate());
+        else if (args.Contains("--cargo-lifecycle-only")) Add("cargo-lifecycle", _ => CheckCargoLifecycle());
+        else if (args.Contains("--rapid-reset-only")) Add("rapid-reset", _ => CheckRapidReset());
+        else
+        {
+            bool all = !railOnly && !equipmentOnly && !energy;
+            if (all || railOnly || energy)
+            {
+                Add("rail-loader", _ => CheckRailgunTransactions());
+                Add("energy", _ => CheckEnergy());
+                Add("rapid-reset", _ => CheckRapidReset());
+                Add("exterior-magazine", _ => CheckExteriorMissileMagazine());
+                Add("range-impact", _ => CheckRangeComparisonImpact());
+                Add("range-guard", _ => CheckGuardOwnership(tutorialRange: true));
+                Add("length", _ => CheckRailgunLengthBaseline());
+            }
+            if (all || equipmentOnly || energy)
+            {
+                Add("battery", _ => CheckBatteryIsolation());
+                Add("reactor", _ => CheckShipReactor());
+            }
+            if (equipmentOnly || energy)
+            {
+                Add("cargo-temperature", _ => CheckCargoTemperature());
+                Add("overlay-attachment", _ => CheckOverlayAttachmentConstruction());
+                Add("ground-attachment", _ => CheckGroundAttachmentOwnership());
+                Add("cargo-lifecycle", _ => CheckCargoLifecycle());
+                Add("cargo-modes", _ => CheckCargoModes());
+                Add("station-trade", _ => CheckStationTrade());
+                Add("cargo-visuals", _ => CheckCargoVisualGeometry());
+                Add("equipment", _ => CheckEquipmentIntegration());
+            }
+            if (all)
+            {
+                Add("guard-centers", _ => CheckGuardCenters());
+                Add("collision", _ => CheckCollisions());
+                Add("guard-ownership", _ => CheckGuardOwnership());
+                Add("dual-guard", CheckDualGuard);
+                Add("impulse-survival", _ => CheckImpulseSurvival());
+                Add("lateral-transform", _ => CheckLateralTransform());
+                Add("visual-anchors", _ => CheckVisualAnchors());
+            }
+        }
+        RegressionCaseRunner.Run("Railgun", cases);
+    }
+
+    static void CheckRecoilBinding()
+    {
+        var harmony = new Harmony("DeltaV.Regression.RecoilBinding");
+        harmony.CreateClassProcessor(typeof(Patch_TurretTop_SpaceWeaponRecoil)).Patch();
+        Check(Harmony.GetPatchInfo(AccessTools.Method(typeof(TurretTop), "DrawTurret")).Prefixes
+            .Any(p => p.PatchMethod.DeclaringType == typeof(Patch_TurretTop_SpaceWeaponRecoil)),
+            "visual recoil prefix binds to the real RimWorld turret draw signature");
+    }
+
+    static Harmony PrepareCombatFixture()
+    {
         var harmony = new Harmony("DeltaV.RailgunRegression");
         StatDefOf.Mass ??= new StatDef { defName = "RegressionMassStat" };
         harmony.Patch(AccessTools.Method(typeof(StatExtension), nameof(StatExtension.GetStatValue),
@@ -182,10 +262,7 @@ internal static partial class Program
             prefix: new HarmonyMethod(typeof(Program), nameof(NotFlammable)));
         harmony.Patch(AccessTools.Method(typeof(SpaceProjectileService), "RegisterImpactFx"),
             prefix: new HarmonyMethod(typeof(Program), nameof(Skip)));
-        harmony.CreateClassProcessor(typeof(Patch_TurretTop_SpaceWeaponRecoil)).Patch();
-        Check(Harmony.GetPatchInfo(AccessTools.Method(typeof(TurretTop), "DrawTurret")).Prefixes
-            .Any(p => p.PatchMethod.DeclaringType == typeof(Patch_TurretTop_SpaceWeaponRecoil)),
-            "visual recoil prefix binds to the real RimWorld turret draw signature");
+
 
         var game = (Game)Raw(typeof(Game)); Set(game, "maps", new List<Map>()); Current.Game = game;
         var world = (World)Raw(typeof(World)); Set(game, "worldInt", world);
@@ -234,33 +311,11 @@ internal static partial class Program
             DefDatabase<SpaceImpactEffectDef>.Add(effect);
         }
         SpaceImpactEffects.ResetCache();
-        if (args.Contains("--engagement-baseline") || args.Contains("--engagement-forecast"))
-        { CheckEngagementProtectionBaseline(); return; }
-        if (args.Contains("--casemate-only")) { CheckCasemate(); return; }
-        if (args.Contains("--cargo-lifecycle-only")) { CheckCargoLifecycle(); return; }
-        if (args.Contains("--rapid-reset-only")) { CheckRapidReset(); return; }
-        if (args.Contains("--energy-only") || args.Contains("--railgun-only") || args.Contains("--equipment-only"))
-        {
-            bool legacyEnergy = args.Contains("--energy-only");
-            if (legacyEnergy)
-                Console.WriteLine("-EnergyOnly runs both groups. Use -RailgunOnly and -EquipmentOnly to run them separately.");
-            if (legacyEnergy || args.Contains("--railgun-only"))
-            {
-                CheckRailgunTransactions();
-                CheckRailgunLengthBaseline();
-            }
-            if (legacyEnergy || args.Contains("--equipment-only"))
-            {
-                CheckBatteryIsolation();
-                CheckShipReactor();
-                CheckCargoTemperature();
-                CheckEquipmentIntegration();
-            }
-            return;
-        }
+        return harmony;
+    }
 
-        CheckGuardCenters();
-
+    static void CheckCollisions()
+    {
         Reset(); var first = Shield(3000); var second = Shield(3000);
         var shot = FireGuard(7200); // 7200 budget, co-located full shields.
         Check(first.currentHitPoints == 0 && second.currentHitPoints == 0 && !shot.dead
@@ -537,16 +592,7 @@ internal static partial class Program
         shot = Fire(300, def: coupler);
         Check(shot.resolvedHitCell == generator.Position && !shot.resolvedHitShield
             && first.currentHitPoints == 3000, "shield bypass still hits the physical generator");
-        CheckGuardOwnership();
-        CheckDualGuard(harmony);
         CheckContinuousBeam(coupler, engineering);
-        CheckRailgunTransactions();
-        CheckBatteryIsolation();
-        CheckShipReactor();
-        CheckRailgunLengthBaseline();
-        CheckImpulseSurvival();
-        CheckLateralTransform();
-        CheckVisualAnchors();
     }
 
     static void CheckGuardOwnership(bool tutorialRange = false)
@@ -1064,7 +1110,7 @@ internal static partial class Program
         var console = new CompDeltaVPilotConsole { isMain = true, shipId = 101 };
         console.combat.weaponsArmed = true;
         Add(4, 5, 500, console);
-        var ship = new FoundationShip(new Ship(console.shipId, map, console));
+        var ship = console.Vessel;
         hull.members.Add(ship);
         // Stub ownership discovery only. Readiness, aiming, shot preparation and commit are production paths.
         Set(weapon, "cachedOwner", ship);
@@ -1427,11 +1473,7 @@ internal static partial class Program
             .ToHashSet().SetEquals(new[] { "DeltaV_Building_RailgunCapacitor", "DeltaV_RailgunRapidReset" })
             && !Def("DeltaV_Building_UraniumMagazine").Descendants("allowedHostDefs").Elements()
                 .Any(n => n.Value == "DeltaV_Weapon_RailgunLoader"), "rail and auxiliary magazine slot rules agree");
-        CheckEnergy();
-        CheckRapidReset();
-        CheckExteriorMissileMagazine();
-        CheckRangeComparisonImpact();
-        CheckGuardOwnership(tutorialRange: true);
+
     }
 
     static void CheckRangeComparisonImpact()

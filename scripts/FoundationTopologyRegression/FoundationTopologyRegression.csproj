@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/RegressionCaseRunner.cs" Link="RegressionCaseRunner.cs" />
     <Compile Include="../../Source/Core/Topology/GridTopology.cs" Link="Production/GridTopology.cs" />
     <Compile Include="../../Source/Core/FoundationConnectivity.cs" Link="Production/FoundationConnectivity.cs" />
     <Compile Include="../../Source/Core/FoundationTopologyService.cs" Link="Production/FoundationTopologyService.cs" />

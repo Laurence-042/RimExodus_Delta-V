@@ -14,6 +14,11 @@ static class Program
 
     static void Main()
     {
+        RegressionCaseRunner.Run("CombatStrategy", new() { ["rules"] = Rules, ["curves"] = Curves, ["xml"] = RoundTrip });
+    }
+
+    static CombatStrategy Strategy()
+    {
         var strategy = new CombatStrategy { name = "multi ship" };
         strategy.maneuverRules.Add(new CombatStrategyRule
         {
@@ -33,6 +38,12 @@ static class Program
             }
         });
         strategy.maneuverRules.Add(new CombatStrategyRule { name = "general" });
+        return strategy;
+    }
+
+    static void Rules()
+    {
+        var strategy = Strategy();
         var safe = new CombatStrategyContext(1f, 1f, 0f, 1f, 0f, 1f, 1f, 0f, 40f, 1f, 100f);
         var threatened = new CombatStrategyContext(0.2f, 0.5f, 0f, 0f, 4f, 1f, 1f, 0f, 40f, 1f, 2f);
         Check(strategy.Maneuver(safe).name == "general", "ordered rule fallback");
@@ -49,6 +60,11 @@ static class Program
             && secondShip.Maneuver(threatened).name == "general", "ship copies are independent");
         Check(strategy.maneuverRules[0].maneuverCurves.distance.points[1].y == 15f,
             "curve point copies are independent");
+    }
+
+    static void Curves()
+    {
+        var strategy = Strategy();
         var curve = strategy.maneuverRules[0].maneuverCurves.distance;
         Check(Math.Abs(curve.Evaluate(45f) + 2.5f) < 0.001f,
             "piecewise interpolation");
@@ -57,6 +73,12 @@ static class Program
         var clamped = new CombatScoreCurve(false,
             new CombatScorePoint(0f, 0f), new CombatScorePoint(10f, 10f));
         Check(clamped.Evaluate(20f) == 10f, "ordinary curve clamps right tail");
+    }
+
+    static void RoundTrip()
+    {
+        var strategy = Strategy();
+        var threatened = new CombatStrategyContext(0.2f, 0.5f, 0f, 0f, 4f, 1f, 1f, 0f, 40f, 1f, 2f);
         var serializer = new XmlSerializer(typeof(CombatStrategy));
         using var xml = new StringWriter();
         serializer.Serialize(xml, strategy);
@@ -97,51 +119,5 @@ static class Program
         try { restored.Validate(); }
         catch (InvalidDataException) { rejected = true; }
         Check(rejected, "invalid format rejected");
-        Console.WriteLine("PASS 15 combat strategy checks");
     }
-}
-
-namespace Verse
-{
-    public interface IExposable { void ExposeData(); }
-    public enum LoadSaveMode { Inactive, PostLoadInit }
-    public enum LookMode { Deep }
-    public static class Scribe { public static LoadSaveMode mode; }
-    public static class Scribe_Values
-    {
-        public static void Look<T>(ref T value, string label, T defaultValue = default) { }
-    }
-    public static class Scribe_Collections
-    {
-        public static void Look<T>(ref List<T> list, string label, LookMode mode) { }
-    }
-    public static class Scribe_Deep
-    {
-        public static void Look<T>(ref T value, string label) where T : class { }
-    }
-    public readonly struct CurvePoint
-    {
-        public readonly float x, y;
-        public CurvePoint(float x, float y) { this.x = x; this.y = y; }
-    }
-    public sealed class SimpleCurve
-    {
-        private readonly CurvePoint[] points;
-        public SimpleCurve(IEnumerable<CurvePoint> points) =>
-            this.points = points.OrderBy(p => p.x).ToArray();
-        public float Evaluate(float x)
-        {
-            if (x <= points[0].x) return points[0].y;
-            for (int i = 1; i < points.Length; i++)
-                if (x <= points[i].x)
-                    return points[i - 1].y + (points[i].y - points[i - 1].y)
-                        * (x - points[i - 1].x) / (points[i].x - points[i - 1].x);
-            return points[points.Length - 1].y;
-        }
-    }
-}
-
-namespace UnityEngine
-{
-    public static class Mathf { public static float Abs(float value) => Math.Abs(value); }
 }

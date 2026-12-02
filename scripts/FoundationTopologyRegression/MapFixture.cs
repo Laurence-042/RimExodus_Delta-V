@@ -27,13 +27,18 @@ namespace Verse
         public int CellToIndex(IntVec3 c) => c.z * width + c.x;
         public IntVec3 IndexToCell(int i) => new(i % width, 0, i / width);
     }
-    public class Thing { }
+    public sealed class ThingDef { public RimWorld.BuildingProperties building = new(); }
+    public class Thing
+    {
+        public ThingDef def = new();
+        public IntVec3[] Footprint;
+        public IEnumerable<IntVec3> OccupiedRect() => Footprint;
+    }
     public sealed class Building : Thing
     {
         public bool Spawned = true;
         public Map Map;
-        public IntVec3[] Footprint;
-        public IEnumerable<IntVec3> OccupiedRect() => Footprint;
+        public Thing SupportingWall;
     }
     public sealed class ThingGrid
     {
@@ -87,5 +92,14 @@ namespace DeltaV
         public readonly ConsoleFixture console;
         public Ship(Verse.Map map, int owner, int seed)
         { this.map = map; ownerId = owner; console = new(); console.parent.Position = map.cellIndices.IndexToCell(seed); }
+    }
+}
+
+namespace RimWorld
+{
+    public sealed class BuildingProperties { public bool isAttachment; }
+    public static class GenConstruct
+    {
+        public static Verse.Thing GetWallAttachedTo(Verse.Building attachment) => attachment.SupportingWall;
     }
 }

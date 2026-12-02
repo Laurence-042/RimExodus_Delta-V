@@ -32,7 +32,7 @@ internal static partial class Program
             new DriveControl { force = force }, 1f / 60f, out _);
     }
 
-    static void CheckDockingSystem(UniverseManager universe, bool dockingOnly = false)
+    static void CheckDockingSystem(UniverseManager universe)
     {
         var worksiteCalls = CollisionCalls(AccessTools.Method(typeof(OrbitalWorkService),
             "CreateWorksite")).ToList();
@@ -74,15 +74,13 @@ internal static partial class Program
             && CompSoftDocking.CanAssist(coasting, new SpaceObject(49697, coasting.pose)),
             "soft docking disables interpolation when either ship actually uses an engine");
 
+    }
+
+    static void CheckScatterIdentity(UniverseManager universe)
+    {
         var body = new SpaceObject(49700, new SpacePose(Vector3.forward, .3f)
             { velocity = new Vector2(2f, -1f), angularVelocity = .03f });
         SpacePose original = body.pose;
-        CheckSmallScaleMovement();
-        CheckRigidMotion();
-        CheckSoftDockInterpolation();
-        CheckDockingCompState(universe);
-        CheckStrategicGravshipAdapter(universe);
-
         var cargo = NewMaplessCargo("scattered_cargo");
         var scattered = universe.CapturePayload(cargo, original, null);
         Check(!scattered.CollisionCells.Any(), "scattered cargo has no collision surface");
@@ -93,14 +91,7 @@ internal static partial class Program
         universe.UnregisterObject(scattered);
         Check(!universe.Scatter.Candidates.Contains(scattered), "scattered retirement releases the tractor candidate index");
         Check(!CombatTarget.ForContainer(scattered).TryResolve(universe, out _), "retired scattered identity cannot resolve a stale tractor lock");
-        CheckSoftDockReference(universe);
-        CheckStrategicLandingWorksite(universe);
-        CheckOrbitalWork(universe);
-        CheckFocusedScatterAndMapSetter(universe);
-        if (dockingOnly) return;
-        CheckScatteredRetirement(universe);
-        CheckTractorReceive(universe);
-        CheckUndockHeading(universe);
+
     }
 
     static void CheckStrategicGravshipAdapter(UniverseManager universe)
@@ -402,7 +393,7 @@ internal static partial class Program
             "generation clearance projects loaded tagged maps only");
         var archived = new ArchivedSpaceObject();
         host.CopyFactsTo(archived);
-        string path = System.IO.Path.GetFullPath("Source/obj/NpcRetreatRegression/gravity-region.xml");
+        string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "gravity-region.xml");
         var restored = new ArchivedSpaceObject();
         try
         {
@@ -580,7 +571,7 @@ internal static partial class Program
             Check(OrbitSphere.ArcCells(before, precise.pose.position) > .15f,
                 "low-speed integration retains displacement at a million cells per radian");
             SpacePose saved = precise.pose, restored = default;
-            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "precise-pose.xml");
+            string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "precise-pose.xml");
             try
             {
                 Scribe.saver.InitSaving(path, "pose-test"); saved.ExposeData(); Scribe.saver.FinalizeSaving();
@@ -747,7 +738,7 @@ internal static partial class Program
         Check(state.Peer == original && original.Docking.Peer == source && Mathf.Abs(state.Progress - .5f) < .001f,
             "initiating comp alone owns progress while the opposite port reads its runtime backlink");
 
-        string path = System.IO.Path.Combine(AppContext.BaseDirectory, "soft-dock-state.xml");
+        string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "soft-dock-state.xml");
         CompSoftDocking RoundTrip(CompSoftDocking current)
         {
             var restored = new CompSoftDocking { parent = source };
@@ -799,7 +790,7 @@ internal static partial class Program
             ShowCollisionDebugOverlay = true
         };
         var loadedManager = new UniverseManager(Current.Game);
-        string switchPath = System.IO.Path.Combine(AppContext.BaseDirectory, "soft-dock-switch.xml");
+        string switchPath = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "soft-dock-switch.xml");
         try
         {
             Scribe.saver.InitSaving(switchPath, "soft-dock-switch");

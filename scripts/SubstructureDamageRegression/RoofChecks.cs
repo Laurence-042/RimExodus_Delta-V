@@ -219,9 +219,6 @@ internal static partial class Program
             "roof surface covers interior draws while exterior turret tops stay above it");
         Check(new ShellRenderConfig().layer == ShellSurfaceLayer.Hull,
             "existing rules without an explicit layer retain the hull default");
-        CheckTerrainMesh();
-        CheckTerrainDrawOrder();
-        CheckTurretDamageAlpha();
         CheckHullCorners(map, hull, deck, roof);
         CheckAngledHullSlopes(map, hull, deck, dirty);
         Building_Door door = CheckWallSegmentLighting(map, hull, deck, roof, dirty);
@@ -1195,7 +1192,7 @@ internal static partial class Program
             svg.Append("'/>");
         }
         svg.Append("</svg>");
-        string path = Path.Combine(AppContext.BaseDirectory, "roof-edge-preview.svg");
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "roof-edge-preview.svg");
         File.WriteAllText(path, svg.ToString());
         Check(vertices.Count > 0, "four-sided production roof geometry is finite and bounded");
         Console.WriteLine("PREVIEW " + path);

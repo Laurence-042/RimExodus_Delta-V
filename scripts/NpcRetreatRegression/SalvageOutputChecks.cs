@@ -14,6 +14,7 @@ internal static partial class Program
     static bool salvagePlacementSucceeds;
     static Map salvageOutputMap;
     static Thing lastSalvageOutput;
+    static int lastSalvageQuantity;
     static bool useNativeDropLocation;
     static Window miningFilterWindow;
 
@@ -31,6 +32,7 @@ internal static partial class Program
         salvagePlacements++;
         salvageOutputMap = map;
         lastSalvageOutput = thing;
+        lastSalvageQuantity = thing.stackCount;
         lastResultingThing = thing;
         __result = salvagePlacementSucceeds;
         return false;
@@ -100,22 +102,23 @@ internal static partial class Program
         }
     }
 
-    static void CheckSalvageOutput(UniverseManager universe)
+    static void WithSalvageFixture(UniverseManager universe,
+        Action<Harmony, SpaceCollision.ImpactEvent, ImpactOutcomePart, ThingDef, Map, Map> run)
     {
         var harness = new Harmony("DeltaV.SalvageRegression");
         ThingDefOf.PilotConsole = TestBuildingDef("salvagePilotConsole");
-        var player = (Faction)Raw(typeof(Faction));
-        player.def = new FactionDef { isPlayer = true };
-        var enemy = (Faction)Raw(typeof(Faction));
-        enemy.def = new FactionDef();
+        var player = Faction.OfPlayer;
         Map sourceMap = TestMap(47001), targetMap = TestMap(47002);
+        foreach (Map map in new[] { sourceMap, targetMap })
+        {
+            map.reservationManager = new Verse.AI.ReservationManager(map);
+            map.physicalInteractionReservationManager = new PhysicalInteractionReservationManager();
+        }
         targetMap.roofGrid = new RoofGrid(targetMap);
         Thing launcher = AddTestHull(sourceMap, player, 47003).parent;
         var target = new MapSpaceObject(47004, targetMap, new SpacePose(Vector3.forward, 0));
         universe.objects.Add(target);
-        var steel = (ThingDef)Raw(typeof(ThingDef));
-        steel.defName = "salvageSteel"; steel.label = "steel";
-        steel.category = ThingCategory.Item; steel.stackLimit = 75; steel.useHitPoints = false;
+        var steel = VanillaGameFixture.Cargo;
         var def = TestBuildingDef("salvageWall");
         def.destroyable = def.useHitPoints = true;
         def.resourcesFractionWhenDeconstructed = 0.5f;
@@ -140,6 +143,10 @@ internal static partial class Program
         Current.Game.storyteller.difficulty = new Difficulty();
         try
         {
+            tractorSelector = (Selector)Raw(typeof(Selector));
+            Set(tractorSelector, "selected", new List<object>());
+            harness.Patch(AccessTools.PropertyGetter(typeof(Find), nameof(Find.Selector)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(TractorSelector)));
             harness.Patch(Patch_SalvageOutput_Placement.TargetMethod(),
                 prefix: new HarmonyMethod(typeof(Program), nameof(PlaceSalvage)));
             harness.CreateClassProcessor(typeof(Patch_SalvageOutput_Placement)).Patch();
@@ -161,107 +168,7 @@ internal static partial class Program
                 prefix: new HarmonyMethod(typeof(Program), nameof(ShowSalvageMessage)));
             harness.Patch(AccessTools.Method(typeof(Log), nameof(Log.Warning)),
                 prefix: new HarmonyMethod(typeof(Program), nameof(ObserveSalvageWarning)) { priority = Priority.Last });
-            salvagePlacementSucceeds = false;
-            SpaceImpactEffects.ApplyToDefender(evt, part);
-            Check(building.HitPoints == 60 && salvagePlacements == 0 && salvageMessages == 0,
-                "cut damages target before output exists, even without any receiver foundation or empty-deck scan");
-            building.refuseRemoval = true;
-            SpaceImpactEffects.ApplyToDefender(evt, part);
-            Check(building.Spawned && salvagePlacements == 0 && salvageMessages == 0,
-                "a refused removal publishes no staged material");
-            building.refuseRemoval = false;
-            SpaceImpactEffects.ApplyToDefender(evt, part);
-            Check(building.Destroyed && building.destroyCalls == 1 && salvagePlacements == 1
-                && salvageOutputMap == sourceMap && lastSalvageOutput.def == steel
-                && lastSalvageOutput.stackCount == 5,
-                "final cut destroys target and recovers half the normal dismantling yield on receiver");
-            Check(salvageMessages == 1 && salvageWarnings == 0,
-                $"real drop failure produces one loss notice, no warning spam (messages={salvageMessages}, warnings={salvageWarnings})");
-            SpaceImpactEffects.ApplyToDefender(evt, part);
-            Check(salvagePlacements == 1, "destroyed target cannot pay materials twice");
-            CheckFractionalCutReturn(launcher, sourceMap, building);
-
-            var terrain = (TerrainDef)Raw(typeof(TerrainDef));
-            terrain.defName = "salvageFoundation"; terrain.resourcesFractionWhenDeconstructed = 0.5f;
-            terrain.costList = new List<ThingDefCountClass> { new ThingDefCountClass(steel, 8) };
-            using (new SalvageOutputScope(launcher))
-                GenLeaving.DoLeavingsFor(terrain, launcher.Position, sourceMap);
-            Check(lastSalvageOutput.stackCount == 4 && salvageMessages == 2 && salvageWarnings == 0,
-                "terrain's real GenLeaving failure immediately emits its own notification");
-            using (new SalvageOutputScope(launcher))
-                GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
-            Check(salvageMessages == 3, "another mineral failure in the same tick also notifies");
-            salvagePlacementSucceeds = true;
-            using (new SalvageOutputScope(launcher))
-                GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
-            Check(salvageMessages == 3, "successful placement is silent");
-            salvagePlacementSucceeds = false;
-            GenLeaving.DoLeavingsFor(terrain, launcher.Position, sourceMap);
-            Check(salvageMessages == 3 && salvageWarnings == 1,
-                "ordinary deconstruction retains vanilla warning and never emits mining notice");
-            try
-            {
-                using (new SalvageOutputScope(launcher)) throw new InvalidOperationException("fixture");
-            }
-            catch (InvalidOperationException) { }
-            GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
-            Check(salvageMessages == 3, "exception restores scope; unrelated placement is silent");
-            using (new SalvageOutputScope(launcher))
-            {
-                using (new SalvageOutputScope(launcher)) { }
-                // Simulate the native boundary after a partial placement: failure with remainder.
-                lastSalvageOutput.stackCount = 1;
-                GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
-            }
-            Check(salvageMessages == 4, "nested scope restores outer observer and partial failure notifies");
-            Thing anotherLauncher = AddTestHull(sourceMap, player, 47005).parent;
-            using (new SalvageOutputScope(anotherLauncher))
-                GenPlace.TryPlaceThing(lastSalvageOutput, anotherLauncher.Position, sourceMap, ThingPlaceMode.Near);
-            Check(salvageMessages == 5, "another emitter's failure also notifies immediately");
-            using (new SalvageOutputScope(launcher))
-                GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, targetMap, ThingPlaceMode.Near);
-            Check(salvageMessages == 5, "unrelated map placement inside a callback does not report mining loss");
-            Thing enemyLauncher = AddTestHull(sourceMap, enemy, 47006).parent;
-            using (new SalvageOutputScope(enemyLauncher))
-                GenPlace.TryPlaceThing(lastSalvageOutput, enemyLauncher.Position, sourceMap, ThingPlaceMode.Near);
-            Check(salvageMessages == 5, "enemy mining losses do not notify player");
-            using (new SalvageOutputScope(launcher)) { }
-            Check(salvageMessages == 5, "no products or no placement attempt does not imply loss");
-
-            harness.Patch(AccessTools.PropertyGetter(typeof(TerrainDef), nameof(TerrainDef.IsSubstructure)),
-                prefix: new HarmonyMethod(typeof(Program), nameof(SalvageFoundation)));
-            harness.Patch(AccessTools.Method(typeof(TerrainGrid), "DoTerrainChangedEffects"),
-                prefix: new HarmonyMethod(typeof(Program), nameof(SkipWeaponMenuLayout)));
-            var conduitDef = TestBuildingDef("salvageHiddenConduit");
-            conduitDef.building.isPowerConduit = true;
-            conduitDef.building.canBeDamagedByAttacks = false;
-            Thing conduit = AddTestBuilding(targetMap, enemy, 47007, conduitDef, new CompPowerTransmitter(),
-                (SalvageTestConduit)Raw(typeof(SalvageTestConduit)));
-            terrain.isFoundation = true;
-            terrain.tags = new List<string> { "Substructure" };
-            int cellIndex = targetMap.cellIndices.CellToIndex(conduit.Position);
-            targetMap.terrainGrid.foundationGrid[cellIndex] = terrain;
-            targetMap.terrainGrid.topGrid[cellIndex] = (TerrainDef)Raw(typeof(TerrainDef));
-            var kind = SpaceStructureRules.ClassifyCell(targetMap, conduit.Position, out var hit);
-            Check(kind == SpaceCellKind.Substructure && hit == null, "mining hit selects foundation underneath hidden conduit");
-            evt.defenderBuilding = hit;
-            evt.defenderIsSubstructure = kind == SpaceCellKind.Substructure;
-            evt.hitCell = conduit.Position;
-            int dropsBefore = salvagePlacements;
-            salvagePlacementSucceeds = true;
-            SpaceImpactEffects.ApplyToDefender(evt, part);
-            Check(!SubstructureOwnership.HasFoundation(targetMap, conduit.Position)
-                && salvagePlacements == dropsBefore + 1 && lastSalvageOutput.stackCount == 2
-                && salvageOutputMap == sourceMap,
-                "actual salvage removes conduit-covered foundation and hands its materials to native receiver placement");
-            salvagePlacementSucceeds = false;
-            GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, null, ThingPlaceMode.Near);
-            Check(salvageMessages == 5, "null-map failure outside mining scope remains untouched");
-
-            CheckMiningRoutes(universe, harness, evt, part, steel, targetMap, sourceMap);
-            CheckCombatLeavings(universe, harness, steel);
-            CheckCutCasket(harness, evt, part, steel, targetMap);
-            CheckSmallMapDisposal(universe);
+            run(harness, evt, part, steel, targetMap, sourceMap);
         }
         finally
         {
@@ -273,6 +180,111 @@ internal static partial class Program
             ShipRegistry.ClearCaches();
             universe.Weapons.ResetFlow();
         }
+    }
+
+    static void CheckSalvageOutput(Harmony harness, SpaceCollision.ImpactEvent evt, ImpactOutcomePart part,
+        ThingDef steel, Map targetMap, Map sourceMap)
+    {
+        Thing launcher = evt.launcher;
+        var building = (SalvageTestBuilding)evt.defenderBuilding;
+        var player = Faction.OfPlayer;
+        var enemy = FleetEnemy;
+        salvagePlacementSucceeds = false;
+        SpaceImpactEffects.ApplyToDefender(evt, part);
+        Check(building.HitPoints == 60 && salvagePlacements == 0 && salvageMessages == 0,
+            "cut damages target before output exists, even without any receiver foundation or empty-deck scan");
+        building.refuseRemoval = true;
+        SpaceImpactEffects.ApplyToDefender(evt, part);
+        Check(building.Spawned && salvagePlacements == 0 && salvageMessages == 0,
+            "a refused removal publishes no staged material");
+        building.refuseRemoval = false;
+        SpaceImpactEffects.ApplyToDefender(evt, part);
+        Check(building.Destroyed && building.destroyCalls == 1 && salvagePlacements == 1
+            && salvageOutputMap == sourceMap && lastSalvageOutput.def == steel
+            && lastSalvageQuantity == 5,
+            $"final cut destroys target and recovers half the normal dismantling yield on receiver (destroyed={building.Destroyed}, calls={building.destroyCalls}, placements={salvagePlacements}, receiver={salvageOutputMap == sourceMap}, material={lastSalvageOutput?.def?.defName}, quantity={lastSalvageQuantity})");
+        Check(salvageMessages == 1 && salvageWarnings == 0,
+            $"real drop failure produces one loss notice, no warning spam (messages={salvageMessages}, warnings={salvageWarnings})");
+        SpaceImpactEffects.ApplyToDefender(evt, part);
+        Check(salvagePlacements == 1, "destroyed target cannot pay materials twice");
+        CheckFractionalCutReturn(launcher, sourceMap, building);
+
+        var terrain = (TerrainDef)Raw(typeof(TerrainDef));
+        terrain.defName = "salvageFoundation"; terrain.resourcesFractionWhenDeconstructed = 0.5f;
+        terrain.costList = new List<ThingDefCountClass> { new ThingDefCountClass(steel, 8) };
+        using (new SalvageOutputScope(launcher))
+            GenLeaving.DoLeavingsFor(terrain, launcher.Position, sourceMap);
+        Check(lastSalvageQuantity == 4 && salvageMessages == 2 && salvageWarnings == 0,
+            "terrain's real GenLeaving failure immediately emits its own notification");
+        using (new SalvageOutputScope(launcher))
+            GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
+        Check(salvageMessages == 3, "another mineral failure in the same tick also notifies");
+        salvagePlacementSucceeds = true;
+        using (new SalvageOutputScope(launcher))
+            GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
+        Check(salvageMessages == 3, "successful placement is silent");
+        salvagePlacementSucceeds = false;
+        GenLeaving.DoLeavingsFor(terrain, launcher.Position, sourceMap);
+        Check(salvageMessages == 3 && salvageWarnings == 1,
+            "ordinary deconstruction retains vanilla warning and never emits mining notice");
+        try
+        {
+            using (new SalvageOutputScope(launcher)) throw new InvalidOperationException("fixture");
+        }
+        catch (InvalidOperationException) { }
+        GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
+        Check(salvageMessages == 3, "exception restores scope; unrelated placement is silent");
+        using (new SalvageOutputScope(launcher))
+        {
+            using (new SalvageOutputScope(launcher)) { }
+            // Simulate the native boundary after a partial placement: failure with remainder.
+            lastSalvageOutput.stackCount = 1;
+            GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, sourceMap, ThingPlaceMode.Near);
+        }
+        Check(salvageMessages == 4, "nested scope restores outer observer and partial failure notifies");
+        Thing anotherLauncher = AddTestHull(sourceMap, player, 47005).parent;
+        using (new SalvageOutputScope(anotherLauncher))
+            GenPlace.TryPlaceThing(lastSalvageOutput, anotherLauncher.Position, sourceMap, ThingPlaceMode.Near);
+        Check(salvageMessages == 5, "another emitter's failure also notifies immediately");
+        using (new SalvageOutputScope(launcher))
+            GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, targetMap, ThingPlaceMode.Near);
+        Check(salvageMessages == 5, "unrelated map placement inside a callback does not report mining loss");
+        Thing enemyLauncher = AddTestHull(sourceMap, enemy, 47006).parent;
+        using (new SalvageOutputScope(enemyLauncher))
+            GenPlace.TryPlaceThing(lastSalvageOutput, enemyLauncher.Position, sourceMap, ThingPlaceMode.Near);
+        Check(salvageMessages == 5, "enemy mining losses do not notify player");
+        using (new SalvageOutputScope(launcher)) { }
+        Check(salvageMessages == 5, "no products or no placement attempt does not imply loss");
+
+        harness.Patch(AccessTools.PropertyGetter(typeof(TerrainDef), nameof(TerrainDef.IsSubstructure)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(SalvageFoundation)));
+        harness.Patch(AccessTools.Method(typeof(TerrainGrid), "DoTerrainChangedEffects"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(SkipWeaponMenuLayout)));
+        var conduitDef = TestBuildingDef("salvageHiddenConduit");
+        conduitDef.building.isPowerConduit = true;
+        conduitDef.building.canBeDamagedByAttacks = false;
+        Thing conduit = AddTestBuilding(targetMap, enemy, 47007, conduitDef, new CompPowerTransmitter(),
+            (SalvageTestConduit)Raw(typeof(SalvageTestConduit)));
+        terrain.isFoundation = true;
+        terrain.tags = new List<string> { "Substructure" };
+        int cellIndex = targetMap.cellIndices.CellToIndex(conduit.Position);
+        targetMap.terrainGrid.foundationGrid[cellIndex] = terrain;
+        targetMap.terrainGrid.topGrid[cellIndex] = (TerrainDef)Raw(typeof(TerrainDef));
+        var kind = SpaceStructureRules.ClassifyCell(targetMap, conduit.Position, out var hit);
+        Check(kind == SpaceCellKind.Substructure && hit == null, "mining hit selects foundation underneath hidden conduit");
+        evt.defenderBuilding = hit;
+        evt.defenderIsSubstructure = kind == SpaceCellKind.Substructure;
+        evt.hitCell = conduit.Position;
+        int dropsBefore = salvagePlacements;
+        salvagePlacementSucceeds = true;
+        SpaceImpactEffects.ApplyToDefender(evt, part);
+        Check(!SubstructureOwnership.HasFoundation(targetMap, conduit.Position)
+            && salvagePlacements == dropsBefore + 1 && lastSalvageQuantity == 2
+            && salvageOutputMap == sourceMap,
+            "actual salvage removes conduit-covered foundation and hands its materials to native receiver placement");
+        salvagePlacementSucceeds = false;
+        GenPlace.TryPlaceThing(lastSalvageOutput, launcher.Position, null, ThingPlaceMode.Near);
+        Check(salvageMessages == 5, "null-map failure outside mining scope remains untouched");
     }
 
     static Building_Casket cutCasket;
@@ -344,7 +356,7 @@ internal static partial class Program
                 && casket.GetDirectlyHeldThings().Count == 0 && cutExplosionCalls == 1,
                 "cutting releases the casket occupant and suppresses the destruction explosion");
             Check(salvagePlacements == placementsBefore + 1 && salvageOutputMap == evt.launcher.Map
-                && lastSalvageOutput.stackCount == 5, "casket materials are delivered once beside the emitter");
+                && lastSalvageQuantity == 5, "casket materials are delivered once beside the emitter");
         }
         finally { cutCasket = null; }
     }
@@ -381,14 +393,14 @@ internal static partial class Program
         Check(rock.HitPoints == 1 && salvagePlacements == placements, "beam cuts a mineable vein before paying yield");
         SpaceImpactEffects.ApplyToDefender(hit, shipBeam);
         Check(rock.Destroyed && salvagePlacements == ++placements && salvageOutputMap == receiver
-            && lastSalvageOutput.def == ore && lastSalvageOutput.stackCount == 20,
+            && lastSalvageOutput.def == ore && lastSalvageQuantity == 20,
             "ship mining delivers half the vein yield to its own map");
 
         mining.mineableYieldWasteable = false;
         mining.mineableYield = 1;
         SpawnRock(1);
         SpaceImpactEffects.ApplyToDefender(hit, shipBeam);
-        Check(salvagePlacements == ++placements && lastSalvageOutput.stackCount == 1,
+        Check(salvagePlacements == ++placements && lastSalvageQuantity == 1,
             "a successful chunk drop yields one whole chunk");
 
         int originalMapCount = Find.Maps.Count;
@@ -424,9 +436,6 @@ internal static partial class Program
         var factionManager = (FactionManager)Raw(typeof(FactionManager));
         Set(factionManager, "ofPlayer", player);
         Set(Find.World, "factionManager", factionManager);
-        ore.virtualDefs ??= new List<ThingDef>();
-        var fixedStorage = AccessTools.Field(typeof(StorageSettings), "cachedEverStorableFixedSettings");
-        if (fixedStorage.GetValue(null) == null) fixedStorage.SetValue(null, new StorageSettings());
         CheckMiningCargoStorage(ore, map, player);
         var item = (Thing)Raw(typeof(ReceivingItem));
         item.def = ore;
@@ -435,7 +444,6 @@ internal static partial class Program
         var second = new MiningIdentifierFixture();
         AddTestBuilding(map, player, 47020, TestBuildingDef("miningIdentifierBatchA"), first);
         AddTestBuilding(map, player, 47021, TestBuildingDef("miningIdentifierBatchB"), second);
-        StorageSettings.EverStorableFixedSettings().filter.SetAllow(ore, true);
         first.GetStoreSettings().filter.SetAllow(ore, true);
         second.GetStoreSettings().filter.SetAllow(ore, false);
         var filterPatches = new Harmony("DeltaV.Regression.MiningTargetFilter");
@@ -559,7 +567,7 @@ internal static partial class Program
                 Rand.PopState();
                 if (expected == 0) zero++;
                 else one++;
-                if (salvagePlacements - before != expected || (expected > 0 && lastSalvageOutput.stackCount != expected))
+                if (salvagePlacements - before != expected || (expected > 0 && lastSalvageQuantity != expected))
                     throw new InvalidOperationException($"Cut yield differed from a single native rounding at seed {seed}.");
             }
             Check(zero > 0 && one > 0, "fractional building return matches one native roll before item creation");
@@ -571,8 +579,8 @@ internal static partial class Program
             using (new SalvageOutputScope(launcher, map, building, .5f))
                 GenLeaving.DoLeavingsFor(building, map, DestroyMode.Deconstruct, outputCell);
             Rand.PopState();
-            Check(lastSalvageOutput.stackCount == expectedForced,
-                $"forced native dismantling materials also use half their normal return ({lastSalvageOutput.stackCount}, expected {expectedForced})");
+            Check(lastSalvageQuantity == expectedForced,
+                $"forced native dismantling materials also use half their normal return ({lastSalvageQuantity}, expected {expectedForced})");
         }
         finally
         {
@@ -621,6 +629,7 @@ internal static partial class Program
         salvagePlacements++;
         salvageOutputMap = map;
         lastSalvageOutput = resultingThing = thing;
+        lastSalvageQuantity = thing.stackCount;
         __result = true;
         return false;
     }
@@ -694,7 +703,7 @@ internal static partial class Program
                 Rand.PushState(254);
                 try { GenLeaving.DoLeavingsFor(terrain, position, map); }
                 finally { Rand.PopState(); }
-                return (lastSalvageOutput.stackCount, combatLeavingsCell);
+                return (lastSalvageQuantity, combatLeavingsCell);
             }
 
             var drops = new List<Thing>();
@@ -806,6 +815,7 @@ internal static partial class Program
 
     static void CheckSmallMapDisposal(UniverseManager universe)
     {
+        AccessTools.Field(typeof(UnityData), "mainThreadId").SetValue(null, System.Threading.Thread.CurrentThread.ManagedThreadId);
         Map map = TestMap(47009, 12);
         map.listerBuildings = new ListerBuildings();
         map.mapPawns = new MapPawns(map);
