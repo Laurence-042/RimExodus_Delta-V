@@ -233,16 +233,6 @@ namespace DeltaV
                         universe.FleetFormation.Reset();
                         universe.Controls.ReconcileOwner(node.Subject);
                     });
-            if (!node.IsRoot && editable)
-            {
-                ShipBase ship = ShipRegistry.ShipByIdentity(node.Subject);
-                bool follow = ShipControlService.FleetSelected(ship);
-                bool selected = follow;
-                Widgets.CheckboxLabeled(new Rect(0f, y, view.width, 28f), "DeltaV_AutoFleet".Translate(), ref selected);
-                if (selected != follow) universe.Controls.SelectPlayerAutoTask(ship,
-                    selected ? PlayerAutoTaskKind.Fleet : PlayerAutoTaskKind.Drift);
-                y += 32f;
-            }
             FleetBehaviorState state = node.Command.behavior?.State(node.Command.activeStateId);
             Widgets.Label(new Rect(0f, y, view.width, 26f), "DeltaV_FleetActiveState".Translate(
                 state?.DisplayName ?? "-"));
@@ -252,11 +242,6 @@ namespace DeltaV
                 Find.WindowStack.Add(new Dialog_FleetBehaviorGraph(node.Subject));
             y += 42f;
             float half = (view.width - 8f) / 2f;
-            if (Widgets.ButtonText(new Rect(0f, y, half, 32f), "DeltaV_FleetRelease".Translate(), active: editable))
-                universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, node.Subject);
-            if (Widgets.ButtonText(new Rect(half + 8f, y, half, 32f), "DeltaV_FleetRecall".Translate(), active: editable))
-                universe.FleetEvents.Publish(FleetEventKind.RecallRequested, node.Subject);
-            y += 42f;
             if (Widgets.ButtonText(new Rect(0f, y, half, 32f), "DeltaV_FleetAddMember".Translate(), active: editable))
                 ShowAttachMenu(service, node, visibleNodes);
             if (Widgets.ButtonText(new Rect(half + 8f, y, half, 32f), "DeltaV_FleetReparent".Translate(), active: editable))

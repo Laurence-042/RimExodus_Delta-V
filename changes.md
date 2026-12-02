@@ -70,6 +70,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+舰队管理页面没必要有“服从主舰”和“释放、回收子舰”。
+- 舰队管理页已移除这三个控件。子舰通过自动驾驶任务选择「服从主舰」，火控模式决定交战协同方式。主舰在侧栏战斗区释放和回收子舰。
+  The fleet management page now omits these three controls. Select the follow-leader task in the subordinate’s autopilot and use its fire control mode to manage combat coordination. Release and recall subordinates from the leader’s combat panel.
+
 队员随队长出舱后会丢失「服从主舰」任务。
 - 人员、穿梭机和基架船各自保存驾驶模式、自动任务和目标。队员出舱、返舰或读档后，控制服务从同一船体恢复所选任务。
   Crew, shuttles, and foundation ships each save their control mode, automatic task, and target. Crew retain their selected fleet task when leaving a ship, returning aboard, or reloading a save.
