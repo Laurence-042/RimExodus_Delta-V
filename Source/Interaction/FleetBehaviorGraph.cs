@@ -192,6 +192,15 @@ namespace DeltaV
                 || float.IsInfinity(value) || value < 0f;
         }
 
+        internal static bool Supports(DriveSubjectKind kind, Enum option) => option switch
+        {
+            FleetLaunchMode launch => kind != DriveSubjectKind.Foundation || launch == FleetLaunchMode.None,
+            FleetDockingMode dock => kind != DriveSubjectKind.Foundation || dock == FleetDockingMode.None,
+            FleetHostileResponse.DockToTarget => kind != DriveSubjectKind.Foundation,
+            FleetCollectionMode collection => kind != DriveSubjectKind.Personnel || collection == FleetCollectionMode.None,
+            _ => true
+        };
+
         public AcceptanceReport ValidateFor(DriveSubjectKind subjectKind)
         {
             AcceptanceReport report = Validate();
@@ -199,12 +208,8 @@ namespace DeltaV
             foreach (FleetBehaviorState state in states)
             {
                 FleetBehaviorConfig config = state.config;
-                if (subjectKind == DriveSubjectKind.Foundation
-                    && (config.docking == FleetDockingMode.FollowLeaderDocking
-                        || config.launch == FleetLaunchMode.FollowLeaderLaunch))
-                    return "DeltaV_FleetGraphTypeUnsupported".Translate(state.DisplayName);
-                if (subjectKind == DriveSubjectKind.Personnel
-                    && config.collection != FleetCollectionMode.None)
+                if (!Supports(subjectKind, config.launch) || !Supports(subjectKind, config.docking)
+                    || !Supports(subjectKind, config.hostileResponse) || !Supports(subjectKind, config.collection))
                     return "DeltaV_FleetGraphTypeUnsupported".Translate(state.DisplayName);
             }
             return true;

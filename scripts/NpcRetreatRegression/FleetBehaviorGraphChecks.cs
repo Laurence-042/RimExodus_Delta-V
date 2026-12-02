@@ -97,6 +97,25 @@ internal static partial class Program
         Check(deep.Validate().Accepted && deepClone.Validate().Accepted && !deepClone.Evaluate(),
             "condition validation, cloning and evaluation accept deep finite trees without an arbitrary depth limit");
 
+        var landingGraph = FleetBehaviorGraph.SingleFollowLeader();
+        foreach (Action<FleetBehaviorConfig> configure in new Action<FleetBehaviorConfig>[]
+        {
+            c => c.launch = FleetLaunchMode.LaunchImmediately,
+            c => c.launch = FleetLaunchMode.FollowLeaderLaunch,
+            c => c.docking = FleetDockingMode.DockImmediately,
+            c => c.docking = FleetDockingMode.FollowLeaderDocking,
+            c => c.hostileResponse = FleetHostileResponse.DockToTarget
+        })
+        {
+            var config = new FleetBehaviorConfig();
+            landingGraph.states[0].config = config;
+            configure(config);
+            Check(!landingGraph.ValidateFor(DriveSubjectKind.Foundation).Accepted
+                && landingGraph.ValidateFor(DriveSubjectKind.Shuttle).Accepted
+                && landingGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
+                $"fleet graph type gates for {config.launch}/{config.docking}/{config.hostileResponse}");
+        }
+
         var personnelGraph = FleetBehaviorGraph.SingleFollowLeader();
         personnelGraph.states[0].config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
         Check(personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
@@ -110,6 +129,22 @@ internal static partial class Program
         personnelGraph.states[0].config.collection = FleetCollectionMode.CollectMatchingCargo;
         Check(!personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
             "enabling collection is separately rejected on personnel");
+
+        var universe = CreateMapWorld();
+        var own = FleetMap(universe, 49882);
+        var dock = FleetMap(universe, 49883);
+        ShipBase ship = AddTestConsole(own.map, RimWorld.Faction.OfPlayer, 49884).Vessel;
+        ShipStructureChanges.Notify(own.map);
+        var controller = universe.Controls.For(ship);
+        ship.Control.Select(PlayerAutoTaskKind.Fleet);
+        var dockingState = new FleetBehaviorState();
+        dockingState.config.docking = FleetDockingMode.DockImmediately;
+        dockingState.config.dockingTarget = new FleetTargetSelector
+            { kind = FleetTargetSelectorKind.SpecificSpaceObject, objectId = dock.objectId };
+        dockingState.config.movement = FleetMovementMode.Stay;
+        FleetAutomaticExecution.Apply(universe, controller, dockingState, false, default, default);
+        Check(universe.Autopilot.IsActive(ship.Identity) && !universe.HardDocking.IsActive(own),
+            "when a fleet docking request fails the same decision still executes movement");
     }
 
     static void CheckFleetGraphClipboard()

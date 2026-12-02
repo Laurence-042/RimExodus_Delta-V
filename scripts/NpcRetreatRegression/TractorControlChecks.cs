@@ -29,6 +29,11 @@ internal static partial class Program
     static Dictionary<IntVec3, int> tractorTransferredOwners;
     static HashSet<Building> tractorTransferredBuildings;
     static bool tractorTransferredTerrain;
+    static bool AllowFixtureLaunch(ref AcceptanceReport __result)
+    {
+        __result = true;
+        return false;
+    }
     static bool TractorTransfer(Map sourceMap, SpaceObject sourceFrame, HashSet<IntVec3> cells,
         Dictionary<IntVec3, int> sourceOwners, HashSet<Building> buildings, bool includeTerrain,
         ref SpaceObject __result)
@@ -345,7 +350,8 @@ internal static partial class Program
             Current.Game.GetComponent<UniverseManager>().ShipStructure.InvalidateAll();
             Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
             Check(tractorTransferred == null, "frame action rejects a component destroyed after targeting");
-            var shuttle = AddTestHull(targetMap, enemy, 51032);
+            InitializeLaunchMap(targetMap);
+            var shuttle = LaunchableHull(targetMap, 51032, enemy);
             var hull = (Building)shuttle.parent;
             // A footprint change must reach the incremental structure index, as a real spawn does.
             CellRect previousHullFootprint = hull.OccupiedRect();
@@ -422,10 +428,12 @@ internal static partial class Program
                 && tractorTransferredBuildings.SetEquals(new[] { hull }), "beam on the shared hull moves only the hull");
 
             tractorTransferred = null;
-            SpaceObject launched = null;
-            universe.QueueMapTransition(() => launched = transitions.LaunchShuttleToPocket(universe, hull));
+            // The tractor fixture has no native transporter group. Fleet launch-gate runs the vanilla gate.
+            harmony.Patch(AccessTools.Method(typeof(CompLaunchable), nameof(CompLaunchable.CanLaunch)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(AllowFixtureLaunch)));
+            Check(transitions.RequestDeparture(shuttle.Vessel), "shared hull accepts its takeoff request");
             Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
-            Check(launched == null
+            Check(tractorTransferred?.SetEquals(hull.OccupiedRect()) == true
                 && tractorTransferredBuildings.SetEquals(new[] { hull }) && !tractorTransferredTerrain,
                 "explicit takeoff uses the same transaction and selects only the hull");
             SetDeck(firstContact, null);

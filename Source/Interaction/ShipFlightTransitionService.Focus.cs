@@ -77,6 +77,18 @@ namespace DeltaV
                 => map != null && Find.CurrentMap == map && universe.FrameOf(map) != null
                     ? new LaunchFocusHandoff(map, identity) : default;
 
+            internal static LaunchFocusHandoff CaptureStructure(UniverseManager universe, Map source)
+                => Find.CurrentMap == source && source != null && ShipStatusPanel.TryGetSelectedStructure(source, out var identity)
+                    ? Capture(universe, source, identity) : default;
+
+            internal static LaunchFocusHandoff CapturePersonnel(UniverseManager universe, Pawn pawn)
+                => pawn?.Map != null && Find.Selector?.IsSelected(pawn) == true
+                    ? Capture(universe, pawn.Map, new DriveSubject(0, pawn.thingIDNumber, DriveSubjectKind.Personnel))
+                    : default;
+
+            internal SplitSelection SelectionFor(Map map) =>
+                Valid && source == map ? new SplitSelection(map, selected) : null;
+
             internal void Apply(UniverseManager universe, SpaceObject destination, DriveSubject identity)
             {
                 if (!Valid || Find.CurrentMap != source || destination?.map == null
@@ -92,21 +104,20 @@ namespace DeltaV
             internal readonly SplitSelection selection;
 
             private readonly LaunchFocusHandoff handoff;
-            private SplitFocus(Map source, DriveSubject identity, LaunchFocusHandoff handoff)
+            internal SplitFocus(Map source, LaunchFocusHandoff handoff)
             {
                 this.handoff = handoff;
-                selection = new SplitSelection(source, identity);
+                selection = handoff.SelectionFor(source);
             }
 
             internal static SplitFocus Capture(UniverseManager universe, Map map)
             {
-                if (Find.CurrentMap != map || !ShipStatusPanel.TryGetSelectedStructure(map, out var identity)) return null;
-                var handoff = LaunchFocusHandoff.Capture(universe, map, identity);
-                return handoff.Valid ? new SplitFocus(map, identity, handoff) : null;
+                return new SplitFocus(map, LaunchFocusHandoff.CaptureStructure(universe, map));
             }
 
             internal void Complete(UniverseManager universe)
             {
+                if (selection == null) return;
                 var winner = selection.Winner();
                 handoff.Apply(universe, universe.FrameOf(winner.map), winner.identity);
             }

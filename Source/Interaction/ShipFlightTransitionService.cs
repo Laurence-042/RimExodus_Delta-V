@@ -142,11 +142,15 @@ namespace DeltaV
         internal readonly HashSet<int> pendingSeparationOwnerIds = new HashSet<int>();
         private readonly HashSet<DriveSubject> pendingShuttleSeparations = new HashSet<DriveSubject>();
 
+        private readonly Dictionary<DriveSubject, Action> pendingDepartures = new();
+        internal void CancelDeparture(DriveSubject identity) => pendingDepartures.Remove(identity);
+
         internal void Reset()
         {
             dockingCleanupMaps.Clear();
             ResetStrategicGravshipState();
             pendingSeparationOwnerIds.Clear();
+            pendingDepartures.Clear();
             pendingShuttleSeparations.Clear();
             pendingExternalForceSplits.Clear();
         }

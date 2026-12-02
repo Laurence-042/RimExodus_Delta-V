@@ -307,7 +307,7 @@ namespace DeltaV
                 })).ToList()));
         }
 
-        private static void DrawEnum<T>(ref float y, float width, string label, T current, Action<T> set)
+        private void DrawEnum<T>(ref float y, float width, string label, T current, Action<T> set)
             where T : Enum
         {
             Widgets.Label(new Rect(0f, y, 220f, 28f), label);
@@ -315,7 +315,7 @@ namespace DeltaV
             y += 34f;
         }
 
-        private static void DrawBehaviorEnum<T>(ref float y, float width, string label, T current,
+        private void DrawBehaviorEnum<T>(ref float y, float width, string label, T current,
             Action<T> set, FleetTargetSelector target, bool usesTarget) where T : Enum
         {
             Widgets.Label(new Rect(0f, y, 220f, 28f), label);
@@ -351,7 +351,7 @@ namespace DeltaV
             y += 34f;
         }
 
-        private static void DrawTargetRow(ref float y, float width, string label,
+        private void DrawTargetRow(ref float y, float width, string label,
             FleetTargetSelector target)
         {
             target ??= new FleetTargetSelector();
@@ -368,10 +368,11 @@ namespace DeltaV
             y += 34f;
         }
 
-        private static void DrawEnumButton<T>(Rect rect, T current, Action<T> set) where T : Enum
+        private void DrawEnumButton<T>(Rect rect, T current, Action<T> set) where T : Enum
         {
             if (!Widgets.ButtonText(rect, EnumLabel(current))) return;
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues(typeof(T)).Cast<T>()
+                .Where(value => FleetBehaviorGraph.Supports(subject.kind, value))
                 .Select(value => new FloatMenuOption(EnumLabel(value), () => set(value))).ToList()));
         }
 
@@ -381,7 +382,7 @@ namespace DeltaV
             return key.CanTranslate() ? key.Translate().ToString() : value.ToString();
         }
 
-        private static void DrawTargetSelector(Rect rect, FleetTargetSelector target)
+        private void DrawTargetSelector(Rect rect, FleetTargetSelector target)
         {
             target ??= new FleetTargetSelector();
             DrawEnumButton(rect, target.kind, value => target.kind = value);

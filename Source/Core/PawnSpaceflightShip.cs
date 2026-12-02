@@ -266,6 +266,7 @@ namespace DeltaV
                 return;
             }
             Job job = JobMaker.MakeJob(DeltaVDefOf.DeltaV_FleetPersonnelExit, exit.cell);
+            JobDriver_FleetPersonnelExit.CaptureLaunchFocus(job, pawn, universe);
             if (pawn.jobs.TryTakeOrderedJob(job, JobTag.Misc))
                 universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, Identity,
                     traceId: cause.traceId, causeEventId: cause.eventId);

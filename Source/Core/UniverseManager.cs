@@ -1487,7 +1487,6 @@ namespace DeltaV
             fleetFormation = null;
             fleetDrones?.Reset();
             fleetDrones = null;
-            shuttles?.Reset();
             fleetEvents?.Dispose();
             fleetEvents = null;
             globeDisplay?.Clear();

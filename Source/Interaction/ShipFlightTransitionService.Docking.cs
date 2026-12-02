@@ -18,7 +18,14 @@ namespace DeltaV
 
         internal AcceptanceReport CanDepart(ShipBase ship)
         {
-            if (ship?.IsValid != true || universe.FrameOf(ship.Map) is not SpaceObject frame)
+            if (ship?.IsValid == true && pendingDepartures.ContainsKey(ship.Identity))
+                return "DeltaV_DockFailBusy".Translate();
+            return CheckDeparture(ship);
+        }
+
+        private AcceptanceReport CheckDeparture(ShipBase ship)
+        {
+            if (ship?.IsValid != true || ship.IsPersonnel || universe.FrameOf(ship.Map) is not SpaceObject frame)
                 return "DeltaV_DockFailHostMap".Translate();
             if (!FreeFlightBootstrap.IsZeroGravity(universe, ship.Map))
                 return "DeltaV_PilotGravityRestricted".Translate();
@@ -42,7 +49,6 @@ namespace DeltaV
             }
             DriveSubject identity = ship.Identity;
             Map source = ship.Map;
-            SpaceObject frame = universe.FrameOf(source);
             var revision = new TransitionRevision(universe, ship);
             string text = "DeltaV_PilotDepartConfirm".Translate(ship.Label);
             if (ship is FoundationShip foundation)
@@ -52,38 +58,69 @@ namespace DeltaV
                 string summary = BuildUndockSummary(source, leftovers, fragments);
                 if (!summary.NullOrEmpty()) text += "\n\n" + summary;
             }
-            if (identity.shuttle) pendingShuttleSeparations.Add(identity);
-            else pendingSeparationOwnerIds.Add(identity.key);
-            void ClearPending()
+            void Confirm()
             {
-                if (identity.shuttle) pendingShuttleSeparations.Remove(identity);
-                else pendingSeparationOwnerIds.Remove(identity.key);
+                if (!pendingDepartures.TryGetValue(identity, out var pending) || pending != Confirm) return;
+                pendingDepartures.Remove(identity);
+                if (revision.Matches(universe, ship) && universe.Pilot.CanPlayerControl(ship))
+                    RequestDeparture(ship, completed: departed =>
+                    {
+                        if (Find.CurrentMap == departed.Map && universe.Pilot.GetControlState(departed) != PilotControlStatus.Manual)
+                            universe.Pilot.Enter(universe, departed);
+                    }, playerOrder: true);
             }
-            void Confirm() => universe.QueueMapTransition(() =>
+            void Cancel()
             {
-                ClearPending();
-                ShipBase current = ShipRegistry.ShipByIdentity(identity);
-                if (!revision.Matches(universe, current) || !universe.Pilot.CanPlayerControl(current)) return;
-                AcceptanceReport gate = CanDepart(current);
-                if (!gate)
-                {
+                if (pendingDepartures.TryGetValue(identity, out var pending) && pending == Confirm)
+                    pendingDepartures.Remove(identity);
+            }
+            pendingDepartures.Add(identity, Confirm);
+            Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation(text, Confirm, Cancel));
+        }
+
+        internal bool RequestDeparture(ShipBase ship, FleetEventEnvelope cause = default, bool automatic = false,
+            Action<ShipBase> completed = null, bool playerOrder = false)
+        {
+            if (ship?.IsValid != true || pendingDepartures.ContainsKey(ship.Identity)) return false;
+            AcceptanceReport gate = CheckDeparture(ship);
+            if (!gate)
+            {
+                if (!gate.Reason.NullOrEmpty())
                     Messages.Message("DeltaV_ShuttleLaunchDenied".Translate(gate.Reason), MessageTypeDefOf.RejectInput, false);
-                    return;
-                }
-                if (current is ShuttleShip shuttle && !current.CanDriveIn(frame))
-                    universe.Shuttles.Launch((Building)shuttle.Anchor);
-                else
+                return false;
+            }
+            DriveSubject identity = ship.Identity;
+            Map source = ship.Map;
+            var revision = new TransitionRevision(universe, ship);
+            var handoff = LaunchFocusHandoff.CaptureStructure(universe, source);
+            int taskRevision = ship.Control.Revision;
+            void Execute()
+            {
+                if (!pendingDepartures.TryGetValue(identity, out var pending) || pending != Execute) return;
+                try
                 {
-                    universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, current.Identity);
-                    MoveForceDomain(frame, PlanForceDomain(source, ForceCells(current),
-                        current.Transfer.body == null ? null : current), current);
+                    if (!revision.Matches(universe, ship) || ShipRegistry.ShipByIdentity(identity) != ship
+                        || automatic && ship.Control.Revision != taskRevision
+                        || playerOrder && !universe.Pilot.CanPlayerControl(ship) || !CheckDeparture(ship)) return;
+                    var plan = ship.Transfer.body == null ? PlanForceDomain(source, ForceCells(ship))
+                        : PlanForceDomain(source, null, ship);
+                    if (MoveForceDomain(universe.FrameOf(source), plan, ship, new SplitFocus(source, handoff)) == null) return;
+                    ship.NotifyLaunched();
+                    completed?.Invoke(ship);
                 }
-                ShipBase departed = ShipRegistry.ShipByIdentity(identity);
-                if (departed.IsValid && departed.Map != source && Find.CurrentMap == departed.Map
-                    && universe.Pilot.GetControlState(departed) != PilotControlStatus.Manual)
-                    universe.Pilot.Enter(universe, departed);
-            });
-            Find.WindowStack.Add(Dialog_MessageBox.CreateConfirmation(text, Confirm, ClearPending));
+                finally
+                {
+                    if (pendingDepartures.TryGetValue(identity, out var current) && current == Execute)
+                        pendingDepartures.Remove(identity);
+                }
+            }
+            universe.Controls.PrepareNonFoundationLaunch(ship, automatic);
+            pendingDepartures.Add(identity, Execute);
+            universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, identity,
+                traceId: cause.traceId, causeEventId: cause.eventId);
+            if (universe.MapTransitions.IsActive) Execute();
+            else universe.QueueMapTransition(Execute);
+            return true;
         }
 
         // ---- 出力前分离（§7 脱离 + §8 拆分统一；挂点 = 仅有的两个 Allocate 调用方）----
@@ -130,7 +167,7 @@ namespace DeltaV
                     : ShipRegistry.MainConsoleForOwner(ship.Map, transfer.ownerId)?.Ship ?? Ship.Invalid;
                 return RequestFoundationSeparation(universe, structure, playerInitiated);
             }
-            if (pendingShuttleSeparations.Contains(ship.Identity)) return false;
+            if (pendingDepartures.ContainsKey(ship.Identity) || pendingShuttleSeparations.Contains(ship.Identity)) return false;
             bool extract = frame.IsWorksite;
             return (!extract && universe.Scatter.LooseCargoCount(ship.Map) == 0)
                 || RequestBodySeparation(ship, playerInitiated, extract);
@@ -141,7 +178,7 @@ namespace DeltaV
             if (!ship.IsValid) return false;
             Map sourceMap = ship.map;
             // 确认窗已打开或分离已排队（游戏因 forcePause 暂停 / 帧边界未到）：等待结果。
-            if (pendingSeparationOwnerIds.Contains(ship.ownerId))
+            if (pendingDepartures.ContainsKey(new DriveSubject(0, ship.ownerId)) || pendingSeparationOwnerIds.Contains(ship.ownerId))
             {
                 return false;
             }
@@ -491,23 +528,9 @@ namespace DeltaV
                 return null;
             }
             destination.Commit();
-            focus?.selection.Transferred(cells, pocketMap, retainedOwnerId, buildings);
+            focus?.selection?.Transferred(cells, pocketMap, retainedOwnerId, buildings);
             HostColonistBarVisibility.NotifyDockingStateChanged();
             return destination.container;
-        }
-
-        /// <summary>
-        /// shuttle 起飞核心（§7.2：**与船脱离同一套搬运核心**——TransferDomainToNewPocket
-        /// 的舱体参数化调用；舱内站立的乘员/货物随捕获清单进入新口袋，乘客不再被留在
-        /// 起飞点）。起飞与船脱离共用地图事务边界：玩家注视源图时，协调器自动把
-        /// 物理相机根对应的宇宙视点连续换算到新口袋图；业务层只声明是否跟随新表示。
-        /// </summary>
-        internal SpaceObject LaunchShuttleToPocket(UniverseManager universe, Building hull)
-        {
-            ShipBase ship = hull.TryGetComp<CompSpaceShuttle>()?.Vessel;
-            if (ship?.IsValid != true) return null;
-            SpaceObject frame = universe.FrameOf(ship.Map);
-            return frame == null ? null : MoveForceDomain(frame, PlanForceDomain(ship.Map, null, ship));
         }
 
         internal readonly struct DockingFocusHandoff
@@ -751,11 +774,11 @@ namespace DeltaV
         /// </summary>
         private SpaceObject TransferShipToPocket(UniverseManager universe, ShipBase ship,
             Map sourceMap, SpaceObject sourceFrame, HashSet<IntVec3> domain, Rot4 targetFacing,
-            HashSet<Building> buildings = null)
+            HashSet<Building> buildings = null, SplitFocus focus = null)
         {
             DriveSubject identity = ship.Identity;
             bool wasPiloted = universe.Pilot.PilotedTarget(universe).Identity == identity;
-            SplitFocus focus = SplitFocus.Capture(universe, sourceMap);
+            focus ??= SplitFocus.Capture(universe, sourceMap);
             if (wasPiloted) universe.Pilot.Exit(universe);
             ShipTransferSpec transfer = ship.Transfer;
             SpaceObject container = TransferDomainToNewPocket(universe, sourceMap, sourceFrame,
@@ -769,7 +792,7 @@ namespace DeltaV
             ShipBase resolved = ShipRegistry.ShipByIdentity(identity);
             if (!resolved.AllowsAngularMotion) container.pose.angularVelocity = 0f;
             WorldShipSectorOverlay.RebuildFor(resolved);
-            focus?.Complete(universe);
+            focus.Complete(universe);
             if (Find.CurrentMap == container.map && resolved.IsValid && universe.Pilot.CanPlayerControl(resolved)
                 && wasPiloted)
                 universe.Pilot.Enter(universe, resolved);

@@ -16,25 +16,63 @@ internal static partial class Program
         Check(reserveExit != null && !CollisionCalls(reserveExit)
                 .Any(method => method.Name == "Reserve"),
             "personnel follower jobs do not exclusively reserve their shared transit exit cell");
+
+        var universe = CreateMapWorld();
+        var frame = FleetMap(universe, 49968);
+        Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(frame.map);
+        var pawn = (Pawn)Raw(typeof(Pawn));
+        pawn.thingIDNumber = 49969;
+        Set(typeof(Thing), pawn, "mapIndexOrState", Current.Game.currentMapIndex);
+        var def = new JobDef { driverClass = typeof(JobDriver_FleetPersonnelExit) };
+        var accepted = new Verse.AI.Job { def = def };
+        var replacement = new Verse.AI.Job { def = def };
+        var harmony = new HarmonyLib.Harmony("DeltaV.Regression.FleetPersonnelLaunchFocus");
+        try
+        {
+            harmony.Patch(HarmonyLib.AccessTools.PropertyGetter(typeof(Find), nameof(Find.Selector)),
+                prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(TractorSelector)));
+            tractorSelector = (Selector)Raw(typeof(Selector));
+            var selection = new List<object> { pawn };
+            Set(tractorSelector, "selected", selection);
+            JobDriver_FleetPersonnelExit.CaptureLaunchFocus(accepted, pawn, universe);
+            selection.Clear();
+            JobDriver_FleetPersonnelExit.CaptureLaunchFocus(replacement, pawn, universe);
+            selection.Add(pawn);
+            Check(((JobDriver_FleetPersonnelExit)accepted.MakeDriver(pawn)).RequestedFocus.Valid
+                && !((JobDriver_FleetPersonnelExit)replacement.MakeDriver(pawn)).RequestedFocus.Valid,
+                "the running exit driver consumes only its own job's original selection after cancellation or reselection");
+            Check(!((JobDriver_FleetPersonnelExit)new Verse.AI.Job { def = def }.MakeDriver(pawn)).RequestedFocus.Valid,
+                "a restored job without a transient request cannot acquire focus at the exit");
+        }
+        finally
+        {
+            tractorSelector = null;
+            harmony.UnpatchAll(harmony.Id);
+        }
     }
 
     static Map LaunchDeck(UniverseManager universe)
     {
-        // CompRefuelable's static initializer creates only the command icon and fuel-bar graphics.
-        new HarmonyLib.Harmony("DeltaV.Regression.FleetFuelGraphics").Patch(typeof(CompRefuelable).TypeInitializer,
-            prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
         Map map = FleetMap(universe, 49970).map;
-        map.roofGrid = new RoofGrid(map);
-        InitializeScalePocketTile(map);
-        Find.World.components = new List<WorldComponent> {
-            (WorldComponent_GravshipController)Raw(typeof(WorldComponent_GravshipController)) };
+        InitializeLaunchMap(map);
         AddTestConsole(map, Faction.OfPlayer, 49970);
         return map;
     }
 
-    static CompSpaceShuttle LaunchableHull(Map map, int id)
+    static void InitializeLaunchMap(Map map)
     {
-        var hull = AddTestHull(map, Faction.OfPlayer, id);
+        // CompRefuelable's static initializer creates only the command icon and fuel-bar graphics.
+        new HarmonyLib.Harmony("DeltaV.Regression.FleetFuelGraphics").Patch(typeof(CompRefuelable).TypeInitializer,
+            prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        map.roofGrid = new RoofGrid(map);
+        InitializeScalePocketTile(map);
+        Find.World.components = new List<WorldComponent> {
+            (WorldComponent_GravshipController)Raw(typeof(WorldComponent_GravshipController)) };
+    }
+
+    static CompSpaceShuttle LaunchableHull(Map map, int id, Faction faction = null)
+    {
+        var hull = AddTestHull(map, faction ?? Faction.OfPlayer, id);
         hull.ShuttleProps.virtualThrusters = new List<ShuttleThrusterConfig> {
             new ShuttleThrusterConfig { force = Vector2.right * 100f } };
         var fuel = new CompRefuelable { props = new CompProperties_Refuelable { fuelCapacity = 50f } };
@@ -45,6 +83,21 @@ internal static partial class Program
         return hull;
     }
 
+    static DriveSubject capturedAtTransfer;
+    static HashSet<Building> departureManifest;
+    static SpaceObject simulatedDepartureResult;
+    static int departureTransfers;
+    static bool ObserveDepartureSelection(object focus, object plan, ref SpaceObject __result)
+    {
+        var selection = (ShipFlightTransitionService.SplitSelection)HarmonyLib.AccessTools
+            .Field(focus.GetType(), "selection").GetValue(focus);
+        departureManifest = (HashSet<Building>)HarmonyLib.AccessTools.Field(plan.GetType(), "buildings").GetValue(plan);
+        capturedAtTransfer = selection?.identity ?? default;
+        __result = simulatedDepartureResult;
+        departureTransfers++;
+        return false;
+    }
+
     static void CheckFleetLaunchGate(UniverseManager universe)
     {
         Map map = LaunchDeck(universe);
@@ -53,13 +106,83 @@ internal static partial class Program
         Set(fuel, "fuel", 0f);
         Check(!universe.ShipTransitions.CanDepart(leader.Vessel).Accepted, "empty shuttle fails the departure gate");
         Set(fuel, "fuel", 10f);
+        Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(map);
+        var other = LaunchableHull(map, 49972);
+        ShipStructureChanges.Notify(map);
+        ShipStatusPanel.SelectShip(leader.Vessel);
         int events = 0;
         using var subscription = universe.FleetEvents.Subscribe(
-            FleetEventKind.LaunchRequested, leader.Vessel.Identity, _ => events++);
+            FleetEventKind.LaunchRequested, leader.Vessel.Identity, _ =>
+            {
+                events++;
+                ShipStatusPanel.SelectShip(other.Vessel);
+            });
         Check(universe.Shuttles.Launch((Building)leader.parent) && events == 1,
             "fueled shuttle passes the departure gate and publishes once");
         Check(!universe.Shuttles.Launch((Building)leader.parent) && events == 1,
             "an accepted launch waiting for its map transaction cannot broadcast twice");
+        var harmony = new HarmonyLib.Harmony("DeltaV.Regression.ShuttleDepartureSelection");
+        try
+        {
+            harmony.Patch(HarmonyLib.AccessTools.Method(typeof(ShipFlightTransitionService), "MoveForceDomain"),
+                prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(ObserveDepartureSelection)));
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+            Check(capturedAtTransfer == leader.Vessel.Identity && departureManifest.SetEquals(new[] { (Building)leader.parent }),
+                "the delayed shuttle move uses the selection from before the launch event");
+            capturedAtTransfer = default;
+            int beforeReplacement = departureTransfers;
+            Check(universe.Shuttles.Launch((Building)leader.parent), "second launch accepted");
+            universe.ShipTransitions.CancelDeparture(leader.Vessel.Identity);
+            ShipStatusPanel.SelectShip(leader.Vessel);
+            Check(universe.Shuttles.Launch((Building)leader.parent), "replacement launch accepted");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+            Check(capturedAtTransfer == leader.Vessel.Identity && departureTransfers == beforeReplacement + 1,
+                "cancelled departure cannot supply the replacement launch's selection");
+
+            var cooldown = HarmonyLib.AccessTools.Field(typeof(CompLaunchable), "lastLaunchTick");
+            int ticks = Find.TickManager.TicksGame;
+            Check((int)cooldown.GetValue(leader.Launchable) != ticks, "failed transfer leaves launch cooldown alone");
+            harmony.Patch(HarmonyLib.AccessTools.Method(typeof(Messages), nameof(Messages.Message),
+                new[] { typeof(string), typeof(MessageTypeDef), typeof(bool) }),
+                prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+            simulatedDepartureResult = universe.FrameOf(map);
+            bool completed = false;
+            Check(universe.ShipTransitions.RequestDeparture(leader.Vessel,
+                completed: ship => completed = ship == leader.Vessel && (int)cooldown.GetValue(leader.Launchable) == ticks),
+                "another request can follow a failed transfer");
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+            Check(completed, "successful shuttle transfer starts the native cooldown before notifying its caller");
+            simulatedDepartureResult = null;
+
+            var foundation = ShipRegistry.MainConsoleForOwner(map, 49970).Vessel;
+            harmony.Patch(HarmonyLib.AccessTools.PropertyGetter(typeof(TerrainDef), "IsSubstructure"),
+                prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(RegressionSubstructure)));
+            SetFixtureFoundation(map, foundation.Anchor.Position, FixtureFoundation("launchDeck"), foundation.Identity.key);
+            Check(!universe.ShipTransitions.CanDepart(foundation), "foundation without working propulsion cannot depart");
+            var thrusterDef = TestBuildingDef("launchThruster");
+            thrusterDef.comps.Add(new CompProperties_GravshipThruster());
+            var thruster = AddTestBuilding(map, Faction.OfPlayer, 49974, thrusterDef, new CompThrusterPowerLimit());
+            ShipStructureChanges.Notify(map, building: thruster);
+            var originalPower = ThrusterPower.Model;
+            try
+            {
+                ThrusterPower.Model = new DrivePowerProbe();
+                int foundationEvents = 0;
+                using var foundationSubscription = universe.FleetEvents.Subscribe(FleetEventKind.LaunchRequested,
+                    foundation.Identity, _ => { foundationEvents++; ShipStatusPanel.SelectShip(other.Vessel); });
+                ShipStatusPanel.SelectShip(foundation);
+                departureManifest = null;
+                Check(universe.ShipTransitions.RequestDeparture(foundation) && foundationEvents == 1
+                    && !universe.ShipTransitions.RequestDeparture(foundation) && departureManifest == null,
+                    "foundation publishes once on acceptance before moving");
+                Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+                Check(capturedAtTransfer == foundation.Identity && departureManifest.Contains(thruster)
+                    && departureManifest.Contains((Building)foundation.Anchor),
+                    "foundation uses its pre-event selection and takes the console and thruster on its deck");
+            }
+            finally { ThrusterPower.Model = originalPower; }
+        }
+        finally { simulatedDepartureResult = null; harmony.UnpatchAll(harmony.Id); }
     }
 
     static void CheckFleetLaunchFollowers(UniverseManager universe)

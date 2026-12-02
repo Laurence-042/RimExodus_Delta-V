@@ -68,6 +68,19 @@ internal static partial class Program
             harmony.Patch(AccessTools.Method(typeof(UniverseManager), nameof(UniverseManager.SetFocused)),
                 prefix: new HarmonyMethod(typeof(Program), nameof(ObserveLaunchFocus)));
             Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(source.map);
+            var firstShip = AddTestHull(source.map, Faction.OfPlayer, 49885).Vessel;
+            var nextShip = AddTestHull(source.map, Faction.OfPlayer, 49886).Vessel;
+            ShipStructureChanges.Notify(source.map);
+            ShipStatusPanel.SelectShip(firstShip);
+            var beforeSwitch = ShipFlightTransitionService.LaunchFocusHandoff.CaptureStructure(universe, source.map);
+            ShipStatusPanel.SelectShip(nextShip);
+            Check(beforeSwitch.SelectionFor(source.map)?.identity == firstShip.Identity,
+                "a pending split retains the selected structure when the sidebar selection changes");
+            var unfocused = ShipFlightTransitionService.LaunchFocusHandoff.CaptureStructure(universe, other.map);
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(other.map);
+            Check(unfocused.SelectionFor(other.map) == null,
+                "switching to the launch map after acceptance does not acquire an uncaptured identity");
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(source.map);
             var handoff = ShipFlightTransitionService.LaunchFocusHandoff.Capture(universe, source.map, selected);
             observedLaunchFocus = null;
             handoff.Apply(universe, destination, teammate);

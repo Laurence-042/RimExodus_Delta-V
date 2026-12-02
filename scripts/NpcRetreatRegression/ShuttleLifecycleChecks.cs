@@ -235,8 +235,9 @@ internal static partial class Program
         int launchRequests = 0;
         using IDisposable launchRequestSubscription = universe.FleetEvents.Subscribe(
             FleetEventKind.LaunchRequested, identity, _ => launchRequests++);
+        InitializeLaunchMap(flightMap);
         int countBeforeLaunch = universe.objects.Count;
-        universe.Shuttles.Launch((Building)restoredHull.parent);
+        Check(!universe.ShipTransitions.RequestDeparture(restoredHull.Vessel), "an airborne shuttle rejects another departure");
         Check(universe.objects.Count == countBeforeLaunch && restoredHull.parent.Map == flightMap
             && !restoredHull.CompGetGizmosExtra().Any() && launchRequests == 0,
             "already flying shuttle neither exposes nor accepts another launch request");

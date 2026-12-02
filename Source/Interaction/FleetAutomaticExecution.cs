@@ -49,9 +49,9 @@ namespace DeltaV
             if (config.docking == FleetDockingMode.DockImmediately
                 && config.dockingTarget.ResolveObject(universe, ship.Identity, leader)
                     is SpaceObject dockingTarget
-                && own != null && dockingTarget != own)
+                && own != null && dockingTarget != own
+                && universe.HardDocking.EngageFleet(ship, dockingTarget, null))
             {
-                universe.HardDocking.EngageFleet(ship, dockingTarget, null);
                 LogIntent(ship, state, "docking", cause);
                 return;
             }

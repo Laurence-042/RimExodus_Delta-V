@@ -86,7 +86,7 @@ namespace DeltaV
                 if (plan.independent == null)
                     Building_DockingPort.RetractChannelsFor(plan.map, plan.cells);
                 return TransferShipToPocket(universe, ship, plan.map, frame, plan.cells,
-                    ship.Anchor.Rotation, plan.buildings);
+                    ship.Anchor.Rotation, plan.buildings, focus);
             }
             return TransferForceDomain(frame, plan, focus);
         }

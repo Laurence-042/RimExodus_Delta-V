@@ -250,7 +250,7 @@ namespace DeltaV
                     defaultLabel = "DeltaV_ShuttleLaunchGizmo".Translate(),
                     defaultDesc = "DeltaV_ShuttleLaunchGizmoTip".Translate(),
                     icon = TexCommand.Attack,
-                    action = delegate { universe.Shuttles.Launch((Building)parent); }
+                    action = delegate { universe.ShipTransitions.RequestDeparture(Vessel); }
                 };
                 AcceptanceReport gate = universe.ShipTransitions.CanDepart(Vessel);
                 if (!gate)
@@ -273,10 +273,6 @@ namespace DeltaV
     public sealed class SpaceShuttleService
     {
         private readonly UniverseManager universe;
-        private readonly Dictionary<DriveSubject, Action> pendingLaunches = new();
-
-        internal void CancelPendingLaunch(DriveSubject ship) => pendingLaunches.Remove(ship);
-        internal void Reset() => pendingLaunches.Clear();
 
         public SpaceShuttleService(UniverseManager universe)
         {
@@ -337,87 +333,10 @@ namespace DeltaV
 
         // ---- 起飞（§7.1/§7.2）----
 
-        /// <summary>
-        /// 起飞门禁 = 原版 CompLaunchable.CanLaunch 结果直取（装货/燃料/超重/冷却；
-        /// 月池屋顶通行在 Patch_MoonPoolRoof）。通过即把舱体建筑（含 held 内容）移入新
-        /// 口袋容器：单建筑搬运 = DeSpawn/Spawn（不搬基架、不进控制域——舱体 held 的
-        /// 乘员/货物随 CompTransporter 落盘照常）；位姿/速度 = 宿主刚体上舱体锚点
-        ///（RigidPointPose，含自旋切向继承）。冷却写原版 lastLaunchTick（字段镜像
-        /// 单点）；起飞与停靠回落共用（§7.4「触发原版降落冷却」同入口）。
-        /// </summary>
         public bool Launch(Building shuttleBody, FleetEventEnvelope cause = default,
             bool automatic = false, Action<ShipBase> completed = null)
-        {
-            CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
-            CompLaunchable launchable = comp?.Launchable;
-            Map sourceMap = shuttleBody?.Map;
-            SpaceObject host = sourceMap != null ? universe.FrameOf(sourceMap) : null;
-            if (comp == null || launchable == null || host == null || sourceMap == null
-                || comp.Vessel.CanDriveIn(host))
-            {
-                return false;
-            }
-            AcceptanceReport gate = universe.ShipTransitions.CanDepart(comp.Vessel);
-            if (!gate)
-            {
-                Messages.Message("DeltaV_ShuttleLaunchDenied".Translate(gate.Reason),
-                    MessageTypeDefOf.RejectInput, false);
-                return false;
-            }
-            DriveSubject identity = comp.Vessel.Identity;
-            if (pendingLaunches.ContainsKey(identity)) return false;
-            int sourceId = host.objectId;
-            int sourceVersion = host.RepresentationVersion;
-            int taskRevision = comp.Vessel.Control.Revision;
-            void Execute()
-            {
-                if (!pendingLaunches.TryGetValue(identity, out Action pending) || pending != Execute) return;
-                pendingLaunches.Remove(identity);
-                SpaceObject currentHost = universe.ObjectById(sourceId);
-                ShipBase current = ShipRegistry.ShipByIdentity(identity);
-                if (currentHost?.RepresentationVersion != sourceVersion || currentHost.map != sourceMap
-                    || !current.IsValid || current.Anchor != shuttleBody || current.Map != sourceMap
-                    || current.CanDriveIn(currentHost)
-                    || automatic && current.Control.Revision != taskRevision) return;
-                if (!universe.ShipTransitions.CanDepart(current)) return;
-                if (LaunchNow((Building)current.Anchor, out ShipBase launched))
-                    completed?.Invoke(launched);
-            }
-            universe.Controls.PrepareNonFoundationLaunch(comp.Vessel, automatic);
-            pendingLaunches.Add(identity, Execute);
-            universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, identity,
-                traceId: cause.traceId, causeEventId: cause.eventId);
-            if (universe.MapTransitions.IsActive) Execute();
-            else universe.QueueMapTransition(Execute);
-            return true;
-        }
-
-        private bool LaunchNow(Building shuttleBody, out ShipBase launched)
-        {
-            universe.MapTransitions.RequireActive(nameof(LaunchNow));
-            launched = null;
-            CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
-            CompLaunchable launchable = comp?.Launchable;
-            if (comp == null || launchable == null) return false;
-            // 统一起飞核心（§7.2「与船脱离同一套」）：TransferDomainToNewPocket 的舱体
-            // 参数化调用——已装入的乘员/货物随舱体进入新口袋，地面物品按船体能力过滤；
-            // 不搬基架（宿主甲板/屋顶原样保留）；聚焦交接由统一地图事务边界完成。
-            SpaceObject container = universe.ShipTransitions.LaunchShuttleToPocket(universe, shuttleBody);
-            if (container == null)
-            {
-                Log.Error($"[DeltaV] Shuttle '{shuttleBody.LabelCap}': transfer-to-pocket failed.");
-                return false;
-            }
-            launched = ShipRegistry.ShipByIdentity(comp.Vessel.Identity);
-            StartLaunchCooldown(launchable);
-            DeltaVLog.Message(DeltaVLogModule.Combat,
-                $"shuttle launched: '{shuttleBody.LabelCap}' -> MiniShip container #{container.objectId} " +
-                $"({UniverseManager.MapTag(container.map)})");
-            Messages.Message("DeltaV_ShuttleLaunched".Translate(shuttleBody.LabelCap),
-                MessageTypeDefOf.PositiveEvent, false);
-            // 转移、聚焦与玩家驾驶交接已由 ShipTransitions 的共同船体转移入口完成。
-            return true;
-        }
+            => universe.ShipTransitions.RequestDeparture(shuttleBody?.TryGetComp<CompSpaceShuttle>()?.Vessel,
+                cause, automatic, completed);
 
         /// <summary>原版 CompLaunchable.lastLaunchTick 字段镜像（起飞与停靠回落共用的冷却单点）。</summary>
         private static readonly System.Reflection.FieldInfo LastLaunchTickField =
@@ -452,7 +371,7 @@ namespace DeltaV
             if (craft == null) return;
             if (!craft.Vessel.CanDriveIn(craft.Container))
             {
-                Launch((Building)craft.parent, automatic: true,
+                universe.ShipTransitions.RequestDeparture(craft.Vessel, automatic: true,
                     completed: launched => EngageIntrusion((Building)launched.Anchor, enemy,
                         playerInitiated: false));
             }

@@ -154,6 +154,7 @@ namespace DeltaV
             ShipVolleyIntent intent) { }
         /// <summary>Representation-specific side effects of entering player manual control.</summary>
         public virtual void NotifyManualControlEntered() { }
+        internal virtual void NotifyLaunched() { }
         public virtual void NotifyLanded() { }
 
         // 船体是面板的共同入口；玩家可管理的船即使由 NPC 入口执行自动任务，
@@ -330,6 +331,7 @@ namespace DeltaV
         public override bool MoveColocatedItems => false;
         public override AcceptanceReport CheckDeparture()
         {
+            if (CanDriveIn(Hull.Container)) return AcceptanceReport.WasRejected;
             AcceptanceReport report = base.CheckDeparture();
             if (!report) return report;
             report = Hull.Launchable?.CanLaunch() ?? AcceptanceReport.WasRejected;
@@ -349,7 +351,7 @@ namespace DeltaV
         internal override void CancelFleetLaunch(UniverseManager universe)
         {
             universe.FleetDrones.Cancel(Identity);
-            universe.Shuttles.CancelPendingLaunch(Identity);
+            universe.ShipTransitions.CancelDeparture(Identity);
         }
         public override bool CanBoard => Hull.CanBoard;
         internal override IHardDockingExecutor HardDockingExecutor => Hull;
@@ -362,6 +364,11 @@ namespace DeltaV
             destination = plan == null ? default : new HardDockingDestination(
                 plan.landingCell, plan, HardDockingCompletion.Arrival);
             return plan != null;
+        }
+        internal override void NotifyLaunched()
+        {
+            SpaceShuttleService.StartLaunchCooldown(Hull.Launchable);
+            Messages.Message("DeltaV_ShuttleLaunched".Translate(Label), MessageTypeDefOf.PositiveEvent, false);
         }
         public override void NotifyLanded()
         {
