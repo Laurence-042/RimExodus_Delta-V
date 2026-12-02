@@ -87,7 +87,7 @@ namespace DeltaV
             if (attacker?.IsValid != true || attacker.Faction == null || own == null || container == null
                 || container == own || container.map == null || container.map.Disposed
                 || container.baseTag == SpaceObjectTag.Projectile || !container.HasTag(SpaceObjectTag.Ship)
-                || member?.IsValid != true || !SpaceObject.IsVesselRole(member.RolesIn(container))
+                || member?.IsValid != true || !attacker.CanTargetInCombat(member, container)
                 || member.Map != container.map || member.Faction == null
                 || !member.Faction.HostileTo(attacker.Faction)) return false;
             distance = OrbitSphere.ArcCells(ShipRegistry.ShipPose(attacker).position, ShipRegistry.ShipPose(member).position);

@@ -204,29 +204,26 @@ namespace DeltaV
                         || config.launch == FleetLaunchMode.FollowLeaderLaunch))
                     return "DeltaV_FleetGraphTypeUnsupported".Translate(state.DisplayName);
                 if (subjectKind == DriveSubjectKind.Personnel
-                    && (config.movement == FleetMovementMode.SeekNearestMatchingTarget
-                        || config.collection != FleetCollectionMode.None))
+                    && config.collection != FleetCollectionMode.None)
                     return "DeltaV_FleetGraphTypeUnsupported".Translate(state.DisplayName);
             }
             return true;
         }
 
-        internal int NormalizeMissingReferences(UniverseManager universe)
+        internal IEnumerable<FleetTargetSelector> Targets()
         {
-            int count = 0;
-            foreach (FleetBehaviorState state in states ?? Enumerable.Empty<FleetBehaviorState>())
+            foreach (var state in states ?? Enumerable.Empty<FleetBehaviorState>())
             {
-                foreach (FleetTargetSelector target in state?.config?.Targets()
-                    ?? Enumerable.Empty<FleetTargetSelector>())
-                    if (target?.NormalizeMissing(universe) == true) count++;
-                foreach (FleetBehaviorTransition edge in state?.transitions
-                    ?? Enumerable.Empty<FleetBehaviorTransition>())
-                    foreach (FleetBehaviorCondition condition in edge?.condition?.Traverse()
-                        ?? Enumerable.Empty<FleetBehaviorCondition>())
-                        if (condition?.target?.NormalizeMissing(universe) == true) count++;
+                foreach (var target in state?.config?.Targets() ?? Enumerable.Empty<FleetTargetSelector>())
+                    if (target != null) yield return target;
+                foreach (var edge in state?.transitions ?? Enumerable.Empty<FleetBehaviorTransition>())
+                    foreach (var condition in edge?.condition?.Traverse() ?? Enumerable.Empty<FleetBehaviorCondition>())
+                        if (condition?.target != null) yield return condition.target;
             }
-            return count;
         }
+
+        internal int NormalizeMissingReferences(UniverseManager universe) =>
+            Targets().Count(target => target.NormalizeMissing(universe));
 
         public FleetBehaviorGraph Clone()
         {

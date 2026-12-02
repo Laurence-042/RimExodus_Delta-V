@@ -197,6 +197,7 @@ namespace DeltaV
             var archived = new ArchivedSpaceObject();
             CopyFactsTo(archived);
             archived.ambientLabel = label;
+            archived.fleetAnchors = ArchivedMapStore.CaptureFleet(interior);
             archived.mapData = data; archived.mapId = interior.uniqueID;
             archived.mapArea = interior.Size.x * interior.Size.z;
             archived.parent = interior.Parent;
@@ -224,6 +225,9 @@ namespace DeltaV
 
     public sealed class ArchivedSpaceObject : SpaceObject
     {
+        internal Dictionary<DriveSubject, ArchivedMapStore.FleetAnchor> fleetAnchors;
+        internal Dictionary<DriveSubject, ArchivedMapStore.FleetAnchor> FleetAnchors =>
+            fleetAnchors ??= ArchivedMapStore.ReadFleet(this);
         public string mapData;
         public int mapId;
         internal int mapArea;

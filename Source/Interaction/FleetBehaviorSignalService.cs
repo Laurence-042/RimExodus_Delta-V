@@ -5,8 +5,7 @@ using System.Linq;
 namespace DeltaV
 {
     /// <summary>
-    /// Adapts the current state's condition leaves to FleetEventHub. One event updates every
-    /// matching leaf first, then evaluates each ordered transition root at most once.
+    /// The hub commits every affected cursor before executing node triggers.
     /// </summary>
     internal sealed class FleetBehaviorSignalService : IDisposable
     {
@@ -20,6 +19,8 @@ namespace DeltaV
         private readonly List<IDisposable> subscriptions = new();
         private FleetCommandState command;
         private long lastEventId;
+        private readonly Dictionary<FleetBehaviorTransition, FleetEventEnvelope> touched = new();
+        private readonly List<FleetEventEnvelope> leaderSignals = new();
 
         internal FleetBehaviorSignalService(UniverseManager universe, FleetEventHub hub, DriveSubject subject,
             Func<DriveSubject> leader,
@@ -39,6 +40,8 @@ namespace DeltaV
         internal void Bind(FleetCommandState command)
         {
             Unbind();
+            touched.Clear();
+            leaderSignals.Clear();
             this.command = command;
             FleetBehaviorState state = command?.behavior?.State(command.activeStateId);
             if (state == null) return;
@@ -46,10 +49,8 @@ namespace DeltaV
             DriveSubject parent = leader();
             if (parent.key > 0 && leaderAction != null)
             {
-                if (state.config.launch == FleetLaunchMode.FollowLeaderLaunch)
-                    registrations.Add((FleetEventKind.LaunchRequested, parent, 0));
-                if (state.config.docking == FleetDockingMode.FollowLeaderDocking)
-                    registrations.Add((FleetEventKind.DockingCompleted, parent, 0));
+                registrations.Add((FleetEventKind.LaunchRequested, parent, 0));
+                registrations.Add((FleetEventKind.DockingCompleted, parent, 0));
             }
             foreach (FleetBehaviorTransition edge in state.transitions)
                 foreach (FleetBehaviorCondition leaf in edge.condition.Traverse())
@@ -76,42 +77,60 @@ namespace DeltaV
             FleetBehaviorState current = command?.behavior?.State(command.activeStateId);
             if (current == null || lastEventId == evt.eventId) return;
             lastEventId = evt.eventId;
-            var touched = new HashSet<FleetBehaviorTransition>();
+            if (evt.subject == leader() && evt.kind is FleetEventKind.LaunchRequested or FleetEventKind.DockingCompleted)
+                leaderSignals.Add(evt);
+            hub.ScheduleTransition(CommitTransition);
             foreach (FleetBehaviorTransition edge in current.transitions)
                 foreach (FleetBehaviorCondition leaf in edge.condition.Traverse())
                 {
                     if (!MatchesSource(leaf.target, evt) || !leaf.Receive(evt, currentFact)) continue;
-                    touched.Add(edge);
+                    touched[edge] = evt;
                     if (DeltaVLog.Enabled(DeltaVLogModule.Fleet))
                         DeltaVLog.Message(DeltaVLogModule.Fleet,
                             $"condition trace={evt.traceId} subject={subject} state={current.id} leaf={leaf.kind} value={leaf.Current}");
                 }
+        }
+
+        private void CommitTransition()
+        {
+            FleetBehaviorState current = command?.behavior?.State(command.activeStateId);
+            if (current == null) return;
+            var triggers = leaderSignals.ToArray();
+            leaderSignals.Clear();
+            FleetEventEnvelope evt = default;
             FleetBehaviorTransition winner = null;
             foreach (FleetBehaviorTransition edge in current.transitions)
             {
-                if (!touched.Contains(edge)) continue;
+                if (!touched.TryGetValue(edge, out evt)) continue;
                 bool accepted = edge.condition.Evaluate();
                 if (DeltaVLog.Enabled(DeltaVLogModule.Fleet))
                     DeltaVLog.Message(DeltaVLogModule.Fleet,
                         $"transition-check trace={evt.traceId} subject={subject} from={current.id} to={edge.targetStateId} accepted={accepted}");
                 if (accepted) { winner = edge; break; }
             }
-            foreach (FleetBehaviorTransition edge in current.transitions) edge.condition.FinishSignal(evt.eventId);
-            if (winner == null)
+            touched.Clear();
+            foreach (FleetBehaviorTransition edge in current.transitions) edge.condition.FinishBatch();
+            FleetBehaviorState next = winner == null ? null : command.behavior.State(winner.targetStateId);
+            if (next != null && next != current)
             {
-                if (evt.subject == leader() && (evt.kind == FleetEventKind.LaunchRequested
-                    && current.config.launch == FleetLaunchMode.FollowLeaderLaunch
-                    || evt.kind == FleetEventKind.DockingCompleted
-                    && current.config.docking == FleetDockingMode.FollowLeaderDocking))
-                    leaderAction?.Invoke(evt);
-                return;
+                command.activeStateId = next.id;
+                command.Touch();
+                Bind(command);
+                transitioned?.Invoke(current, next, evt);
             }
-            FleetBehaviorState next = command.behavior.State(winner.targetStateId);
-            if (next == null || next == current) return;
-            command.activeStateId = next.id;
-            command.Touch();
-            transitioned?.Invoke(current, next, evt);
-            Bind(command);
+            if (triggers.Length > 0) hub.RunAfterTransitions(() => TriggerLeaderActions(triggers));
+        }
+
+        private void TriggerLeaderActions(FleetEventEnvelope[] triggers)
+        {
+            foreach (var evt in triggers)
+            {
+                var config = command?.behavior?.State(command.activeStateId)?.config;
+                if (config == null || evt.subject != leader()) continue;
+                if (evt.kind == FleetEventKind.LaunchRequested && config.launch == FleetLaunchMode.FollowLeaderLaunch
+                    || evt.kind == FleetEventKind.DockingCompleted && config.docking == FleetDockingMode.FollowLeaderDocking)
+                    leaderAction?.Invoke(evt);
+            }
         }
 
         private DriveSubject Resolve(FleetTargetSelector selector) =>

@@ -29,6 +29,62 @@ internal static partial class Program
         public override IEnumerable<ShipBase> Ships => members.Where(ship => ship.IsValid);
     }
 
+    static void CheckPersonnelCombatSelection(UniverseManager universe, PawnSpaceflightShip attacker,
+        PawnSpaceflightShip target, MapSpaceObject own, MapSpaceObject enemyFrame)
+    {
+        var enemy = new Faction { def = new FactionDef() };
+        var player = attacker.Faction;
+        player.def ??= new FactionDef { isPlayer = true };
+        Set(enemy, "relations", new List<FactionRelation> { new FactionRelation { other = player, kind = FactionRelationKind.Hostile } });
+        Set(player, "relations", new List<FactionRelation> { new FactionRelation { other = enemy, kind = FactionRelationKind.Hostile } });
+        Set(typeof(Thing), target.pawn, "factionInt", enemy);
+        var patch = new HarmonyLib.Harmony("DeltaV.Regression.PersonnelCombatMass");
+        patch.Patch(HarmonyLib.AccessTools.Method(typeof(StatExtension), nameof(StatExtension.GetStatValue)),
+            prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(HullBenchStat)));
+        try
+        {
+            attacker.Control.Select(PlayerAutoTaskKind.Combat);
+            var gunDef = TestBuildingDef("crewPrimary");
+            gunDef.equipmentType = EquipmentType.Primary;
+            var weapon = new ThingWithComps { def = gunDef };
+            var equipment = new CompEquippable { parent = weapon };
+            equipment.verbTracker = new VerbTracker(equipment);
+            var round = TestBuildingDef("crewProjectile");
+            round.projectile = new ProjectileProperties();
+            var verb = new Verb_Shoot { verbProps = new VerbProperties { isPrimary = true,
+                defaultProjectile = round } };
+            Set(equipment.verbTracker, "verbs", new List<Verb> { verb });
+            Set(typeof(ThingWithComps), weapon, "comps", new List<ThingComp> { equipment });
+            target.pawn.equipment = new Pawn_EquipmentTracker(target.pawn);
+            var controller = universe.Controls.PlayerFor(attacker);
+            var control = controller.FireControl;
+            var rule = new CombatStrategyRule { targetOrder = CombatTargetOrder.Nearest };
+            attacker.Combat.strategy.targetRules.Add(rule);
+            foreach (var (armed, include) in new[] { (false, false), (true, false), (false, true) })
+            {
+                target.pawn.equipment.AllEquipmentListForReading.Clear();
+                if (armed) target.pawn.equipment.AllEquipmentListForReading.Add(weapon);
+                rule.includeDisarmed = include;
+                controller.DecideAutoCombat(attacker);
+                Check(ShipFireControl.Armed(target) == armed
+                    && (control.Target.Ship == target.Identity) == (armed || include),
+                    $"personnel Combat selects the hostile Pawn according to real equipment and include-disarmed: {armed}, {include}");
+                if (armed || include)
+                    Check(control.TryGetIntent(attacker, own, false, out var intent) && intent.target.Ship == target.Identity,
+                        "the selected hostile Pawn reaches the common automatic volley intent");
+            }
+            Check(!ShipBase.Invalid.CanTargetInCombat(target, enemyFrame)
+                && attacker.CanTargetInCombat(target, enemyFrame),
+                "only the personnel combat specialization admits a hostile EVA Pawn");
+        }
+        finally
+        {
+            patch.UnpatchAll(patch.Id);
+            Set(typeof(Thing), target.pawn, "factionInt", player);
+            attacker.Control.Select(PlayerAutoTaskKind.Fleet);
+        }
+    }
+
     static void CheckCombatTargets(UniverseManager universe, Faction player, Faction enemy)
     {
         var manualConsole = new CompDeltaVPilotConsole { isMain = true };

@@ -50,6 +50,26 @@ internal static partial class Program
                 .Contains("DeltaVLogModule.EventHub"),
             "event envelopes use an independently configurable EventHub log category");
 
+        var phases = new List<string>();
+        hub.Subscribe(FleetEventKind.DangerCleared, _ =>
+        {
+            phases.Add("conditions");
+            hub.ScheduleTransition(() =>
+            {
+                phases.Add("transition");
+                hub.RunAfterTransitions(() =>
+                {
+                    phases.Add("node");
+                    hub.Publish(FleetEventKind.ExecutionCompleted, b);
+                    phases.Add("node done");
+                });
+            });
+        });
+        hub.Subscribe(FleetEventKind.ExecutionCompleted, _ => phases.Add("next batch"));
+        hub.Publish(FleetEventKind.DangerCleared, a);
+        Check(string.Join(",", phases) == "conditions,transition,node,node done,next batch",
+            "nested node events enter a later batch after the publishing node completes");
+
         int afterDispose = seen.Count;
         hub.Dispose();
         hub.Publish(FleetEventKind.ReleaseRequested, a);

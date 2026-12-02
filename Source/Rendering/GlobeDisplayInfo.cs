@@ -41,10 +41,6 @@ namespace DeltaV
         public Faction faction;
         public Vector2 localCenter;
         public float localAngle, area;
-        public int fleetParentKey, fleetChildCount;
-        public DriveSubjectKind fleetParentKind;
-        public string fleetStateId;
-        public bool fleetEnabled;
         internal DriveSubject Identity => new DriveSubject(0, key, kind);
         internal GlobeShipSummary Snapshot() => (GlobeShipSummary)MemberwiseClone();
         public void ExposeData()
@@ -59,11 +55,6 @@ namespace DeltaV
             Scribe_Values.Look(ref localCenter, "localCenter");
             Scribe_Values.Look(ref localAngle, "localAngle");
             Scribe_Values.Look(ref area, "area");
-            Scribe_Values.Look(ref fleetParentKey, "fleetParentKey");
-            Scribe_Values.Look(ref fleetParentKind, "fleetParentKind", DriveSubjectKind.Foundation);
-            Scribe_Values.Look(ref fleetChildCount, "fleetChildCount");
-            Scribe_Values.Look(ref fleetStateId, "fleetStateId");
-            Scribe_Values.Look(ref fleetEnabled, "fleetEnabled");
         }
     }
 
@@ -327,12 +318,6 @@ namespace DeltaV
                 facts.faction = ship.Faction;
                 facts.localCenter = SpaceTransform.MapToShipLocal(map, anchor);
                 facts.localAngle = ship.FrameAngle;
-                FleetNodeView fleet = universe.Fleets.Node(ship.Identity);
-                facts.fleetParentKey = fleet.Parent.key;
-                facts.fleetParentKind = fleet.Parent.kind;
-                facts.fleetChildCount = fleet.Command?.members?.Count ?? 0;
-                facts.fleetStateId = fleet.Command?.activeStateId;
-                facts.fleetEnabled = fleet.Command?.enabled == true;
                 facts.station = member.entry.station = false;
                 info.entries.Add(member.entry);
                 summary.ships.Add(facts);

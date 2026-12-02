@@ -243,6 +243,7 @@ namespace DeltaV
                 if (obj?.Payload is not AbstractPawn || obj.Payload.Entity is not Pawn { Dead: false })
                 {
                     pendingPromotion.Remove(objectId);
+                    launchFocus.Remove(objectId);
                     continue;
                 }
                 RequestPromotion(obj);
@@ -263,6 +264,7 @@ namespace DeltaV
                     || current.Payload is not AbstractPawn || current.Payload.Entity is not Pawn pawn)
                 {
                     pendingPromotion.Remove(id);
+                    launchFocus.Remove(id);
                     return;
                 }
                 promotionStatus[id] = "eligibility check";
@@ -270,6 +272,7 @@ namespace DeltaV
                     out PawnSpaceflightEligibility eligibility))
                 {
                     promotionStatus[id] = "eligibility rejected: " + eligibility;
+                    launchFocus.Remove(id);
                     pendingPromotion.Remove(id);
                     return;
                 }
@@ -277,7 +280,11 @@ namespace DeltaV
                 if (!Promote(current, pawn, snapshot, out bool retryable))
                 {
                     if (retryable) pendingPromotion.Add(id);
-                    else pendingPromotion.Remove(id);
+                    else
+                    {
+                        pendingPromotion.Remove(id);
+                        launchFocus.Remove(id);
+                    }
                 }
                 else
                 {

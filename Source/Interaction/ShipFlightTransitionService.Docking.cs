@@ -510,37 +510,6 @@ namespace DeltaV
             return frame == null ? null : MoveForceDomain(frame, PlanForceDomain(ship.Map, null, ship));
         }
 
-        internal readonly struct LaunchFocusHandoff
-        {
-            private readonly int sourceMapId;
-            private readonly bool valid;
-
-            private LaunchFocusHandoff(SpaceObject source)
-            {
-                sourceMapId = source.map.uniqueID;
-                valid = true;
-            }
-
-            internal bool Valid => valid;
-
-            internal static LaunchFocusHandoff Capture(UniverseManager universe, Map sourceMap,
-                Thing selected = null)
-            {
-                SpaceObject source = sourceMap != null ? universe?.FrameOf(sourceMap) : null;
-                return source != null && Find.CurrentMap == sourceMap
-                    && (selected == null || Find.Selector.IsSelected(selected))
-                    ? new LaunchFocusHandoff(source) : default;
-            }
-
-            internal void Apply(UniverseManager universe, SpaceObject destination, DriveSubject identity)
-            {
-                if (!Valid || destination?.map == null
-                    || Find.CurrentMap?.uniqueID != sourceMapId) return;
-                ShipStatusPanel.SelectStructure(destination.map, identity);
-                universe.SetFocused(destination);
-            }
-        }
-
         internal readonly struct DockingFocusHandoff
         {
             internal readonly int hostId;

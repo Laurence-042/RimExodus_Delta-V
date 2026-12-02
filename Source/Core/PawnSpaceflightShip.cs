@@ -242,6 +242,11 @@ namespace DeltaV
             }
         }
         public override SpaceObjectTag RolesIn(SpaceObject container) => SpaceObjectTag.Ship | SpaceObjectTag.Personnel;
+        internal override bool HasCombatWeapon =>
+            PawnSpaceWeaponBridge.SupportsCapturedProjectile(pawn?.equipment?.PrimaryEq?.PrimaryVerb);
+        internal override bool CanTargetInCombat(ShipBase target, SpaceObject container) =>
+            base.CanTargetInCombat(target, container)
+            || target is PawnSpaceflightShip && target.HasActiveRepresentation && target.CanDriveIn(container);
         public override ShipTransferSpec Transfer => new ShipTransferSpec(null, null, 0, false, pawn);
         public override bool MoveColocatedItems => false;
         internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause)

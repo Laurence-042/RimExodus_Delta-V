@@ -12,7 +12,6 @@
   <DeltaV_FleetRootNode>独立根节点</DeltaV_FleetRootNode>
   <DeltaV_FleetParentLine>直属上级：{0}</DeltaV_FleetParentLine>
   <DeltaV_FleetPanelSummary>{0}　直属成员：{1}　状态：{2}</DeltaV_FleetPanelSummary>
-  <DeltaV_FleetBehaviorEnabled>启用自动行为</DeltaV_FleetBehaviorEnabled>
   <DeltaV_FleetFollowLayout>直属成员默认布局</DeltaV_FleetFollowLayout>
   <DeltaV_FleetFollowSpacing>编队间距</DeltaV_FleetFollowSpacing>
   <DeltaV_FleetRankPreference>自身跟随排位</DeltaV_FleetRankPreference>

@@ -26,7 +26,7 @@ namespace DeltaV
                 CurrentFact, Transitioned, OnLeaderAction);
         }
 
-        internal bool Eligible => command?.enabled == true && Leader().key > 0;
+        internal bool Eligible => command?.behavior != null && Leader().key > 0;
         internal bool Automatic => active && Eligible;
         internal string ActiveState => command?.activeStateId;
 
@@ -44,7 +44,7 @@ namespace DeltaV
             DriveSubject leader = Leader();
             if (ReferenceEquals(next, command) && boundRevision == next.revision
                 && boundLeader == leader) return;
-            if (active && boundGraph != null && (!next.enabled || boundGraph != next.behavior || boundLeader != leader))
+            if (active && boundGraph != null && (boundGraph != next.behavior || boundLeader != leader))
                 CancelNodeActions(ship);
             command = next;
             boundGraph = next.behavior;
@@ -79,25 +79,27 @@ namespace DeltaV
         {
             Bind(ship);
             if (!Automatic || !ship.IsValid) return;
-            ApplyCurrent(cause);
+            ScheduleCurrent();
         }
 
         private void RebindActive(ShipBase ship, DriveSubject leader)
         {
             RebindContext(leader);
             signals.Bind(command);
-            ApplyCurrent(cause);
+            ScheduleCurrent();
         }
 
         private void Deactivate(ShipBase ship)
         {
             active = false;
+            enteringNode = false;
             foreach (IDisposable subscription in contextSubscriptions) subscription.Dispose();
             contextSubscriptions.Clear();
             signals.Bind(null);
             hostile = false;
             threat = default;
             cause = default;
+            clearDangerPlan = false;
             universe.FleetMining.Release(subject);
             universe.FleetMining.ReleaseCollection(subject);
             universe.FleetPlanner.Clear(subject);
@@ -149,27 +151,41 @@ namespace DeltaV
         {
             if (evt.subject != Leader() && evt.subject != subject) return;
             hostile = true;
+            clearDangerPlan = false;
             threat = evt.target;
             cause = evt;
-            ApplyCurrent(evt);
+            ScheduleCurrent();
         }
 
         private void OnDangerCleared(FleetEventEnvelope evt)
         {
             if (evt.subject != Leader() && evt.subject != subject) return;
             hostile = false;
+            clearDangerPlan = true;
             threat = default;
             cause = evt;
-            universe.FleetPlanner.Clear(subject);
-            ApplyCurrent(evt);
+            ScheduleCurrent();
         }
 
-        private void ApplyCurrent(FleetEventEnvelope evt)
+        private bool enteringNode, clearDangerPlan;
+        private void ScheduleCurrent() => universe.FleetEvents.RunAfterTransitions(ApplyCurrent);
+
+        private void ApplyCurrent()
         {
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
             FleetBehaviorState state = command?.behavior?.State(command.activeStateId);
-            if (active && ship.IsValid && state != null)
-                universe.Controls.ForFleetCommand(ship)?.ApplyFleetState(state, hostile, threat, evt);
+            if (!active || !ShipControlService.FleetSelected(ship) || state == null) return;
+            if (enteringNode)
+            {
+                enteringNode = false;
+                CancelNodeActions(ship);
+            }
+            if (clearDangerPlan)
+            {
+                clearDangerPlan = false;
+                universe.FleetPlanner.Clear(subject);
+            }
+            universe.Controls.ForFleetCommand(ship)?.ApplyFleetState(state, hostile, threat, cause);
         }
 
         private void OnLeaderAction(FleetEventEnvelope evt)
@@ -185,11 +201,11 @@ namespace DeltaV
         {
             boundRevision = command.revision;
             cause = evt;
-            CancelNodeActions(ShipRegistry.ShipByIdentity(subject));
+            enteringNode = true;
             if (DeltaVLog.Enabled(DeltaVLogModule.Fleet))
                 DeltaVLog.Message(DeltaVLogModule.Fleet,
                     $"transition trace={evt.traceId} cause={evt.eventId} subject={subject} from={previous.id} to={next.id}");
-            ApplyCurrent(evt);
+            ScheduleCurrent();
         }
 
         public void Dispose()

@@ -104,6 +104,55 @@ internal static partial class Program
 
         Check(universe.Fleets.Attach(faction, a.Identity, b.Identity).Accepted,
             "player intermediate node can be restored before destruction test");
+
+        Set(Find.FactionManager, "allFactions", new List<Faction> { faction });
+        var archive = new ArchivedSpaceObject { objectId = 49965, mapData = FleetArchivePayload(b) };
+        var parentId = b.Identity;
+        universe.objects.Add(archive);
+        var anchor = (Building)b.Anchor;
+        RemoveFixtureBuilding(anchor, a.Map);
+        ShipStructureChanges.Notify(a.Map);
+        universe.Fleets.RebuildAndValidate();
+        Check(universe.Fleets.Facts(parentId).Representation == FleetSubjectRepresentation.Archived
+            && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId,
+            "cold archive resolves the middle parent's own saved outgoing edge");
+        Check(universe.Fleets.Detach(faction, parentId).Accepted, "live parent can detach an archived child");
+        archive.fleetAnchors = null;
+        universe.Fleets.RebuildAndValidate();
+        Check(!universe.Fleets.TryGetParent(parentId, out _) && !universe.Fleets.Children(a.Identity).Contains(parentId)
+            && universe.Fleets.Children(parentId).SequenceEqual(new[] { c.Identity }),
+            "rebuilding from the archived anchor does not restore the removed inbound edge");
+        universe.objects.Remove(archive);
+        var restored = AddTestConsole(a.Map, faction, parentId.key);
+        RestoreFleetConsole(archive, restored);
+        ShipStructureChanges.Notify(a.Map);
+        universe.Fleets.RebuildAndValidate();
+        Check(restored.Vessel.Identity == parentId && restored.fleetCommand.activeStateId == active
+            && restored.fleetCommand.behavior.State(active) != null
+            && !universe.Fleets.TryGetParent(parentId, out _)
+            && universe.Fleets.Children(parentId).SequenceEqual(new[] { c.Identity })
+            && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId,
+            "restoring the middle console through Scribe retains its graph and child after detachment");
+        archive.mapData = FleetArchivePayload(restored.Vessel);
+        archive.fleetAnchors = null;
+        RemoveFixtureBuilding((Building)restored.parent, a.Map);
+        universe.objects.Add(archive);
+        ShipStructureChanges.Notify(a.Map);
+        universe.Fleets.RebuildAndValidate();
+        universe.Fleets.NotifyPermanentlyDestroyed(c.Identity, c.FleetCommand);
+        archive.fleetAnchors = null;
+        universe.Fleets.RebuildAndValidate();
+        Check(!universe.Fleets.TryGetParent(c.Identity, out _) && universe.Fleets.Children(parentId).Count == 0
+            && RimExodus.Maps.MapArchive.ReadPayload(archive.mapData).SelectSingleNode("//fleetCommand/behavior/states/li") != null,
+            "archived parent persists a permanent loss and preserves its behavior graph");
+        Check(universe.Fleets.Attach(faction, a.Identity, parentId).Accepted,
+            "the first game has an active relationship before switching saves");
+        var nextGame = CreateMapWorld();
+        var (nextRoot, nextMiddle, _) = FleetTreeShips(nextGame, Faction.OfPlayer);
+        Check(nextMiddle.Identity == parentId && nextRoot.Identity == a.Identity
+            && !nextGame.Fleets.TryGetParent(nextMiddle.Identity, out _)
+            && nextGame.Fleets.Children(nextRoot.Identity).Count == 0,
+            "switching games with overlapping identities rebuilds both relationship indexes in isolation");
     }
 
     static void CheckPlayerFleetRecovery(UniverseManager universe)
@@ -122,6 +171,48 @@ internal static partial class Program
             && universe.Fleets.TryGetParent(c.Identity, out DriveSubject parentC) && parentC == a.Identity
             && ReferenceEquals(behavior, b.FleetCommand.behavior),
             "accepting recovery atomically splices direct survivors while preserving their state");
+
+        var harmony = new HarmonyLib.Harmony("DeltaV.Regression.FleetDeath");
+        harmony.CreateClassProcessor(typeof(Patch_FleetPersonnelDeath)).Patch();
+        try
+        {
+            foreach (bool reconnect in new[] { false, true })
+            {
+                if (universe.Fleets.TryGetParent(c.Identity, out _)) universe.Fleets.Detach(faction, c.Identity);
+                var pawn = (Pawn)Raw(typeof(Pawn));
+                pawn.thingIDNumber = reconnect ? 81101 : 81102;
+                pawn.def = TestBuildingDef("FleetMember");
+                pawn.def.category = ThingCategory.Pawn;
+                pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+                pawn.Name = new NameSingle("Fleet member");
+                pawn.health = (Pawn_HealthTracker)Raw(typeof(Pawn_HealthTracker));
+                Set(pawn.health, "pawn", pawn);
+                Set(pawn.health, "healthState", PawnHealthState.Mobile);
+                Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)-1);
+                Set(typeof(Thing), pawn, "factionInt", faction);
+                var comp = new CompPawnFleetCommand { parent = pawn };
+                Set(typeof(ThingWithComps), pawn, "comps", new List<ThingComp> { comp });
+                var payload = new AbstractPawn();
+                ((ThingOwner<Thing>)payload.GetDirectlyHeldThings()).InnerListForReading.Add(pawn);
+                var obj = new SpaceObject(pawn.thingIDNumber, new SpacePose(Vector3.forward, 0f)) { Payload = payload };
+                universe.objects.Add(obj);
+                universe.Fleets.RebuildAndValidate();
+                Check(universe.Fleets.Attach(faction, a.Identity, comp.Vessel.Identity).Accepted
+                    && universe.Fleets.Attach(faction, comp.Vessel.Identity, c.Identity).Accepted,
+                    "live crew can head the subtree before its normal death");
+                var survivorGraph = c.FleetCommand.behavior;
+                pawn.health.SetDead();
+                comp.PostDestroy(DestroyMode.Vanish, null);
+                var recovery = universe.Fleets.Recoveries.Single();
+                Check(universe.Fleets.ResolveRecovery(recovery, reconnect).Accepted
+                    && universe.Fleets.TryGetParent(c.Identity, out var recoveredParent) == reconnect
+                    && (!reconnect || recoveredParent == a.Identity)
+                    && ReferenceEquals(survivorGraph, c.FleetCommand.behavior),
+                    "ordinary personnel death and subsequent cleanup offer one recovery and retain the subtree");
+                universe.objects.Remove(obj);
+            }
+        }
+        finally { harmony.UnpatchAll(harmony.Id); }
     }
 
     static void CheckNpcFleetRecovery(UniverseManager universe)

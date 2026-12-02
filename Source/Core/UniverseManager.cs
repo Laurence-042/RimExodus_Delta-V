@@ -621,10 +621,10 @@ namespace DeltaV
             tractorLinks?.ForgetObject(obj.objectId);
             objects.Remove(obj);
             fleetMining?.Invalidate();
-            fleets?.NotifyObjectUnregistered(obj);
             globeNavigation?.ForgetObject(obj.objectId);
             if (globeNavigation == null) globeBookmarks?.RemoveAll(b => b.objectId == obj.objectId);
             objectById?.Remove(obj.objectId);
+            fleets?.NotifyObjectUnregistered(obj);
             if (obj.map != null && objectByMap != null
                 && objectByMap.TryGetValue(obj.map, out SpaceObject mapped) && mapped == obj)
                 objectByMap.Remove(obj.map);
@@ -1136,7 +1136,7 @@ namespace DeltaV
             // 游戏 tick 推进——暂停冻结、倍速加速；先于计划判据与物理积分
             //（IsActive 跳过防双驱动，计划判据看到本 tick 最新位姿）。
             long stageStart = Performance.Start();
-            NpcShips.Tick();
+            using (FleetEvents.BeginBatch()) NpcShips.Tick();
             fleetDrones?.Tick();
             Performance.Record(PerformanceStage.Npc, stageStart);
             Personnel.Tick();
@@ -1156,7 +1156,7 @@ namespace DeltaV
             Performance.Record(PerformanceStage.Weapons, stageStart);
             // 同一归属 controller 调度瞄准、齐射、点防与炮手事件。
             stageStart = Performance.Start();
-            Controls.Tick();
+            using (FleetEvents.BeginBatch()) Controls.Tick();
             Performance.Record(PerformanceStage.Controls, stageStart);
             // 对接计划（几何完成判据 + 取消守卫；2026-09-21 阶段4）。
             Approach.Tick(this);

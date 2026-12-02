@@ -12,6 +12,50 @@ using DriveInfo = DeltaV.DriveInfo;
 
 internal static partial class Program
 {
+    static string FleetArchivePayload(ShipBase owner)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            Scribe.saver.InitSaving(path, "archivedMap");
+            foreach (var name in new[] { "map", "things", "thing" }) Scribe.saver.EnterNode(name);
+            string id = owner.Anchor.ThingID, def = owner.Anchor.def.defName, faction = owner.Faction.GetUniqueLoadID();
+            Scribe_Values.Look(ref id, "id");
+            Scribe_Values.Look(ref def, "def");
+            Scribe_Values.Look(ref faction, "faction");
+            owner.Anchor.TryGetComp<CompDeltaVPilotConsole>().PostExposeData();
+            Scribe.saver.ExitNode();
+            Scribe.saver.ExitNode();
+            Scribe.saver.ExitNode();
+            Scribe.saver.FinalizeSaving();
+            using var stream = new MemoryStream();
+            using (var compressed = new System.IO.Compression.GZipStream(stream,
+                System.IO.Compression.CompressionLevel.Fastest, true))
+            using (var file = File.OpenRead(path)) file.CopyTo(compressed);
+            return Convert.ToBase64String(stream.ToArray());
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void RestoreFleetConsole(ArchivedSpaceObject archive, CompDeltaVPilotConsole console)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            RimExodus.Maps.MapArchive.ReadPayload(archive.mapData).Save(path);
+            Scribe.loader.InitLoading(path);
+            Scribe.EnterNode("map");
+            Scribe.EnterNode("things");
+            Scribe.EnterNode("thing");
+            console.PostExposeData();
+            Scribe.ExitNode();
+            Scribe.ExitNode();
+            Scribe.ExitNode();
+            Scribe.loader.FinalizeLoading();
+        }
+        finally { File.Delete(path); }
+    }
+
     static Pawn ArchiveDeadPawn(int id)
     {
         var pawn = (Pawn)Raw(typeof(Pawn));

@@ -34,7 +34,6 @@ namespace DeltaV
         public List<FleetBehaviorCondition> children = new List<FleetBehaviorCondition>();
 
         [NonSerialized] private bool current;
-        [NonSerialized] private long pulseEventId;
 
         internal bool Composite => kind == FleetConditionKind.All || kind == FleetConditionKind.Any;
         internal bool Pulse => EventKind.HasValue && EventKind != FleetEventKind.CargoChanged;
@@ -95,7 +94,6 @@ namespace DeltaV
         internal void Bind(Func<FleetBehaviorCondition, bool> currentFact)
         {
             current = Pulse ? false : currentFact?.Invoke(this) == true;
-            pulseEventId = 0;
         }
         internal bool Receive(in FleetEventEnvelope evt,
             Func<FleetBehaviorCondition, bool> currentFact)
@@ -103,7 +101,6 @@ namespace DeltaV
             if (EventKind != evt.kind) return false;
             bool value = Pulse || currentFact?.Invoke(this) == true;
             current = value;
-            if (Pulse && value) pulseEventId = evt.eventId;
             return true;
         }
         internal bool Current => current;
@@ -139,10 +136,10 @@ namespace DeltaV
             }
             return values.TryGetValue(this, out bool result) && result;
         }
-        internal void FinishSignal(long eventId)
+        internal void FinishBatch()
         {
             foreach (FleetBehaviorCondition node in Traverse())
-                if (node.Pulse && node.pulseEventId == eventId) { node.current = false; node.pulseEventId = 0; }
+                if (node.Pulse) node.current = false;
         }
 
         public FleetBehaviorCondition Clone()

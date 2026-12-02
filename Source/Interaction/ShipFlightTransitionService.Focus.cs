@@ -61,31 +61,54 @@ namespace DeltaV
             }
         }
 
+        internal readonly struct LaunchFocusHandoff
+        {
+            private readonly Map source;
+            private readonly DriveSubject selected;
+            internal bool Valid => source != null && selected.key > 0;
+
+            private LaunchFocusHandoff(Map map, DriveSubject identity)
+            {
+                source = map;
+                selected = identity;
+            }
+
+            internal static LaunchFocusHandoff Capture(UniverseManager universe, Map map, DriveSubject identity)
+                => map != null && Find.CurrentMap == map && universe.FrameOf(map) != null
+                    ? new LaunchFocusHandoff(map, identity) : default;
+
+            internal void Apply(UniverseManager universe, SpaceObject destination, DriveSubject identity)
+            {
+                if (!Valid || Find.CurrentMap != source || destination?.map == null
+                    || selected.kind == DriveSubjectKind.Personnel && selected != identity) return;
+                if (source == destination.map && identity == selected) return;
+                ShipStatusPanel.SelectStructure(destination.map, identity);
+                if (source != destination.map) universe.SetFocused(destination);
+            }
+        }
+
         private sealed class SplitFocus
         {
             internal readonly SplitSelection selection;
 
-            private SplitFocus(SpaceObject source, DriveSubject identity)
+            private readonly LaunchFocusHandoff handoff;
+            private SplitFocus(Map source, DriveSubject identity, LaunchFocusHandoff handoff)
             {
-                selection = new SplitSelection(source.map, identity);
+                this.handoff = handoff;
+                selection = new SplitSelection(source, identity);
             }
 
             internal static SplitFocus Capture(UniverseManager universe, Map map)
             {
-                if (Find.CurrentMap != map || universe.FrameOf(map) == null
-                    || !ShipStatusPanel.TryGetSelectedStructure(map, out DriveSubject identity)) return null;
-                return new SplitFocus(universe.FrameOf(map), identity);
+                if (Find.CurrentMap != map || !ShipStatusPanel.TryGetSelectedStructure(map, out var identity)) return null;
+                var handoff = LaunchFocusHandoff.Capture(universe, map, identity);
+                return handoff.Valid ? new SplitFocus(map, identity, handoff) : null;
             }
 
             internal void Complete(UniverseManager universe)
             {
-                if (Find.CurrentMap != selection.source) return;
                 var winner = selection.Winner();
-                SpaceObject frame = universe.FrameOf(winner.map);
-                if (frame == null) return;
-                ShipStatusPanel.SelectStructure(winner.map, winner.identity);
-                if (winner.map != selection.source)
-                    universe.SetFocused(frame);
+                handoff.Apply(universe, universe.FrameOf(winner.map), winner.identity);
             }
         }
     }

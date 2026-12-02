@@ -12,7 +12,6 @@
   <DeltaV_FleetRootNode>Independent root node</DeltaV_FleetRootNode>
   <DeltaV_FleetParentLine>Direct leader: {0}</DeltaV_FleetParentLine>
   <DeltaV_FleetPanelSummary>{0}  Direct members: {1}  State: {2}</DeltaV_FleetPanelSummary>
-  <DeltaV_FleetBehaviorEnabled>Enable automatic behavior</DeltaV_FleetBehaviorEnabled>
   <DeltaV_FleetFollowLayout>Default direct-member formation</DeltaV_FleetFollowLayout>
   <DeltaV_FleetFollowSpacing>Formation spacing</DeltaV_FleetFollowSpacing>
   <DeltaV_FleetRankPreference>Own follow rank</DeltaV_FleetRankPreference>

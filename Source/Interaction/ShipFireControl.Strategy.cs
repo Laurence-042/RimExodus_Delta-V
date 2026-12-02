@@ -89,8 +89,7 @@ namespace DeltaV
             queued = default; return false;
         }
 
-        internal static bool Armed(ShipBase ship) => ship.Weapons.Any(w => w.SpaceModeEnabled
-            && !w.WeaponProps.manualOnly && w.parent.Spawned && !w.parent.Destroyed);
+        internal static bool Armed(ShipBase ship) => ship.HasCombatWeapon;
 
         private bool TargetAllowed(ShipBase ship, ShipBase enemy, CombatStrategyRule rule)
             => universe.Controls.ActiveSourceFor(ship) == ShipControlSource.Npc

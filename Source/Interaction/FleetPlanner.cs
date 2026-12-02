@@ -218,9 +218,8 @@ namespace DeltaV
             out ShipBase member)
         {
             member = ShipRegistry.ShipByIdentity(memberId);
-            if (!member.IsValid || !universe.Fleets.TryGetParent(memberId, out DriveSubject parent)
-                || parent != leaderId || !universe.Controls.IsFleetAutomatic(member)) return false;
-            return member.FleetCommand?.enabled == true;
+            return member.IsValid && universe.Fleets.TryGetParent(memberId, out DriveSubject parent)
+                && parent == leaderId && universe.Controls.IsFleetAutomatic(member);
         }
 
         private static FleetBehaviorConfig CurrentConfig(ShipBase member)

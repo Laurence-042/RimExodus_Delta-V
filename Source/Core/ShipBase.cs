@@ -63,6 +63,11 @@ namespace DeltaV
                 && Scribe.loader.curXmlParent["combatStrategy"] != null)
                 Combat.ExposeStrategy();
         }
+        internal virtual bool HasCombatWeapon => Weapons.Any(w => w.SpaceModeEnabled
+            && !w.WeaponProps.manualOnly && w.parent.Spawned && !w.parent.Destroyed);
+        internal virtual bool CanTargetInCombat(ShipBase target, SpaceObject container) =>
+            SpaceObject.IsVesselRole(target.RolesIn(container));
+
         public abstract bool CanDriveIn(SpaceObject container);
         public abstract bool Contains(Thing thing);
         /// <summary>数值布局使用容器 Map 的局部坐标；物理报告重建与出力前能力复核共用。</summary>

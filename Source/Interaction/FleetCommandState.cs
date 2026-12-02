@@ -62,7 +62,6 @@ namespace DeltaV
     /// </summary>
     public sealed class FleetCommandState : IExposable
     {
-        public bool enabled = true;
         public int revision = 1;
         public FleetBehaviorGraph behavior;
         public string activeStateId;
@@ -84,7 +83,6 @@ namespace DeltaV
 
         public void ExposeData()
         {
-            Scribe_Values.Look(ref enabled, "enabled", true);
             Scribe_Values.Look(ref revision, "revision", 1);
             Scribe_Deep.Look(ref behavior, "behavior");
             Scribe_Values.Look(ref activeStateId, "activeStateId");

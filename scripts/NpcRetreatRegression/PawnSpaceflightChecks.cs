@@ -280,6 +280,7 @@ internal static partial class Program
             member.def = persistentPawn.def;
             member.thingIDNumber = id;
             member.Name = new NameSingle("Follower" + id);
+            member.inventory = new Pawn_InventoryTracker(member);
             member.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
             member.health = (Pawn_HealthTracker)Raw(typeof(Pawn_HealthTracker));
             Set(member.health, "healthState", PawnHealthState.Mobile);
@@ -334,6 +335,7 @@ internal static partial class Program
                     Check(universe.Controls.ExistingFor(ship)?.OwnerId == ship.Identity,
                         "the representation-ready path binds a distinct controller for each Pawn");
                 }
+                if (release == 0) CheckPersonnelCombatSelection(universe, lamp.Vessel, jack.Vessel, frames[0], frames[1]);
                 universe.Projectiles.RebuildPersonnelProxies();
                 universe.Projectiles.RebuildPersonnelProxies();
                 foreach (var pair in followers.Zip(frames))

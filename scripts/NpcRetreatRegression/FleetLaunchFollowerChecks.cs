@@ -113,12 +113,63 @@ internal static partial class Program
             && queued.SetEquals(new[] { grandchild.Vessel.Identity }),
             "the child's successful launch gate publishes its own request to the grandchild");
 
+        var parked = grandchild.fleetCommand;
+        var old = parked.behavior.State(parked.activeStateId);
+        var after = new FleetBehaviorState { id = "after" };
+        parked.behavior.states.Add(after);
+        old.transitions.Add(new FleetBehaviorTransition { targetStateId = after.id,
+            condition = new FleetBehaviorCondition { kind = FleetConditionKind.TargetLaunchRequested } });
+        foreach (bool follow in new[] { false, true })
+        {
+            universe.FleetDrones.Reset();
+            parked.activeStateId = old.id;
+            after.config.launch = follow ? FleetLaunchMode.FollowLeaderLaunch : FleetLaunchMode.None;
+            parked.Touch();
+            universe.Fleets.RebuildAndValidate();
+            universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, child.Vessel.Identity);
+            Check(parked.activeStateId == after.id && queued.Contains(grandchild.Vessel.Identity) == follow,
+                "only the final node can request follow launch after an edge wins: " + follow);
+        }
         grandchild.Vessel.Control.Select(PlayerAutoTaskKind.Drift);
         grandchild.fleetCommand.Touch();
         universe.Fleets.RebuildAndValidate();
         universe.FleetDrones.Reset();
         universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, child.Vessel.Identity);
         Check(queued.Count == 0,
-            "disabled automatic behavior does not respond to a leader launch request");
+            "a parked member on Drift does not respond to a leader launch request");
+
+        var target = new SpaceObject(49989, new SpacePose(Vector3.forward, 0f));
+        universe.RegisterObject(target);
+        var selector = old.transitions[0].condition.target;
+        selector.kind = FleetTargetSelectorKind.SpecificSpaceObject;
+        selector.objectId = target.objectId;
+        old.config.movementTarget = new FleetTargetSelector { kind = selector.kind, objectId = selector.objectId };
+        parked.activeStateId = old.id;
+        parked.Touch();
+        universe.Controls.SelectPlayerAutoTask(grandchild.Vessel, PlayerAutoTaskKind.Fleet);
+        int beforeRemoval = parked.revision;
+        universe.UnregisterObject(target);
+        Check(selector.kind == FleetTargetSelectorKind.Leader && parked.revision == beforeRemoval + 1,
+            "deleting a non-ship target normalizes all references in one revision");
+        universe.Fleets.RebuildAndValidate();
+        Check(parked.revision == beforeRemoval + 1, "an unchanged graph keeps its revision");
+        universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, child.Vessel.Identity);
+        Check(parked.activeStateId == after.id, "the first signal from the fallback leader advances the cursor");
+
+        universe.FleetDrones.Reset();
+        var shuttle = grandchild.Vessel;
+        old.transitions[0].condition.kind = FleetConditionKind.TargetReleased;
+        after.config.launch = FleetLaunchMode.LaunchImmediately;
+        parked.activeStateId = old.id;
+        parked.Touch();
+        universe.Controls.SelectPlayerAutoTask(shuttle, PlayerAutoTaskKind.Drift);
+        universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, child.Vessel.Identity);
+        Check(parked.activeStateId == old.id && queued.Count == 0,
+            "a parked shuttle on Drift ignores release with an immediate-launch destination node");
+        universe.Controls.SelectPlayerAutoTask(shuttle, PlayerAutoTaskKind.Fleet);
+        universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, child.Vessel.Identity);
+        Check(parked.activeStateId == after.id && queued.SetEquals(new[] { shuttle.Identity })
+            && ReferenceEquals(shuttle, grandchild.Vessel),
+            "release advances the same shuttle on Fleet and requests its configured immediate launch");
     }
 }

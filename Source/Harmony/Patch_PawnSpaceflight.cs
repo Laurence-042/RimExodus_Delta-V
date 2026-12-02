@@ -9,6 +9,27 @@ using Verse;
 
 namespace DeltaV
 {
+    [HarmonyPatch(typeof(Pawn_HealthTracker), nameof(Pawn_HealthTracker.SetDead))]
+    internal static class Patch_FleetPersonnelDeath
+    {
+        private static void Prefix(Pawn ___pawn, out Action __state)
+        {
+            __state = null;
+            if (___pawn == null || ___pawn.Dead || ___pawn.TryGetComp<CompPawnFleetCommand>() is not { } anchor)
+                return;
+            var fleets = Current.Game?.GetComponent<UniverseManager>()?.Fleets;
+            if (fleets == null) return;
+            var id = anchor.Vessel.Identity;
+            if (!fleets.TryGetParent(id, out _) && fleets.Children(id).Count == 0) return;
+            __state = fleets.CaptureLoss(id, anchor.command);
+        }
+
+        private static void Postfix(Pawn ___pawn, Action __state)
+        {
+            if (___pawn.Dead) __state?.Invoke();
+        }
+    }
+
     internal static class PawnSpaceflightPatches
     {
         internal static PawnSpaceflightService Service => Current.Game?.GetComponent<UniverseManager>()?.Personnel;

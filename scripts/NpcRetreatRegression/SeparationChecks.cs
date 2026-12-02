@@ -52,6 +52,47 @@ internal static partial class Program
             map.info.parent, RimWorld.Planet.PlanetTile.Invalid);
     }
 
+    static SpaceObject observedLaunchFocus;
+    static bool ObserveLaunchFocus(SpaceObject obj) { observedLaunchFocus = obj; return false; }
+
+    static void CheckLaunchFocusSelection(UniverseManager universe, MapSpaceObject destination)
+    {
+        var source = FleetMap(universe, 49895);
+        var other = FleetMap(universe, 49896);
+        var selected = new DriveSubject(0, 49897, DriveSubjectKind.Personnel);
+        var teammate = new DriveSubject(0, 49898, DriveSubjectKind.Personnel);
+        var harmony = new Harmony("DeltaV.Regression.LaunchFocusSelection");
+        sbyte previous = Current.Game.currentMapIndex;
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(UniverseManager), nameof(UniverseManager.SetFocused)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(ObserveLaunchFocus)));
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(source.map);
+            var handoff = ShipFlightTransitionService.LaunchFocusHandoff.Capture(universe, source.map, selected);
+            observedLaunchFocus = null;
+            handoff.Apply(universe, destination, teammate);
+            handoff.Apply(universe, null, selected);
+            Check(observedLaunchFocus == null, "unselected teammate or unavailable flight map does not take focus");
+            handoff.Apply(universe, destination, selected);
+            Check(observedLaunchFocus == destination, "the selected crew member follows its completed destination");
+            observedLaunchFocus = null;
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(other.map);
+            handoff.Apply(universe, destination, selected);
+            Check(observedLaunchFocus == null, "switching away before promotion cancels the focus handoff");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            observedLaunchFocus = null;
+            Current.Game.currentMapIndex = previous;
+            foreach (var frame in new[] { source, other })
+            {
+                universe.UnregisterObject(frame);
+                Find.Maps.Remove(frame.map);
+            }
+        }
+    }
+
     static void CheckRegisteredPocketTransferOrder(UniverseManager universe, Faction faction)
     {
         var transfer = AccessTools.Method(typeof(ShipFlightTransitionService),
@@ -85,6 +126,7 @@ internal static partial class Program
                 new SpacePose(Vector3.forward, 0f), faction);
             Check(destination != null && universe.FrameOf(map) == destination.container,
                 "a new pocket destination is published before any map-swap callback can run");
+            CheckLaunchFocusSelection(universe, (MapSpaceObject)destination.container);
             var console = AddTestConsole(map, faction, 49891);
             console.operationalMode = ShipOperationalMode.Space;
             console.PostSwapMap();

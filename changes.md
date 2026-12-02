@@ -15,6 +15,9 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+- 待 1.7 Dev 验收：执行「服从主舰」的从舰会按转移后的行为决定是否随主舰起降。舱外人员可以自主瞄准敌对舱外人员，人员队长阵亡后可选择接回直属队员。
+  Awaiting 1.7 Dev verification. Followers use their resulting behavior state to decide whether to launch or dock with their leader. EVA personnel can target hostile EVA personnel, and players can reassign the direct followers of a fallen squad leader.
+
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）

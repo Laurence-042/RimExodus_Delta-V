@@ -26,7 +26,8 @@ namespace DeltaV
         public override void PostDestroy(DestroyMode mode, Map previousMap)
         {
             DriveSubject subject = new DriveSubject(0, parent.thingIDNumber, DriveSubjectKind.Personnel);
-            Current.Game?.GetComponent<UniverseManager>()?.Fleets.NotifyPermanentlyDestroyed(subject, command);
+            if (Pawn?.Dead != true)
+                Current.Game?.GetComponent<UniverseManager>()?.Fleets.NotifyPermanentlyDestroyed(subject, command);
             base.PostDestroy(mode, previousMap);
         }
     }

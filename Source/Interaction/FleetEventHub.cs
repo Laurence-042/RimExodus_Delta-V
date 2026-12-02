@@ -84,6 +84,39 @@ namespace DeltaV
         private int sequenceTick = int.MinValue, nextSequence;
         private bool dispatching;
 
+        private int batchDepth;
+        private bool collecting;
+        private readonly List<Action> transitions = new();
+        private readonly HashSet<Action> scheduledTransitions = new();
+        private readonly List<Action> nodeActions = new();
+        private readonly HashSet<Action> scheduledNodes = new();
+
+        internal readonly struct Batch : IDisposable
+        {
+            private readonly FleetEventHub hub;
+            internal Batch(FleetEventHub hub) { this.hub = hub; hub.batchDepth++; }
+            public void Dispose()
+            {
+                if (--hub.batchDepth == 0 && !hub.dispatching) hub.Dispatch();
+            }
+        }
+
+        internal Batch BeginBatch() => new Batch(this);
+
+        internal void ScheduleTransition(Action action)
+        {
+            if (scheduledTransitions.Add(action)) transitions.Add(action);
+        }
+
+        internal void RunAfterTransitions(Action action)
+        {
+            if (collecting || batchDepth > 0)
+            {
+                if (scheduledNodes.Add(action)) nodeActions.Add(action);
+            }
+            else action();
+        }
+
         internal FleetEventHub(UniverseManager universe = null) { this.universe = universe; }
 
         public IDisposable Subscribe(FleetEventKind kind, Action<FleetEventEnvelope> listener) =>
@@ -136,7 +169,7 @@ namespace DeltaV
                 kind, subject, target, value, detail,
                 point, hasPoint);
             pending.Enqueue(evt);
-            if (!dispatching) Dispatch();
+            if (!dispatching && batchDepth == 0) Dispatch();
             return evt;
         }
 
@@ -150,22 +183,42 @@ namespace DeltaV
             dispatching = true;
             try
             {
-                while (pending.Count > 0)
+                while (pending.Count > 0 || nodeActions.Count > 0)
                 {
-                    FleetEventEnvelope evt = pending.Dequeue();
-                    if (DeltaVLog.Enabled(DeltaVLogModule.EventHub))
-                        DeltaVLog.Message(DeltaVLogModule.EventHub,
-                            $"event id={evt.eventId} trace={evt.traceId} cause={evt.causeEventId} tick={evt.tick}:{evt.sequence} rep={evt.representationVersion} "
-                            + $"kind={evt.kind} subject={evt.subject}@{evt.sourceObjectId} "
-                            + $"target={evt.target}@{evt.targetObjectId} value={evt.value:G4} detail='{evt.detail}'");
-                    DispatchTo(new SubscriptionKey(evt.kind, default, 0), evt);
-                    if (evt.subject.key > 0)
-                        DispatchTo(new SubscriptionKey(evt.kind, evt.subject, 0), evt);
-                    if (evt.sourceObjectId > 0)
-                        DispatchTo(new SubscriptionKey(evt.kind, default, evt.sourceObjectId), evt);
+                    collecting = true;
+                    int count = pending.Count;
+                    for (int i = 0; i < count; i++) DispatchEnvelope(pending.Dequeue());
+                    foreach (Action transition in transitions) Invoke(transition);
+                    transitions.Clear();
+                    scheduledTransitions.Clear();
+                    collecting = false;
+                    var ready = nodeActions.ToArray();
+                    nodeActions.Clear();
+                    scheduledNodes.Clear();
+                    foreach (Action action in ready) Invoke(action);
                 }
             }
-            finally { dispatching = false; }
+            finally { collecting = false; dispatching = false; }
+        }
+
+        private static void Invoke(Action callback)
+        {
+            try { callback(); }
+            catch (Exception ex) { Log.Error($"[DeltaV] Fleet batch callback failed: {ex}"); }
+        }
+
+        private void DispatchEnvelope(FleetEventEnvelope evt)
+        {
+            if (DeltaVLog.Enabled(DeltaVLogModule.EventHub))
+                DeltaVLog.Message(DeltaVLogModule.EventHub,
+                    $"event id={evt.eventId} trace={evt.traceId} cause={evt.causeEventId} tick={evt.tick}:{evt.sequence} rep={evt.representationVersion} "
+                    + $"kind={evt.kind} subject={evt.subject}@{evt.sourceObjectId} "
+                    + $"target={evt.target}@{evt.targetObjectId} value={evt.value:G4} detail='{evt.detail}'");
+            DispatchTo(new SubscriptionKey(evt.kind, default, 0), evt);
+            if (evt.subject.key > 0)
+                DispatchTo(new SubscriptionKey(evt.kind, evt.subject, 0), evt);
+            if (evt.sourceObjectId > 0)
+                DispatchTo(new SubscriptionKey(evt.kind, default, evt.sourceObjectId), evt);
         }
 
         private void DispatchTo(SubscriptionKey key, FleetEventEnvelope evt)
@@ -181,15 +234,22 @@ namespace DeltaV
 
         private void Remove(Subscription subscription)
         {
-            if (subscriptions.TryGetValue(subscription.key, out List<Subscription> list))
-                list.Remove(subscription);
+            if (!subscriptions.TryGetValue(subscription.key, out var list)) return;
+            list.Remove(subscription);
+            if (list.Count == 0) subscriptions.Remove(subscription.key);
         }
 
         public void Dispose()
         {
             foreach (List<Subscription> list in subscriptions.Values)
                 foreach (Subscription subscription in list) subscription.owner = null;
-            subscriptions.Clear(); pending.Clear(); dispatching = false;
+            subscriptions.Clear();
+            pending.Clear();
+            transitions.Clear();
+            scheduledTransitions.Clear();
+            nodeActions.Clear();
+            scheduledNodes.Clear();
+            collecting = dispatching = false;
             nextEventId = 1; nextTraceId = 1; sequenceTick = int.MinValue; nextSequence = 0;
         }
     }

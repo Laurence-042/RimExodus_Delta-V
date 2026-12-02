@@ -104,9 +104,12 @@ internal static partial class Program
         personnelGraph.states[0].config.hostileResponse = FleetHostileResponse.PursueIndependently;
         Check(personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
             "personnel may independently pursue through the shared hostile-response mode");
+        personnelGraph.states[0].config.movement = FleetMovementMode.SeekNearestMatchingTarget;
+        Check(FleetBehaviorGraphFile.Paste(FleetBehaviorGraphFile.Copy(personnelGraph, "seek")).graph
+            .ValidateFor(DriveSubjectKind.Personnel).Accepted, "parked personnel can load and apply a nearest-target graph");
         personnelGraph.states[0].config.collection = FleetCollectionMode.CollectMatchingCargo;
         Check(!personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
-            "personnel keeps only execution-specific collection and target-search restrictions");
+            "enabling collection is separately rejected on personnel");
     }
 
     static void CheckFleetGraphClipboard()
@@ -254,6 +257,59 @@ internal static partial class Program
         hub.Publish(FleetEventKind.RecallRequested, leader);
         Check(command.activeStateId == "home" && transitions == 1,
             "fresh recall pulse combines with retained cargo fact and transitions once");
+
+        root.children[0] = new FleetBehaviorCondition { kind = FleetConditionKind.TargetReleased };
+        var final = command.behavior.State("home");
+        final.config.launch = FleetLaunchMode.FollowLeaderLaunch;
+        var second = new FleetCommandState { behavior = command.behavior.Clone(), activeStateId = "work" };
+        using var secondSignals = new FleetBehaviorSignalService(universe, hub, follower, () => leader,
+            _ => false, (_, _, _) => { });
+        var nodesDuringLaunch = new List<string>();
+        using var firstSignals = new FleetBehaviorSignalService(universe, hub, follower, () => leader,
+            _ => false, (_, _, _) => { }, evt => nodesDuringLaunch.Add(second.activeStateId));
+        signals.Bind(null);
+        command.activeStateId = "work";
+        command.behavior.states.Add(new FleetBehaviorState { id = "lower-priority" });
+        command.behavior.State("work").transitions.Add(new FleetBehaviorTransition
+        {
+            targetStateId = "lower-priority",
+            condition = new FleetBehaviorCondition { kind = FleetConditionKind.TargetReleased }
+        });
+        firstSignals.Bind(command);
+        secondSignals.Bind(second);
+        hub.Publish(FleetEventKind.ReleaseRequested, leader);
+        hub.Publish(FleetEventKind.RecallRequested, leader);
+        Check(second.activeStateId == "work", "two singleton batches cannot share pulses even in the same tick");
+        command.activeStateId = "work";
+        firstSignals.Bind(command);
+        using (hub.BeginBatch())
+        {
+            hub.Publish(FleetEventKind.LaunchRequested, leader);
+            hub.Publish(FleetEventKind.RecallRequested, leader);
+            hub.Publish(FleetEventKind.ReleaseRequested, leader);
+            Check(command.activeStateId == "work", "no cursor changes during batch collection");
+        }
+        Check(command.activeStateId == "home" && nodesDuringLaunch.SequenceEqual(new[] { "home" }),
+            "both pulse leaves match and both cursors commit before final-node launch");
+        firstSignals.Bind(null);
+        secondSignals.Bind(null);
+        var dock = command.behavior.State("home");
+        dock.config.docking = FleetDockingMode.FollowLeaderDocking;
+        command.activeStateId = "work";
+        FleetEventEnvelope receivedDock = default;
+        using var dockSignals = new FleetBehaviorSignalService(universe, hub, follower, () => leader,
+            _ => false, (_, _, _) => { }, evt => receivedDock = evt);
+        dockSignals.Bind(command);
+        var cell = new UnityEngine.Vector2(7f, 3f);
+        using (hub.BeginBatch())
+        {
+            hub.Publish(FleetEventKind.DockingCompleted, leader, default, 11, cell, true, 99);
+            hub.Publish(FleetEventKind.RecallRequested, leader);
+            hub.Publish(FleetEventKind.ReleaseRequested, leader);
+        }
+        Check(receivedDock.hasPoint && receivedDock.point == cell && receivedDock.targetObjectId == 99
+            && receivedDock.representationVersion == 11, "final node consumes the original landing payload");
+        dockSignals.Bind(null);
 
         cargoHigh = true;
         var untouchedRootCommand = new FleetCommandState

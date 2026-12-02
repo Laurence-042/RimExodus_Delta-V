@@ -243,16 +243,6 @@ namespace DeltaV
                     selected ? PlayerAutoTaskKind.Fleet : PlayerAutoTaskKind.Drift);
                 y += 32f;
             }
-            bool enabled = node.Command.enabled;
-            Widgets.CheckboxLabeled(new Rect(0f, y, view.width, 28f),
-                "DeltaV_FleetBehaviorEnabled".Translate(), ref enabled, disabled: !editable);
-            if (editable && enabled != node.Command.enabled)
-            {
-                node.Command.enabled = enabled;
-                node.Command.Touch();
-                universe.Controls.ReconcileOwner(node.Subject);
-            }
-            y += 36f;
             FleetBehaviorState state = node.Command.behavior?.State(node.Command.activeStateId);
             Widgets.Label(new Rect(0f, y, view.width, 26f), "DeltaV_FleetActiveState".Translate(
                 state?.DisplayName ?? "-"));
