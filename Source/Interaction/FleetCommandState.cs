@@ -33,6 +33,29 @@ namespace DeltaV
     public enum FleetFollowLayout : byte { Wedge, LineAbreast, Column, Ring }
     public enum FleetFollowRankPreference : byte { Automatic, PreferFront, PreferRear }
 
+    internal sealed class FleetNodeFacts : IExposable
+    {
+        internal string stateId;
+        internal bool hasHoldPose;
+        internal SpacePose holdPose;
+        internal int dockObjectId;
+        internal IntVec3 dockCell;
+        internal Rot4 dockRotation = Rot4.Invalid;
+        internal IntVec3 sourceRoot;
+
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref stateId, "state");
+            Scribe_Values.Look(ref hasHoldPose, "hasHoldPose");
+            if (hasHoldPose) Scribe_Deep.Look(ref holdPose, "holdPose");
+            Scribe_Values.Look(ref dockObjectId, "dockObject");
+            if (dockObjectId <= 0) return;
+            Scribe_Values.Look(ref dockCell, "dockCell");
+            Scribe_Values.Look(ref dockRotation, "dockRotation", Rot4.Invalid);
+            if (dockRotation.IsValid) Scribe_Values.Look(ref sourceRoot, "sourceRoot");
+        }
+    }
+
     /// <summary>
     /// Persistent fleet facts owned by one stable identity anchor. Parentage is derived from
     /// another anchor's direct link; this state never embeds a child's graph or runtime cursor.
@@ -43,6 +66,13 @@ namespace DeltaV
         public int revision = 1;
         public FleetBehaviorGraph behavior;
         public string activeStateId;
+        internal FleetNodeFacts nodeFacts;
+        internal FleetNodeFacts FactsForCurrentNode()
+        {
+            if (nodeFacts == null || nodeFacts.stateId != activeStateId)
+                nodeFacts = new FleetNodeFacts { stateId = activeStateId };
+            return nodeFacts;
+        }
         public FleetTacticalRole tacticalRole;
         public FleetSidePreference sidePreference;
         public FleetFollowLayout followLayout;
@@ -58,6 +88,7 @@ namespace DeltaV
             Scribe_Values.Look(ref revision, "revision", 1);
             Scribe_Deep.Look(ref behavior, "behavior");
             Scribe_Values.Look(ref activeStateId, "activeStateId");
+            Scribe_Deep.Look(ref nodeFacts, "nodeFacts");
             Scribe_Values.Look(ref tacticalRole, "tacticalRole", FleetTacticalRole.Automatic);
             Scribe_Values.Look(ref sidePreference, "sidePreference", FleetSidePreference.Automatic);
             Scribe_Values.Look(ref followLayout, "followLayout", FleetFollowLayout.Wedge);

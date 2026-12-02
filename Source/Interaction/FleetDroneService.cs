@@ -32,7 +32,7 @@ namespace DeltaV
         {
             bool createdMap = false;
             int count = pending.Count;
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < count && pending.Count > 0; i++)
             {
                 IFleetDeploymentHost host = pending.Dequeue();
                 if (host.CreatesMapOnDeploy && createdMap)
@@ -46,6 +46,17 @@ namespace DeltaV
         }
 
         internal void Reset() { pending.Clear(); queued.Clear(); }
+
+        internal void Cancel(DriveSubject subject)
+        {
+            if (!queued.Remove(subject)) return;
+            int count = pending.Count;
+            for (int i = 0; i < count; i++)
+            {
+                IFleetDeploymentHost host = pending.Dequeue();
+                if (host.DeploymentIdentity != subject) pending.Enqueue(host);
+            }
+        }
     }
 
     internal sealed class ShuttleDeploymentHost : IFleetDeploymentHost
@@ -62,8 +73,7 @@ namespace DeltaV
         public bool TryDeploy()
         {
             if (body?.Spawned != true || body.Destroyed) return false;
-            return universe.FleetLaunchFollowers.CanLaunch(body.TryGetComp<CompSpaceShuttle>()?.Vessel, cause)
-                && universe.Shuttles.Launch(body, cause, automatic: true, fleetLaunch: true);
+            return universe.Shuttles.Launch(body, cause, automatic: true);
         }
     }
 }

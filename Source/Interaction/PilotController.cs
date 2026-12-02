@@ -119,6 +119,26 @@ internal readonly struct HeadingPanelAction
             Runtime.SetCollisionAvoidanceEnabled(enabled);
         }
 
+        internal void RequestFleetLaunch(FleetEventEnvelope signal)
+            => Runtime.Vessel.RequestFleetLaunch(universe, signal);
+
+        internal void FollowLeaderDock(FleetEventEnvelope signal)
+        {
+            ShipBase ship = Runtime.Vessel;
+            SpaceObject destination = universe.ObjectById(signal.targetObjectId) ?? signal.target.Resolve(universe);
+            if (destination == null) return;
+            if (!ship.CanDriveIn(universe.FrameOf(ship.Map)) || !ship.HasActiveRepresentation)
+            {
+                if (destination.map == ship.Map) ship.CancelFleetLaunch(universe);
+                return;
+            }
+            universe.HardDocking.EngageFleet(ship, destination, signal.hasPoint ? signal.point : null);
+        }
+
+        internal void ApplyFleetState(FleetBehaviorState state, bool hostile, DriveSubject threat,
+            FleetEventEnvelope signal)
+            => FleetAutomaticExecution.Apply(universe, this, state, hostile, threat, signal);
+
         /// <summary>当前驾驶目标（任一 ShipBase 实现）。无效 = 未驾驶。</summary>
         internal PilotTarget target = PilotTarget.Invalid;
 

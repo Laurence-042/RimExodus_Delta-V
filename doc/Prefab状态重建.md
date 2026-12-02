@@ -2,6 +2,8 @@
 
 公共文档、逐实例 Scribe、区域重建及整图归档现由 [REF](../../RimExodusFramework/doc/地图模块.md) 提供。Delta-V `MapPrefab` / `SharedMapBackend` 仅保留路径、飞船归属、设施与标记策略；旧本地序列化实现已删除。
 
+导出地图 prefab 时，船体保留行为图、初始节点、战斗策略和武器配置。导出副本省略当前自动任务及目标、显式交战指令、活动节点和该节点已确认的落点或停留位置。由模板创建的船首次执行舰队行为时从图的初始节点开始。原船继续执行当前任务；普通存读档与整图归档恢复当前节点及已确认目标。
+
 内置资源只放在受版本控制的 `Common/Prefabs/`，并按 `Tutorial`、`Sector/Craft`、`Sector/Stations`、`Sector/Asteroids` 和 `Templates` 分类；1.6／1.7 共用，不生成版本目录副本。本地导出放在 RimWorld 用户数据目录的 `DeltaV/Prefabs/`，不写入 Mod 安装目录。`MapPrefab.LoadRelative`、`ListPrefabFiles` 和 `ResolvePoolPath` 共用两层目录：用户导出优先、内置资源兜底，同相对路径只列一次，相对路径不得越界。教程从该目录加载 `Tutorial/Shipyard.xml`、`Tutorial/PrototypeShip.xml` 等资源，布局脚本只在制作期运行。所有手动选文件的入口共用 `Dialog_PrefabSelector`，由原版 `Listing_Tree` 和 `TreeNode` 承担层级与展开状态。星区生成池使用多选，精确／批量生成标记的条目、聚焦图替换和双船测试使用单选。选择在确认后应用，双船测试单选另外提供「自动」。派系、主台归属和教程角色由调用方绑定，不固化进模板。`LoadLatest` 保留只选用户目录最新导出文件的测试语义。
 
 默认星区生成表的 12 个叶子项各自带一份 `Sector*.xml` 内置资源和标准面积密度。玩家可编辑任意分组、叶子项、名称后缀、密度和 prefab 池，或以 JSON 分享整表；生成表只冻结生成名称与实际抽中的 prefab，不成为对象身份。制作源为 `scripts/TutorialContent/sector_layout.py`，由共用 `build.py` 从安装版与当前 Mod Def 解析占地、旋转、操作格、承载与电力数据，再从同一批 resolved records 写出 XML、布局报告和 PNG。五档舰船包含推进器、驾驶台、武器、维生、电源及人员标记；三座民用站按用途配置。贸易站的 Scribe 图显式引用三个锁定 `DeltaV_CargoContainer` 和一个解锁 `DeltaV_CargoStorage`。

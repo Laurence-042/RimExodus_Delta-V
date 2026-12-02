@@ -36,6 +36,11 @@ namespace DeltaV
         internal void BindShip(ShipBase ship)
         {
             Vessel = ship;
+            if (!ship.HasActiveRepresentation)
+            {
+                ReleaseLoadoutSubscription();
+                return;
+            }
             FireControl.PrunePointDefense(ship, force: true);
             ShipStructure state = ship.StructuralState;
             if (state == null)

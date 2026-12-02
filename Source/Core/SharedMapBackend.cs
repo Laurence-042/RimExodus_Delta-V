@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml;
 using RimExodus.Maps;
 using RimWorld;
 using Verse;
@@ -34,10 +35,31 @@ namespace DeltaV
             CommonDocument shared = MapPrefabs.Capture(map, new CellSelection(selected), name,
                 include: thing => ShouldExportThing(thing, plants, blights),
                 order: OrderExportThings);
+            foreach (MapPrefabThingEntry entry in shared.thingEntries)
+                OmitInstanceOrders(entry);
             string target = new DeltaVResourceCatalog("Map prefab", "Prefabs", "Prefabs")
                 .ExportPath(name);
             path = ExportFileService.Write("map prefab", target, shared.Save, UniverseManager.MapTag(map));
             return shared;
+        }
+
+        internal static void OmitInstanceOrders(MapPrefabThingEntry entry)
+        {
+            var document = new XmlDocument();
+            document.LoadXml(entry.stateXml);
+            // Container inventories can include further Thing anchors with their own comps.
+            foreach (XmlElement thing in document.SelectNodes("//*[def and (control or combat or fleetCommand)]"))
+            {
+                ThingDef def = DefDatabase<ThingDef>.GetNamedSilentFail(thing["def"].InnerText);
+                if (def?.comps?.Any(c => typeof(CompSpaceShuttle).IsAssignableFrom(c.compClass)
+                    || typeof(CompDeltaVPilotConsole).IsAssignableFrom(c.compClass)
+                    || c.compClass == typeof(CompPawnFleetCommand)) != true) continue;
+                foreach (XmlNode node in thing.SelectNodes(
+                    "control/task|control/navigationTarget|control/syncTarget|control/softDockTarget"
+                    + "|combat/orderedTarget|combat/orderedParts|fleetCommand/activeStateId|fleetCommand/nodeFacts"))
+                    node.ParentNode.RemoveChild(node);
+            }
+            entry.stateXml = document.DocumentElement.OuterXml;
         }
 
         internal static bool ShouldExportThing(Thing thing, ISet<Thing> plants, ISet<Thing> blights)

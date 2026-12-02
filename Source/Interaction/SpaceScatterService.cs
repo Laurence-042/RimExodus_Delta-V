@@ -441,8 +441,7 @@ namespace DeltaV
         internal bool TryScatter(Thing thing) => thing?.Spawned == true
             && TryScatter(thing, thing.Map, thing.Position, null);
 
-        internal bool TryQueuePersonnelRelease(Pawn pawn, FleetEventEnvelope cause = default,
-            bool automatic = false, Thing acceptedLeader = null)
+        internal bool TryQueuePersonnelRelease(Pawn pawn, bool automatic = false)
         {
             Map source = pawn?.Map;
             SpaceObject owner = universe.FrameOf(source);
@@ -457,23 +456,24 @@ namespace DeltaV
             }
             IntVec3 origin = exit.cell;
             int version = owner.RepresentationVersion;
+            ShipBase vessel = pawn.TryGetComp<CompPawnFleetCommand>()?.Vessel;
+            int taskRevision = vessel?.Control.Revision ?? 0;
+            bool RequestValid() => !automatic || ShipControlService.FleetSelected(vessel)
+                && vessel.Control.Revision == taskRevision;
             var focus = ShipFlightTransitionService.LaunchFocusHandoff.Capture(universe, source, pawn);
             void QueueRelease()
             {
                 DriveSubject subject = new DriveSubject(0, pawn.thingIDNumber,
                     DriveSubjectKind.Personnel);
-                ShipBase vessel = pawn.TryGetComp<CompPawnFleetCommand>()?.Vessel;
-                if (automatic && !universe.FleetLaunchFollowers.CanLaunch(vessel, cause, acceptedLeader)) return;
+                if (!RequestValid()) return;
                 universe.Controls.PrepareNonFoundationLaunch(vessel, automatic);
-                universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, subject,
-                    traceId: cause.traceId, causeEventId: cause.eventId);
+                if (!automatic) universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, subject);
                 universe.QueueMapTransition(() =>
                 {
                     bool sourceValid = !source.Disposed && universe.FrameOf(source) == owner;
                     bool representationValid = owner.RepresentationVersion == version;
                     bool exitValid = PersonnelAccess.StillValid(pawn, exit);
-                    if (!sourceValid || !representationValid || !exitValid
-                        || automatic && !universe.FleetLaunchFollowers.CanLaunch(vessel, cause, acceptedLeader)) return;
+                    if (!sourceValid || !representationValid || !exitValid || !RequestValid()) return;
                     var launch = exit.Vertical ? Vector2.zero : new Vector2(exit.outward.x, exit.outward.z);
                     SpaceObject released = CaptureReleasedCargo(pawn, 1,
                         EjectionPose(owner, source, origin, launch * 0.75f, launch), source, origin);

@@ -41,10 +41,19 @@ namespace DeltaV
         }
 
         public ShipController For(ShipBase ship, bool debugTakeover = false)
+            => BindController(ship, debugTakeover, fleetCommand: false);
+
+        internal ShipController ForFleetCommand(ShipBase ship)
+            => FleetSelected(ship) && universe.Fleets.BehaviorFor(ship.Identity)?.Automatic == true
+                ? BindController(ship, false, fleetCommand: true) : null;
+
+        private ShipController BindController(ShipBase ship, bool debugTakeover, bool fleetCommand)
         {
-            if (!ship.IsValid || !ship.HasActiveRepresentation
-                || universe.FrameOf(ship.Map)?.HasTag(SpaceObjectTag.Ship) != true) return null;
-            universe.ShipStructure.BindIdentity(ship);
+            if (!ship.IsValid) return null;
+            bool represented = ship.HasActiveRepresentation
+                && universe.FrameOf(ship.Map)?.HasTag(SpaceObjectTag.Ship) == true;
+            if (represented) universe.ShipStructure.BindIdentity(ship);
+            else if (!fleetCommand) return null;
             Faction faction = ship.Faction;
             if (faction == null) return null;
             if (!controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot))
@@ -253,6 +262,8 @@ namespace DeltaV
         {
             if (!controlSlots.TryGetValue(ownerId, out ShipControlSlot slot)) return;
             universe.ForgetPilotController(slot.Player);
+            if (slot.Runtime.Vessel?.IsValid == true)
+                universe.HardDocking.ReleaseFleetRepresentation(slot.Runtime.Vessel);
             universe.Approach.Release(universe, ownerId);
             universe.SoftDock.StopSteeringFor(ownerId);
             universe.Autopilot.Detach(ownerId, "ship controller released");
@@ -579,10 +590,9 @@ namespace DeltaV
             if (!ship.HasActiveRepresentation || !ship.CanDriveIn(universe.FrameOf(ship.Map)))
             {
                 if (!ship.PlayerMayOperate || task is not (PlayerAutoTaskKind.Fleet or PlayerAutoTaskKind.Drift)) return false;
-                ship.Control.Select(task);
                 ship.Control.controlMode = ShipControlMode.Automatic;
                 if (task == PlayerAutoTaskKind.Fleet) ship.Combat.fireControlMode = ShipFireControlMode.Automatic;
-                ReconcileOwner(ship.Identity);
+                ReplaceTask(ship, task, navigation, sync, dock);
                 return true;
             }
             For(ship);
@@ -598,6 +608,27 @@ namespace DeltaV
                 ship.Combat.fireControlMode = ShipFireControlMode.Automatic;
             For(ship);
             return true;
+        }
+
+        internal void ReplaceTask(ShipBase ship, PlayerAutoTaskKind next, PlayerNavigationTarget navigation,
+            SyncTarget sync, SoftDockTarget dock)
+        {
+            DriveSubject owner = ship.Identity;
+            universe.Pilot.EndNavigationTargeting();
+            switch (ship.Control.task)
+            {
+                case PlayerAutoTaskKind.Sync: universe.Approach.Release(universe, owner); break;
+                case PlayerAutoTaskKind.SoftDock: universe.SoftDock.StopSteeringFor(owner); break;
+                case PlayerAutoTaskKind.Combat: ExistingFor(ship)?.AutoManeuver.Clear(ship); break;
+                case PlayerAutoTaskKind.Fleet:
+                    ship.CancelFleetLaunch(universe);
+                    universe.HardDocking.CancelFleetOrder(ship);
+                    ship.FleetCommand.nodeFacts = null;
+                    break;
+            }
+            universe.Autopilot.Detach(owner, "automatic task replaced");
+            ship.Control.Select(next, navigation, sync, dock);
+            ReconcileOwner(owner);
         }
 
         internal int EmitAimMarkers(SpaceObject frame, Map frameMap, ShellLayer layer, int baseSlot)

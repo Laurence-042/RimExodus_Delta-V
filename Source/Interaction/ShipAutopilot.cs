@@ -290,7 +290,9 @@ namespace DeltaV
         public void Cancel(DriveSubject subject)
         {
             if (!active.TryGetValue(subject, out Flight flight)) return;
-            Detach(subject); flight.onFailed?.Invoke();
+            Detach(subject);
+            flight.onFailed?.Invoke();
+            flight.onFailedWithReason?.Invoke(null);
         }
 
         /// <summary>UniverseManager.GameComponentTick 每 tick 驱动（游戏时间语义：

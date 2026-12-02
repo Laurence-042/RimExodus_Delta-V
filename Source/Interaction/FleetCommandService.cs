@@ -119,6 +119,9 @@ namespace DeltaV
             foreach (DriveSubject id in behaviors.Keys.Where(id => !parents.ContainsKey(id)
                 || !commands.ContainsKey(id)).ToList())
             {
+                if (!parents.ContainsKey(id) && commands.ContainsKey(id)
+                    && !universe.MapTransitions.IsActive)
+                    behaviors[id].SetActive(ShipRegistry.ShipByIdentity(id), false);
                 behaviors[id].Dispose();
                 behaviors.Remove(id);
             }

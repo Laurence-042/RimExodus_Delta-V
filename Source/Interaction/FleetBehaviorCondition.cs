@@ -15,7 +15,9 @@ namespace DeltaV
         TargetHostileDetected,
         TargetDangerCleared,
         CargoAbove,
-        CargoBelow
+        CargoBelow,
+        TargetLaunchRequested,
+        TargetDocked
     }
 
     /// <summary>
@@ -35,8 +37,7 @@ namespace DeltaV
         [NonSerialized] private long pulseEventId;
 
         internal bool Composite => kind == FleetConditionKind.All || kind == FleetConditionKind.Any;
-        internal bool Pulse => kind is FleetConditionKind.TargetReleased or FleetConditionKind.TargetRecalled
-            or FleetConditionKind.TargetHostileDetected or FleetConditionKind.TargetDangerCleared;
+        internal bool Pulse => EventKind.HasValue && EventKind != FleetEventKind.CargoChanged;
 
         internal IEnumerable<FleetBehaviorCondition> Traverse()
         {
@@ -79,14 +80,16 @@ namespace DeltaV
             return true;
         }
 
-        internal bool Matches(FleetEventKind eventKind) => kind switch
+        internal FleetEventKind? EventKind => kind switch
         {
-            FleetConditionKind.TargetReleased => eventKind == FleetEventKind.ReleaseRequested,
-            FleetConditionKind.TargetRecalled => eventKind == FleetEventKind.RecallRequested,
-            FleetConditionKind.TargetHostileDetected => eventKind == FleetEventKind.HostileDetected,
-            FleetConditionKind.TargetDangerCleared => eventKind == FleetEventKind.DangerCleared,
-            FleetConditionKind.CargoAbove or FleetConditionKind.CargoBelow => eventKind == FleetEventKind.CargoChanged,
-            _ => false
+            FleetConditionKind.TargetReleased => FleetEventKind.ReleaseRequested,
+            FleetConditionKind.TargetRecalled => FleetEventKind.RecallRequested,
+            FleetConditionKind.TargetHostileDetected => FleetEventKind.HostileDetected,
+            FleetConditionKind.TargetDangerCleared => FleetEventKind.DangerCleared,
+            FleetConditionKind.TargetLaunchRequested => FleetEventKind.LaunchRequested,
+            FleetConditionKind.TargetDocked => FleetEventKind.DockingCompleted,
+            FleetConditionKind.CargoAbove or FleetConditionKind.CargoBelow => FleetEventKind.CargoChanged,
+            _ => null
         };
 
         internal void Bind(Func<FleetBehaviorCondition, bool> currentFact)
@@ -97,7 +100,7 @@ namespace DeltaV
         internal bool Receive(in FleetEventEnvelope evt,
             Func<FleetBehaviorCondition, bool> currentFact)
         {
-            if (!Matches(evt.kind)) return false;
+            if (EventKind != evt.kind) return false;
             bool value = Pulse || currentFact?.Invoke(this) == true;
             current = value;
             if (Pulse && value) pulseEventId = evt.eventId;

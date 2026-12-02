@@ -11,7 +11,6 @@ namespace DeltaV
         private ShipControlState Control => Runtime.Vessel.Control;
         private PlayerAutoTaskKind autoTask => Control.task;
         private PlayerNavigationTarget navigationTarget => Control.navigationTarget;
-        private int taskRevision;
         internal PlayerAutoTaskKind AutoTask => autoTask;
         internal bool HasActiveAutoTask => autoTask != PlayerAutoTaskKind.Drift
             || universe.Autopilot.IsActive(OwnerId);
@@ -100,25 +99,13 @@ namespace DeltaV
         internal void ReplaceAutoTask(PlayerAutoTaskKind next, PlayerNavigationTarget navigation = default,
             bool activate = true, SyncTarget sync = null, SoftDockTarget dock = null)
         {
-            universe.Pilot.EndNavigationTargeting();
-            ShipBase ship = ShipRegistry.ShipByIdentity(OwnerId);
-            if (autoTask == PlayerAutoTaskKind.Sync)
-                universe.Approach.Release(universe, OwnerId);
-            if (autoTask == PlayerAutoTaskKind.SoftDock)
-                universe.SoftDock.StopSteeringFor(OwnerId);
-            if (autoTask == PlayerAutoTaskKind.Combat) AutoManeuver.Clear(ship);
-            universe.Autopilot.Detach(OwnerId, "player auto task replaced");
-            Control.Select(next, navigation, sync, dock);
-            taskRevision++;
-            universe.Controls.ReconcileOwner(OwnerId);
+            universe.Controls.ReplaceTask(Runtime.Vessel, next, navigation, sync, dock);
             if (activate) ResumeAutoTask();
         }
 
         internal void ClearAutoTask(PlayerAutoTaskKind expected)
         {
-            if (autoTask != expected) return;
-            Control.Select(PlayerAutoTaskKind.Drift);
-            taskRevision++;
+            if (!Control.End(expected)) return;
             universe.Autopilot.Detach(OwnerId, "player auto task ended");
         }
 
@@ -154,20 +141,20 @@ namespace DeltaV
                         break;
                     }
                     if (ManualControl) break;
-                    int revision = taskRevision;
+                    int revision = Control.Revision;
                     PlayerNavigationTarget goal = navigationTarget;
                     universe.Autopilot.NavigateToReference(OwnerId,
                         _ => goal.Reference(universe), () => goal.Valid(universe, OwnerId),
                         () =>
                         {
-                            if (taskRevision != revision) return;
+                            if (Control.Revision != revision) return;
                             ClearAutoTask(PlayerAutoTaskKind.Navigate);
                             Messages.Message("DeltaV_NavigationArrived".Translate(),
                                 MessageTypeDefOf.PositiveEvent, false);
                         },
                         reason =>
                         {
-                            if (taskRevision == revision)
+                            if (Control.Revision == revision)
                                 FailAutoTask(PlayerAutoTaskKind.Navigate, reason);
                         }, goal.LongRange);
                     break;

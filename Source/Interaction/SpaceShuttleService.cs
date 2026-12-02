@@ -162,14 +162,8 @@ namespace DeltaV
             out HardDockingDestination destination)
         {
             if (target?.map != null && !target.HostileTo(parent.Faction))
-            {
-                UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-                LandingApproachController.DockingPlan plan = universe?.Shuttles
-                    .FindNearestDockingPlan(PilotTarget.Of((Building)parent), target, targetMapPoint);
-                destination = plan == null ? default : new HardDockingDestination(
-                    plan.landingCell, plan, HardDockingCompletion.Arrival);
-                return plan != null;
-            }
+                return Vessel.TryResolveFleetDock(Current.Game?.GetComponent<UniverseManager>(),
+                    target, targetMapPoint, out destination);
             IntVec3 targetCell = new IntVec3(Mathf.FloorToInt(targetMapPoint.x), 0,
                 Mathf.FloorToInt(targetMapPoint.y));
             destination = new HardDockingDestination(targetCell);
@@ -279,8 +273,10 @@ namespace DeltaV
     public sealed class SpaceShuttleService
     {
         private readonly UniverseManager universe;
+        private readonly Dictionary<DriveSubject, Action> pendingLaunches = new();
 
-
+        internal void CancelPendingLaunch(DriveSubject ship) => pendingLaunches.Remove(ship);
+        internal void Reset() => pendingLaunches.Clear();
 
         public SpaceShuttleService(UniverseManager universe)
         {
@@ -297,6 +293,19 @@ namespace DeltaV
             float relative = ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle);
             Rot4 rotation = ShipOrientation.PlacementRotation(Rot4.East,
                 ShipOrientation.Rot4FromAngle(relative));
+            // An inbound fleet member already owns its chosen berth before its hull lands.
+            var reserved = new HashSet<IntVec3>();
+            foreach (ShuttleShip inbound in universe.ShipStructure.LiveShips.OfType<ShuttleShip>())
+            {
+                FleetNodeFacts order = inbound.FleetCommand.nodeFacts;
+                if (inbound.Identity == shuttle.Identity || order?.dockObjectId != host.objectId
+                    || !order.dockRotation.IsValid || order.stateId != inbound.FleetCommand.activeStateId) continue;
+                foreach (IntVec3 cell in inbound.HullCells)
+                    reserved.Add(order.dockCell + PrefabUtility.GetAdjustedLocalPosition(
+                        cell - order.sourceRoot, order.dockRotation));
+            }
+            var footprint = shuttle.Vessel.HullCells.Select(cell =>
+                PrefabUtility.GetAdjustedLocalPosition(cell - preview.originalPosition, rotation)).ToArray();
             Map original = Find.CurrentMap;
             using var cameraScope = universe.MapTransitions.SuppressCameraHandoff();
             try
@@ -313,6 +322,7 @@ namespace DeltaV
                     foreach (IntVec3 root in host.map.AllCells.OrderBy(cell =>
                         (new Vector2(cell.x + .5f, cell.z + .5f) - requestedPoint).sqrMagnitude))
                     {
+                        if (footprint.Any(offset => reserved.Contains(root + offset))) continue;
                         if (!GravshipInterop.CanDesignateRoot(designator, root,
                             preview.Bounds.Size, rotation).Accepted) continue;
                         return new LandingApproachController.DockingPlan(shuttle, host,
@@ -336,7 +346,7 @@ namespace DeltaV
         /// 单点）；起飞与停靠回落共用（§7.4「触发原版降落冷却」同入口）。
         /// </summary>
         public bool Launch(Building shuttleBody, FleetEventEnvelope cause = default,
-            bool automatic = false, Action<ShipBase> completed = null, bool fleetLaunch = false)
+            bool automatic = false, Action<ShipBase> completed = null)
         {
             CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
             CompLaunchable launchable = comp?.Launchable;
@@ -355,36 +365,40 @@ namespace DeltaV
                 return false;
             }
             DriveSubject identity = comp.Vessel.Identity;
+            if (pendingLaunches.ContainsKey(identity)) return false;
             int sourceId = host.objectId;
             int sourceVersion = host.RepresentationVersion;
-            universe.Controls.PrepareNonFoundationLaunch(comp.Vessel, automatic);
+            int taskRevision = comp.Vessel.Control.Revision;
             void Execute()
             {
+                if (!pendingLaunches.TryGetValue(identity, out Action pending) || pending != Execute) return;
+                pendingLaunches.Remove(identity);
                 SpaceObject currentHost = universe.ObjectById(sourceId);
                 ShipBase current = ShipRegistry.ShipByIdentity(identity);
                 if (currentHost?.RepresentationVersion != sourceVersion || currentHost.map != sourceMap
                     || !current.IsValid || current.Anchor != shuttleBody || current.Map != sourceMap
                     || current.CanDriveIn(currentHost)
-                    || fleetLaunch && !universe.FleetLaunchFollowers.CanLaunch(current, cause)) return;
+                    || automatic && current.Control.Revision != taskRevision) return;
                 if (!universe.ShipTransitions.CanDepart(current)) return;
-                if (LaunchNow((Building)current.Anchor, cause, out ShipBase launched))
+                if (LaunchNow((Building)current.Anchor, out ShipBase launched))
                     completed?.Invoke(launched);
             }
+            universe.Controls.PrepareNonFoundationLaunch(comp.Vessel, automatic);
+            pendingLaunches.Add(identity, Execute);
+            universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, identity,
+                traceId: cause.traceId, causeEventId: cause.eventId);
             if (universe.MapTransitions.IsActive) Execute();
             else universe.QueueMapTransition(Execute);
             return true;
         }
 
-        private bool LaunchNow(Building shuttleBody, FleetEventEnvelope cause,
-            out ShipBase launched)
+        private bool LaunchNow(Building shuttleBody, out ShipBase launched)
         {
             universe.MapTransitions.RequireActive(nameof(LaunchNow));
             launched = null;
             CompSpaceShuttle comp = shuttleBody?.TryGetComp<CompSpaceShuttle>();
             CompLaunchable launchable = comp?.Launchable;
             if (comp == null || launchable == null) return false;
-            universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, comp.Vessel.Identity,
-                traceId: cause.traceId, causeEventId: cause.eventId);
             // 统一起飞核心（§7.2「与船脱离同一套」）：TransferDomainToNewPocket 的舱体
             // 参数化调用——已装入的乘员/货物随舱体进入新口袋，地面物品按船体能力过滤；
             // 不搬基架（宿主甲板/屋顶原样保留）；聚焦交接由统一地图事务边界完成。

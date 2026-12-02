@@ -100,6 +100,7 @@ namespace DeltaV
             internal int targetId;
             internal int targetVersion;
             internal HardDockingDestination destination;
+            internal FleetNodeFacts fleetOrder;
             internal Func<SpacePose, SpacePose> reference;
             internal CompSpaceWeapon captureTether;
             internal int captureToken;
@@ -128,6 +129,12 @@ namespace DeltaV
                 SpaceObject source = universe.ObjectById(pair.Key);
                 SpaceObject target = universe.ObjectById(operation.targetId);
                 DriveSubject subject = DriveSubject.Of(operation.executor.Vessel);
+                if (operation.fleetOrder != null && (source?.RepresentationVersion != operation.sourceVersion
+                    || target?.RepresentationVersion != operation.targetVersion || target?.IsArchived == true))
+                {
+                    ReleaseArrival(source, operation, pair.Key, keepDestination: true);
+                    continue;
+                }
                 if (source == null || target == null || !ArrivalValid(source, operation)
                     || !universe.Autopilot.IsFollowing(subject, operation.reference))
                 {
@@ -206,8 +213,52 @@ namespace DeltaV
             => Engage(vessel, target, playerInitiated,
                 new HardDockingDestination(IntVec3.Invalid));
 
+        internal bool EngageFleet(ShipBase ship, SpaceObject target, Vector2? point)
+        {
+            if (ship.HardDockingExecutor == null || target?.map == null) return false;
+            return Engage(ship, CombatTarget.ForContainer(target, point), false,
+                new HardDockingDestination(IntVec3.Invalid),
+                ship.FleetCommand.FactsForCurrentNode());
+        }
+
+        internal bool ResumeFleetOrder(ShipBase ship)
+        {
+            FleetNodeFacts facts = ship.FleetCommand.nodeFacts;
+            if (facts == null || facts.dockObjectId <= 0 || facts.stateId != ship.FleetCommand.activeStateId)
+                return false;
+            SpaceObject target = universe.ObjectById(facts.dockObjectId);
+            if (target?.IsArchived == true) return true;
+            if (target?.map != null && target.map != ship.Map)
+            {
+                var plan = facts.dockRotation.IsValid ? new LandingApproachController.DockingPlan(
+                    PilotTarget.Of(ship), target, facts.sourceRoot, facts.dockCell, facts.dockRotation) : null;
+                var destination = new HardDockingDestination(facts.dockCell, plan, HardDockingCompletion.Arrival);
+                if (ship.HardDockingExecutor?.TargetStillValid(target, destination) == true &&
+                    Engage(ship, CombatTarget.ForContainer(target), false, destination, facts))
+                    return true;
+            }
+            facts.dockObjectId = 0;
+            return false;
+        }
+
+        internal void CancelFleetOrder(ShipBase ship)
+        {
+            SpaceObject own = universe.FrameOf(ship.Map);
+            if (own != null && active.TryGetValue(own.objectId, out Operation operation)
+                && operation.fleetOrder != null && operation.executor.Vessel.Identity == ship.Identity)
+                Cancel(own);
+        }
+
+        internal void ReleaseFleetRepresentation(ShipBase ship)
+        {
+            SpaceObject source = universe.FrameOf(ship.Map);
+            if (source != null && active.TryGetValue(source.objectId, out Operation operation)
+                && operation.fleetOrder != null && operation.executor.Vessel.Identity == ship.Identity)
+                ReleaseArrival(source, operation, source.objectId, keepDestination: true);
+        }
+
         private bool Engage(ShipBase vessel, CombatTarget target, bool playerInitiated,
-            HardDockingDestination destination)
+            HardDockingDestination destination, FleetNodeFacts fleetOrder = null)
         {
             IHardDockingExecutor executor = vessel?.HardDockingExecutor;
             SpaceObject source = vessel?.Map != null ? universe.FrameOf(vessel.Map) : null;
@@ -219,7 +270,10 @@ namespace DeltaV
             {
                 Vector2 point = target.MapPoint ?? SpaceTransform.UniverseToMapPoint(
                     resolved.Container, resolved.Container.map, resolved.Pose.position);
-                if (!executor.TryResolveTarget(resolved.Container, point, out destination)) return false;
+                bool selected = fleetOrder == null
+                    ? executor.TryResolveTarget(resolved.Container, point, out destination)
+                    : vessel.TryResolveFleetDock(universe, resolved.Container, point, out destination);
+                if (!selected) return false;
             }
             HardDockingCompletion completion = destination.completion ?? executor.Completion;
             if (completion == HardDockingCompletion.Arrival)
@@ -249,6 +303,15 @@ namespace DeltaV
                 : EngageArrival(source, operation);
             if (!engaged) return false;
             active[source.objectId] = operation;
+            if (fleetOrder != null && completion == HardDockingCompletion.Arrival)
+            {
+                var plan = destination.state as LandingApproachController.DockingPlan;
+                fleetOrder.dockObjectId = resolved.Container.objectId;
+                fleetOrder.dockCell = destination.cell;
+                fleetOrder.dockRotation = plan?.landingRotation ?? Rot4.Invalid;
+                fleetOrder.sourceRoot = plan?.sourceRoot ?? IntVec3.Invalid;
+                operation.fleetOrder = fleetOrder;
+            }
             if (operation.completion == HardDockingCompletion.Arrival)
                 executor.NotifyHardDockingActive(true);
             Messages.Message("DeltaV_HardDockEngaged".Translate(resolved.Container.label),
@@ -264,7 +327,11 @@ namespace DeltaV
             universe.Autopilot.NavigateToReference(subject, operation.reference,
                 () => ArrivalValid(source, operation),
                 () => CompleteArrival(source.objectId, operation),
-                _ => Cancel(source),
+                _ =>
+                {
+                    if (active.TryGetValue(source.objectId, out Operation current) && current == operation)
+                        Cancel(source);
+                },
                 arrivalVelocityTolerance: operation.executor.ArrivalVelocityTolerance,
                 arrivalApproachSpeed: operation.executor.ArrivalApproachSpeed);
             return universe.Autopilot.IsFollowing(subject, operation.reference);
@@ -315,7 +382,8 @@ namespace DeltaV
             else ReleaseArrival(source, operation, sourceId);
         }
 
-        private void ReleaseArrival(SpaceObject source, Operation operation, int sourceId = 0)
+        private void ReleaseArrival(SpaceObject source, Operation operation, int sourceId = 0,
+            bool keepDestination = false)
         {
             if (sourceId == 0) sourceId = source?.objectId ?? 0;
             universe.Autopilot.DetachReference(DriveSubject.Of(operation.executor.Vessel),
@@ -323,7 +391,10 @@ namespace DeltaV
             if (operation.captureToken > 0)
                 universe.TractorLinks.CancelDocking(sourceId, operation.captureToken);
             if (active.TryGetValue(sourceId, out Operation current) && current == operation)
+            {
                 active.Remove(sourceId);
+                if (!keepDestination && operation.fleetOrder != null) operation.fleetOrder.dockObjectId = 0;
+            }
             operation.executor.NotifyHardDockingActive(false);
         }
 

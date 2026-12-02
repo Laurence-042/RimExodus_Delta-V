@@ -89,6 +89,8 @@
   <DeltaV_FleetEnum_Any>任一满足</DeltaV_FleetEnum_Any>
   <DeltaV_FleetEnum_TargetReleased>指定目标发出释放命令</DeltaV_FleetEnum_TargetReleased>
   <DeltaV_FleetEnum_TargetRecalled>指定目标发出回收命令</DeltaV_FleetEnum_TargetRecalled>
+  <DeltaV_FleetEnum_TargetLaunchRequested>指定目标请求起飞</DeltaV_FleetEnum_TargetLaunchRequested>
+  <DeltaV_FleetEnum_TargetDocked>指定目标完成停靠</DeltaV_FleetEnum_TargetDocked>
   <DeltaV_FleetEnum_TargetHostileDetected>指定目标遇敌</DeltaV_FleetEnum_TargetHostileDetected>
   <DeltaV_FleetEnum_TargetDangerCleared>指定目标脱离危险</DeltaV_FleetEnum_TargetDangerCleared>
   <DeltaV_FleetEnum_CargoAbove>货物存量达到或高于阈值</DeltaV_FleetEnum_CargoAbove>

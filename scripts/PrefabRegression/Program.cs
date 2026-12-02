@@ -31,8 +31,8 @@ internal static class Program
         };
         try
         {
-            if (args.Length == 1) Run();
-            else RunContent(args.Skip(1).ToArray());
+            if (args.Length == 2) Run(args[1]);
+            else RunContent(args.Skip(2).ToArray());
             Console.WriteLine($"PASS {checks} prefab checks (production DLL + vanilla Scribe)");
             return 0;
         }
@@ -359,10 +359,12 @@ internal static class Program
             "prefab loading contains no UUID validation gate");
     }
 
-    static void Run()
+    static void Run(string gameRoot)
     {
         using var logLock = Log.LockMessages();
         PrepareNativeFixture();
+        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
+        NoErrors("native storage fixture");
         StablePrefabUuids();
         ImportMissingDefs();
         PlantGrowerContents();
@@ -444,13 +446,90 @@ internal static class Program
             } });
         StrategyOf(b).fireRules.Add(
             new CombatStrategyRule { name = "finish", finishingWeight = 4f });
+        var sourceShip = a.GetComp<CompSpaceShuttle>().Vessel;
+        sourceShip.FleetCommand.behavior = new FleetBehaviorGraph
+        {
+            initialStateId = "waiting",
+            states = new List<FleetBehaviorState> {
+                new FleetBehaviorState { id = "waiting" }, new FleetBehaviorState { id = "boarding" } }
+        };
+        sourceShip.FleetCommand.activeStateId = "boarding";
+        FieldInfo factsField = AccessTools.Field(typeof(FleetCommandState), "nodeFacts");
+        object facts = AccessTools.Method(typeof(FleetCommandState), "FactsForCurrentNode")
+            .Invoke(sourceShip.FleetCommand, null);
+        var hold = new SpacePose(UnityEngine.Vector3.forward, .375f);
+        var berth = new IntVec3(17, 0, 9);
+        var sourceRoot = new IntVec3(3, 0, 2);
+        var savedFacts = new Dictionary<string, object> {
+            { "stateId", "boarding" }, { "hasHoldPose", true }, { "holdPose", hold },
+            { "dockObjectId", 4711 }, { "dockCell", berth }, { "dockRotation", Rot4.West },
+            { "sourceRoot", sourceRoot } };
+        foreach (var value in savedFacts)
+            AccessTools.Field(factsField.FieldType, value.Key).SetValue(facts, value.Value);
+        bool HasOriginalFacts(ShipBase ship) => factsField.GetValue(ship.FleetCommand) is object loaded
+            && savedFacts.All(value => Equals(value.Value,
+                AccessTools.Field(factsField.FieldType, value.Key).GetValue(loaded)));
+        var cargo = VanillaGameFixture.Cargo;
+        var waiting = sourceShip.FleetCommand.behavior.State("waiting").config.cargoFilter;
+        var boarding = sourceShip.FleetCommand.behavior.State("boarding").config.cargoFilter;
+        boarding.GetStoreSettings().filter.SetAllow(cargo, false);
+        bool CargoRulesPreserved(ShipBase ship) =>
+            ship.FleetCommand.behavior.State("waiting").config.cargoFilter.GetStoreSettings().filter.Allows(cargo)
+            && !ship.FleetCommand.behavior.State("boarding").config.cargoFilter.GetStoreSettings().filter.Allows(cargo);
+        Check(waiting.GetStoreSettings().filter.Allows(cargo) && !boarding.GetStoreSettings().filter.Allows(cargo),
+            "fleet nodes can inherit and override the native default cargo filter independently");
+        FieldInfo task = AccessTools.Field(typeof(ShipControlState), "task");
+        task.SetValue(sourceShip.Control, Enum.Parse(task.FieldType, "Fleet"));
+        var secondShip = b.GetComp<CompSpaceShuttle>().Vessel;
+        FieldInfo navigation = AccessTools.Field(typeof(ShipControlState), "navigationTarget");
+        var waypoint = Activator.CreateInstance(navigation.FieldType);
+        FieldInfo reference = AccessTools.Field(navigation.FieldType, "ReferenceObjectId");
+        reference.SetValue(waypoint, 4711);
+        navigation.SetValue(secondShip.Control, waypoint);
+        task.SetValue(secondShip.Control, Enum.Parse(task.FieldType, "Navigate"));
         var twoShipEntries = new List<MapPrefabThingEntry>
         {
             new MapPrefabThingEntry { def = strategyDef, stateXml = (string)Call("Capture", a) },
             new MapPrefabThingEntry { def = strategyDef, stateXml = (string)Call("Capture", b) }
         };
+        var originals = new List<Thing> { a, b };
+        string savePath = Path.Combine(AppContext.BaseDirectory, "ship-orders.xml");
+        Scribe.saver.InitSaving(savePath, "fixture");
+        Scribe_Collections.Look(ref originals, "ships", LookMode.Deep);
+        Scribe.saver.FinalizeSaving();
+        List<Thing> restoredShips = null;
+        Scribe.loader.InitLoading(savePath);
+        Scribe_Collections.Look(ref restoredShips, "ships", LookMode.Deep);
+        Scribe.loader.FinalizeLoading();
+        var ordinary = restoredShips.Select(t => t.TryGetComp<CompSpaceShuttle>().Vessel).ToArray();
+        Check(HasOriginalFacts(ordinary[0]), "ordinary Scribe preserves the confirmed berth and hold pose");
+        Check(CargoRulesPreserved(ordinary[0]) && ordinary[0].FleetCommand.activeStateId == "boarding"
+            && task.GetValue(ordinary[0].Control).ToString() == "Fleet"
+            && task.GetValue(ordinary[1].Control).ToString() == "Navigate"
+            && Equals(reference.GetValue(navigation.GetValue(ordinary[1].Control)), 4711),
+            "ordinary Scribe restores both the active fleet node and a confirmed navigation target");
+        foreach (var entry in twoShipEntries)
+            AccessTools.Method(exportBackend, "OmitInstanceOrders").Invoke(null, new object[] { entry });
+        var exported = new System.Xml.XmlDocument();
+        exported.LoadXml(twoShipEntries[0].stateXml);
+        Check(exported.SelectSingleNode("/*/fleetCommand/behavior/initialStateId")?.InnerText == "waiting"
+            && exported.SelectSingleNode("/*/control/task|/*/fleetCommand/activeStateId|/*/fleetCommand/nodeFacts") == null
+            && sourceShip.FleetCommand.activeStateId == "boarding" && HasOriginalFacts(sourceShip)
+            && task.GetValue(sourceShip.Control).ToString() == "Fleet",
+            "prefab XML preserves the initial state and omits the running orders without mutating the source");
+        exported.LoadXml(twoShipEntries[1].stateXml);
+        Check(exported.SelectSingleNode("/*/control/task|/*/control/navigationTarget") == null
+            && ReferenceEquals(navigation.GetValue(secondShip.Control), waypoint)
+            && task.GetValue(secondShip.Control).ToString() == "Navigate",
+            "export omits the source waypoint while the original ship keeps navigating");
         var pairOne = Instantiate(twoShipEntries).Cast<ThingWithComps>().ToList();
         var pairTwo = Instantiate(twoShipEntries).Cast<ThingWithComps>().ToList();
+        Check(new[] { pairOne[0], pairTwo[0] }.All(anchor =>
+            CargoRulesPreserved(anchor.GetComp<CompSpaceShuttle>().Vessel)
+            && factsField.GetValue(anchor.GetComp<CompSpaceShuttle>().Vessel.FleetCommand) == null
+            && anchor.GetComp<CompSpaceShuttle>().Vessel.FleetCommand.activeStateId == "waiting"
+            && task.GetValue(anchor.GetComp<CompSpaceShuttle>().Vessel.Control).ToString() == "Drift"),
+            "two independent prefab instances begin at the graph initial state without a prior task");
         Check(pairOne.Count == 2 && pairTwo.Count == 2
             && StrategyOf(pairOne[0]).name == "heavy cruiser"
             && StrategyOf(pairOne[1]).name == "interceptor"

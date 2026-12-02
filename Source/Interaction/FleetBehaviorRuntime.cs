@@ -16,15 +16,14 @@ namespace DeltaV
         private DriveSubject threat;
         private FleetEventEnvelope cause;
         private bool active;
-        private SpacePose? holdPose;
-        private string holdStateId;
+        private FleetBehaviorGraph boundGraph;
 
         internal FleetBehaviorRuntime(UniverseManager universe, DriveSubject subject)
         {
             this.universe = universe;
             this.subject = subject;
             signals = new FleetBehaviorSignalService(universe, universe.FleetEvents, subject, Leader,
-                CurrentFact, Transitioned);
+                CurrentFact, Transitioned, OnLeaderAction);
         }
 
         internal bool Eligible => command?.enabled == true && Leader().key > 0;
@@ -45,7 +44,10 @@ namespace DeltaV
             DriveSubject leader = Leader();
             if (ReferenceEquals(next, command) && boundRevision == next.revision
                 && boundLeader == leader) return;
+            if (active && boundGraph != null && (!next.enabled || boundGraph != next.behavior || boundLeader != leader))
+                CancelNodeActions(ship);
             command = next;
+            boundGraph = next.behavior;
             if (command.behavior == null)
             {
                 boundRevision = command.revision;
@@ -66,24 +68,25 @@ namespace DeltaV
             if (active == value) return;
             active = value;
             if (active) RebindActive(ship, Leader());
-            else Deactivate(ship);
+            else
+            {
+                CancelNodeActions(ship);
+                Deactivate(ship);
+            }
         }
 
         internal void Decide(ShipBase ship)
         {
             Bind(ship);
             if (!Automatic || !ship.IsValid) return;
-            FleetAutomaticExecution.Apply(universe, ship,
-                command.behavior.State(command.activeStateId), hostile, threat, cause, HoldPose(ship));
+            ApplyCurrent(cause);
         }
 
         private void RebindActive(ShipBase ship, DriveSubject leader)
         {
             RebindContext(leader);
             signals.Bind(command);
-            FleetBehaviorState state = command.behavior.State(command.activeStateId);
-            CaptureHold(ship, state);
-            FleetAutomaticExecution.Apply(universe, ship, state, hostile, threat, cause, holdPose);
+            ApplyCurrent(cause);
         }
 
         private void Deactivate(ShipBase ship)
@@ -92,8 +95,6 @@ namespace DeltaV
             foreach (IDisposable subscription in contextSubscriptions) subscription.Dispose();
             contextSubscriptions.Clear();
             signals.Bind(null);
-            holdPose = null;
-            holdStateId = null;
             hostile = false;
             threat = default;
             cause = default;
@@ -104,25 +105,12 @@ namespace DeltaV
                 universe.Autopilot.Detach(subject, "fleet behavior inactive");
         }
 
-        private SpacePose? HoldPose(ShipBase ship)
+        private void CancelNodeActions(ShipBase ship)
         {
-            FleetBehaviorState state = command?.behavior?.State(command.activeStateId);
-            CaptureHold(ship, state);
-            return holdPose;
-        }
-
-        private void CaptureHold(ShipBase ship, FleetBehaviorState state)
-        {
-            if (state?.config?.movement != FleetMovementMode.Stay)
-            {
-                holdPose = null;
-                holdStateId = null;
-                return;
-            }
-            if (holdPose.HasValue && holdStateId == state.id) return;
-            SpaceObject own = ship?.IsValid == true ? universe.FrameOf(ship.Map) : null;
-            holdPose = own?.pose;
-            holdStateId = state.id;
+            if (ship?.IsValid != true) return;
+            ship.CancelFleetLaunch(universe);
+            universe.HardDocking.CancelFleetOrder(ship);
+            ship.FleetCommand.nodeFacts = null;
         }
 
         private DriveSubject Leader() => universe.Fleets.TryGetParent(subject, out DriveSubject parent)
@@ -138,13 +126,9 @@ namespace DeltaV
                 FleetEventKind.DangerCleared, subject, OnDangerCleared));
             if (leader.key <= 0) return;
             contextSubscriptions.Add(universe.FleetEvents.Subscribe(
-                FleetEventKind.LaunchRequested, leader, ApplyCurrent));
-            contextSubscriptions.Add(universe.FleetEvents.Subscribe(
                 FleetEventKind.HostileDetected, leader, OnHostile));
             contextSubscriptions.Add(universe.FleetEvents.Subscribe(
                 FleetEventKind.DangerCleared, leader, OnDangerCleared));
-            contextSubscriptions.Add(universe.FleetEvents.Subscribe(
-                FleetEventKind.DockingCompleted, leader, OnLeaderDock));
         }
 
         private bool CurrentFact(FleetBehaviorCondition condition)
@@ -185,21 +169,15 @@ namespace DeltaV
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
             FleetBehaviorState state = command?.behavior?.State(command.activeStateId);
             if (active && ship.IsValid && state != null)
-                FleetAutomaticExecution.Apply(universe, ship, state,
-                    hostile, threat, evt, HoldPose(ship));
+                universe.Controls.ForFleetCommand(ship)?.ApplyFleetState(state, hostile, threat, evt);
         }
 
-        private void OnLeaderDock(FleetEventEnvelope evt)
+        private void OnLeaderAction(FleetEventEnvelope evt)
         {
-            if (evt.subject != Leader()) return;
-            FleetBehaviorState state = command?.behavior?.State(command.activeStateId);
-            if (state?.config?.docking != FleetDockingMode.FollowLeaderDocking) return;
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
-            SpaceObject target = universe.ObjectById(evt.targetObjectId) ?? evt.target.Resolve(universe);
-            if (ShipControlService.FleetSelected(ship) && ship.HasActiveRepresentation
-                && target != null && ship is ShuttleShip or PawnSpaceflightShip)
-                universe.HardDocking.Engage(ship,
-                    CombatTarget.ForContainer(target, evt.hasPoint ? evt.point : null), false);
+            ShipController controller = universe.Controls.ForFleetCommand(ship);
+            if (evt.kind == FleetEventKind.LaunchRequested) controller?.RequestFleetLaunch(evt);
+            else controller?.FollowLeaderDock(evt);
         }
 
         private void Transitioned(FleetBehaviorState previous, FleetBehaviorState next,
@@ -207,13 +185,11 @@ namespace DeltaV
         {
             boundRevision = command.revision;
             cause = evt;
-            CaptureHold(ShipRegistry.ShipByIdentity(subject), next);
+            CancelNodeActions(ShipRegistry.ShipByIdentity(subject));
             if (DeltaVLog.Enabled(DeltaVLogModule.Fleet))
                 DeltaVLog.Message(DeltaVLogModule.Fleet,
                     $"transition trace={evt.traceId} cause={evt.eventId} subject={subject} from={previous.id} to={next.id}");
-            ShipBase ship = ShipRegistry.ShipByIdentity(subject);
-            if (active && ship.IsValid)
-                FleetAutomaticExecution.Apply(universe, ship, next, hostile, threat, evt, holdPose);
+            ApplyCurrent(evt);
         }
 
         public void Dispose()

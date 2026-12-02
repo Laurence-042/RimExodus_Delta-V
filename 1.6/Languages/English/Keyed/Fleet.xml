@@ -89,6 +89,8 @@
   <DeltaV_FleetEnum_Any>Any</DeltaV_FleetEnum_Any>
   <DeltaV_FleetEnum_TargetReleased>Designated target requests release</DeltaV_FleetEnum_TargetReleased>
   <DeltaV_FleetEnum_TargetRecalled>Designated target requests recall</DeltaV_FleetEnum_TargetRecalled>
+  <DeltaV_FleetEnum_TargetLaunchRequested>Designated target requests launch</DeltaV_FleetEnum_TargetLaunchRequested>
+  <DeltaV_FleetEnum_TargetDocked>Designated target completes docking</DeltaV_FleetEnum_TargetDocked>
   <DeltaV_FleetEnum_TargetHostileDetected>Designated target detects a hostile</DeltaV_FleetEnum_TargetHostileDetected>
   <DeltaV_FleetEnum_TargetDangerCleared>Designated target clears danger</DeltaV_FleetEnum_TargetDangerCleared>
   <DeltaV_FleetEnum_CargoAbove>Cargo amount at or above threshold</DeltaV_FleetEnum_CargoAbove>

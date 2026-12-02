@@ -133,28 +133,26 @@ namespace DeltaV
             return PlanarGeometry.HullDistance(PlanarGeometry.ConvexHull(corners), rectangle) <= 0.001f;
         }
 
-        private void StopControls(IEnumerable<ShipBase> ships)
-        {
-            foreach (ShipBase ship in ships)
-            {
-                universe.Controls.PlayerFor(ship)?.ReplaceAutoTask(PlayerAutoTaskKind.Drift);
-                universe.Autopilot.Detach(ship.Identity, "EVA started");
-            }
-            universe.Pilot.Exit(universe);
-        }
-
         // The caller validates the frozen placement with LandingSiteStillValid before entering this transfer.
         internal bool Dock(PilotTarget target, LandingApproachController.DockingPlan placement)
         {
             Action dockCommitted = universe.Missions.BeginDock(target.Identity, placement.targetMap);
-            StopControls(new[] { target.Vessel });
             var handoff = universe.ShipTransitions.CaptureDockingFocusHandoff(universe, target.Map, placement.targetMap);
             Gravship captured = universe.ShipTransitions.CaptureDockingTargetForCompletion(target, out var cells, out bool terrain);
             if (captured == null) return false;
             captured.Rotation = placement.landingRotation;
-            if (!universe.ShipTransitions.CompleteTransferIntoHost(universe, target, captured, cells, terrain,
-                placement.targetMap, placement.landingCell, placement.landingRotation, placement.structureId, out Map source)) return false;
+            SpaceObject origin = universe.FrameOf(target.Map);
             SpaceObject host = universe.FrameOf(placement.targetMap);
+            ShipControlState control = target.Vessel.Control;
+            universe.Controls.DeactivateRepresentation(target.Identity, target.Map);
+            if (!universe.ShipTransitions.CompleteTransferIntoHost(universe, target, captured, cells, terrain,
+                placement.targetMap, placement.landingCell, placement.landingRotation, placement.structureId, out Map source))
+            {
+                universe.Controls.NotifyRepresentationReady(origin);
+                return false;
+            }
+            if (host != null && control.syncTarget?.hostId == host.objectId)
+                control.End(PlayerAutoTaskKind.Sync);
             universe.FleetEvents.Publish(FleetEventKind.DockingCompleted, target.Identity,
                 host?.PrimaryDriver ?? default, representationVersion: host?.RepresentationVersion ?? 0,
                 point: new Vector2(placement.landingCell.x + .5f, placement.landingCell.z + .5f),
@@ -240,7 +238,10 @@ namespace DeltaV
             MapSpaceObject work = destination.container;
             var handoff = universe.ShipTransitions.CaptureDockingFocusHandoff(universe, Find.CurrentMap, workmap);
             using var structureChanges = universe.ShipStructure.BeginChanges();
-            StopControls(moves.SelectMany(m => m.ships));
+            ShipControlState control = target.Vessel.Control;
+            foreach (ContentMove move in moves)
+                foreach (ShipBase ship in move.ships)
+                    universe.Controls.DeactivateRepresentation(ship.Identity, move.source.map);
             universe.ShipTransitions.RegisterDockingCleanup(workmap);
             foreach (ContentMove move in moves) universe.ShipTransitions.RegisterDockingCleanup(move.source.map);
             try
@@ -279,6 +280,7 @@ namespace DeltaV
                     failedTransfers = null;
                     foreach (ContentMove move in moves) universe.ShipTransitions.FinishDockingCleanup(move.source.map);
                     universe.ShipTransitions.FinishDockingCleanup(workmap);
+                    foreach (ContentMove move in moves) universe.Controls.NotifyRepresentationReady(move.source);
                 }
                 catch (Exception restoreError)
                 {
@@ -289,6 +291,8 @@ namespace DeltaV
                 return;
             }
             destination.Commit();
+            if (host != null && control.syncTarget?.hostId == host.objectId)
+                control.End(PlayerAutoTaskKind.Sync);
             universe.ShipTransitions.FinishDockingCleanup(workmap);
             foreach (ContentMove move in moves) universe.ShipTransitions.FinishDockingCleanup(move.source.map);
             universe.ShipTransitions.ApplyDockingFocusHandoff(universe, handoff);

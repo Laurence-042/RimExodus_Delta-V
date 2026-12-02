@@ -1,6 +1,6 @@
 ﻿param([string]$GameRoot, [string]$HarmonyPath, [string]$ProductionDll, [string]$OutputRoot, [switch]$HullCollisionPerformance, [switch]$AimInputOnly, [switch]$PlayerFlightOnly,
       [switch]$SalvageOnly, [switch]$DrivePerformanceOnly, [switch]$ProjectileOnly, [switch]$ArchiveRecoveryOnly,
-      [switch]$DockingOnly, [switch]$NpcOnly, [switch]$ProjectileFullOnly, [switch]$HullContactOnly, [switch]$SeparationOnly,
+      [switch]$DockingOnly, [switch]$FleetOnly, [switch]$NpcOnly, [switch]$ProjectileFullOnly, [switch]$HullContactOnly, [switch]$SeparationOnly,
       [switch]$ThrusterPauseOnly, [switch]$TractorOnly, [switch]$EvaOnly, [switch]$PawnSpaceflightOnly, [switch]$GlobeOnly, [switch]$CombatManeuverOnly, [switch]$EngagementBaseline, [switch]$EngagementRegression, [switch]$EngagementBattle, [switch]$AutoVolleyOnly,
       [ValidateSet('Count', 'Time', 'Parity')][string]$StaticEngagement,
       [ValidateSet('Normal', 'Dense')][string]$StaticScene = 'Normal',
@@ -315,11 +315,12 @@ foreach ($name in @('AdaptiveStorageFramework', '1ITransformable')) {
 Copy-Item -LiteralPath $HarmonyPath -Destination $out -Force
 foreach ($name in @('Assembly-CSharp.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.IMGUIModule.dll', 'DeltaV.dll', 'RimExodus.Maps.dll', '0Harmony.dll')) { $lines += '/r:"' + "$out/$name" + '"' }
 $lines += Get-ChildItem $PSScriptRoot -Filter '*.cs' | ForEach-Object { '"' + $_.FullName + '"' }
+$lines += '"' + "$repo/scripts/Shared/VanillaGameFixture.cs" + '"'
 $lines | Set-Content -LiteralPath "$out/build.rsp"
 & dotnet "$($sdkVersion.FullName)/Roslyn/bincore/csc.dll" /noconfig "@$out/build.rsp"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 '{"runtimeOptions":{"tfm":"net8.0","framework":{"name":"Microsoft.NETCore.App","version":"8.0.0"}}}' | Set-Content -LiteralPath "$out/NpcRetreatRegression.runtimeconfig.json"
-$regressionArguments = @($managed)
+$regressionArguments = @($managed, $GameRoot)
 if ($Mothership) { $regressionArguments += @('--mothership-engagement', $GameRoot, $out) }
 if ($CombatManeuverOnly) { $regressionArguments += '--combat-maneuver-only' }
 if ($HullContactOnly) { $regressionArguments += '--hull-contact-only' }
@@ -350,6 +351,7 @@ if ($ThrusterPauseOnly) { $regressionArguments += '--thruster-pause-only' }
 if ($EvaOnly) { $regressionArguments += '--eva-only' }
 if ($TractorOnly) { $regressionArguments += '--tractor-only' }
 if ($PawnSpaceflightOnly) { $regressionArguments += '--pawn-spaceflight-only' }
+if ($FleetOnly) { $regressionArguments += '--fleet-only' }
 if ($Mothership -in @('Experiment','AimRefresh')) {
     $modes = if ($Mothership -eq 'AimRefresh') { @('topology','aim-cause','health','production','heading') } else { @('health','production','heading') }
     foreach ($mode in $modes) {

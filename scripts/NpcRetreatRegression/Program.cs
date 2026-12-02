@@ -25,7 +25,7 @@ internal static partial class Program
             string path = Path.Combine(args[0], name.Name + ".dll");
             return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
         };
-        try { Run(args.Contains("--aim-input-only"), args.Contains("--player-flight-only"), args.Contains("--salvage-only"),
+        try { Run(args[1], args.Contains("--aim-input-only"), args.Contains("--player-flight-only"), args.Contains("--salvage-only"),
             args.Contains("--drive-performance-only"), args.Contains("--projectile-only"), args.Contains("--archive-recovery-only"),
             args.Contains("--docking-only"), args.Contains("--npc-only"), args.Contains("--projectile-full-only"));
             Console.WriteLine($"PASS {checks} regression checks (production DLL)"); return 0; }
@@ -59,7 +59,7 @@ internal static partial class Program
     static SpaceObject Home(UniverseManager universe, SpaceObject own, Faction faction) =>
         (SpaceObject)Call(universe.NpcShips, "ResolveRetreatHome", own, faction);
 
-    static void Run(bool aimInputOnly, bool playerFlightOnly, bool salvageOnly, bool drivePerformanceOnly, bool projectileOnly,
+    static void Run(string gameRoot, bool aimInputOnly, bool playerFlightOnly, bool salvageOnly, bool drivePerformanceOnly, bool projectileOnly,
         bool archiveRecoveryOnly, bool dockingOnly, bool npcOnly, bool projectileFullOnly)
     {
         // Vanilla log rendering needs Unity; all assertions and production control paths remain active.
@@ -77,6 +77,7 @@ internal static partial class Program
         world.worldObjects = new WorldObjectsHolder();
         Set(game, "worldInt", world);
         Current.Game = game;
+        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
         new HarmonyLib.Harmony("DeltaV.Regression.FixtureBuildingStats").Patch(
             HarmonyLib.AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)),
             prefix: new HarmonyLib.HarmonyMethod(typeof(Program), nameof(FixtureBuildingMaxHitPoints)));
@@ -132,6 +133,8 @@ internal static partial class Program
         { CheckTractorControl(universe, faction, other); CheckPlacementGeometry(); CheckSmallScaleMovement(); return; }
         if (Environment.GetCommandLineArgs().Contains("--pawn-spaceflight-only"))
         { CheckPawnSpaceflight(universe); return; }
+        if (Environment.GetCommandLineArgs().Contains("--fleet-only"))
+        { CheckShipControlSlots(universe, faction, other); CheckFleetState(universe, faction, other); return; }
         if (Environment.GetCommandLineArgs().Contains("--thruster-pause-only"))
         {
             CheckDriveExecutionReuse(faction); return;

@@ -3,6 +3,7 @@ using System.Linq;
 using RimWorld;
 using UnityEngine;
 using Verse;
+using Verse.AI;
 
 namespace DeltaV
 {
@@ -243,8 +244,39 @@ namespace DeltaV
         public override SpaceObjectTag RolesIn(SpaceObject container) => SpaceObjectTag.Ship | SpaceObjectTag.Personnel;
         public override ShipTransferSpec Transfer => new ShipTransferSpec(null, null, 0, false, pawn);
         public override bool MoveColocatedItems => false;
-        internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause) =>
-            universe.FleetLaunchFollowers.RequestPersonnel(this, cause);
+        internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause)
+        {
+            if (HasActiveRepresentation || pawn?.CurJob?.def == DeltaVDefOf.DeltaV_FleetPersonnelExit
+                || pawn?.jobs?.jobQueue.Any(q => q.job.def == DeltaVDefOf.DeltaV_FleetPersonnelExit) == true) return;
+            if (pawn?.Spawned != true || pawn.Dead || pawn.Downed || pawn.HarmedByVacuum
+                || pawn.carryTracker?.CarriedThing != null || pawn.CurJob?.playerForced == true
+                || pawn.jobs.jobQueue.AnyPlayerForced || !PawnSpaceflightSnapshot.HasMobilityApparel(pawn))
+            {
+                FleetLaunchBlocked(universe, cause, "personnel unavailable for launch");
+                return;
+            }
+            if (!PersonnelAccess.TryFindReachableExit(pawn, out PersonnelExitSite exit))
+            {
+                FleetLaunchBlocked(universe, cause, "no reachable personnel exit");
+                return;
+            }
+            Job job = JobMaker.MakeJob(DeltaVDefOf.DeltaV_FleetPersonnelExit, exit.cell);
+            if (pawn.jobs.TryTakeOrderedJob(job, JobTag.Misc))
+                universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, Identity,
+                    traceId: cause.traceId, causeEventId: cause.eventId);
+            else
+                FleetLaunchBlocked(universe, cause, "personnel job refused");
+        }
+
+        internal override void CancelFleetLaunch(UniverseManager universe)
+        {
+            var jobs = pawn?.jobs;
+            if (jobs == null || DeltaVDefOf.DeltaV_FleetPersonnelExit == null) return;
+            foreach (QueuedJob pending in jobs.jobQueue.Where(q => q.job.def == DeltaVDefOf.DeltaV_FleetPersonnelExit).ToList())
+                jobs.jobQueue.Extract(pending.job)?.Cleanup(pawn, false);
+            if (pawn.CurJob?.def == DeltaVDefOf.DeltaV_FleetPersonnelExit)
+                jobs.EndCurrentJob(JobCondition.InterruptForced);
+        }
         public override bool IsPersonnel => true;
         internal override IHardDockingExecutor HardDockingExecutor => this;
         public override bool RequiresHeadingAlignment => false;

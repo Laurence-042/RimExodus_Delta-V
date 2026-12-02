@@ -246,8 +246,7 @@ namespace DeltaV
         {
             Release(universe, owner);
             ShipBase ship = ShipRegistry.ShipByIdentity(owner);
-            if (ship.IsValid && ship.Control.task == PlayerAutoTaskKind.Sync)
-                ship.Control.Select(PlayerAutoTaskKind.Drift);
+            if (ship.IsValid) ship.Control.End(PlayerAutoTaskKind.Sync);
         }
 
         public void ResetFlow(UniverseManager universe)

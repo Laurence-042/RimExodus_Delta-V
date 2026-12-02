@@ -155,8 +155,7 @@ namespace DeltaV
         {
             StopSteeringFor(subject);
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
-            if (ship.IsValid && ship.Control.task == PlayerAutoTaskKind.SoftDock)
-                ship.Control.Select(PlayerAutoTaskKind.Drift);
+            if (ship.IsValid) ship.Control.End(PlayerAutoTaskKind.SoftDock);
         }
 
         internal void StopSteeringFor(DriveSubject subject)

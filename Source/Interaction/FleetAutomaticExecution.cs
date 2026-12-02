@@ -5,19 +5,31 @@ namespace DeltaV
 {
     internal static class FleetAutomaticExecution
     {
-        internal static void Apply(UniverseManager universe, ShipBase ship, FleetBehaviorState state,
-            bool hostile, DriveSubject threat, FleetEventEnvelope cause, SpacePose? holdPose)
+        internal static void Apply(UniverseManager universe, ShipController controller, FleetBehaviorState state,
+            bool hostile, DriveSubject threat, FleetEventEnvelope cause)
         {
+            ShipBase ship = controller.Runtime.Vessel;
             if (universe == null || !ship.IsValid || state?.config == null) return;
             if (!ShipControlService.FleetSelected(ship)) return;
             FleetBehaviorConfig config = state.config;
             if (!ship.HasActiveRepresentation || !ship.CanDriveIn(universe.FrameOf(ship.Map)))
             {
-                universe.FleetLaunchFollowers.Request(ship, cause);
+                if (config.launch == FleetLaunchMode.LaunchImmediately) controller.RequestFleetLaunch(cause);
                 return;
             }
             SpaceObject own = universe.FrameOf(ship.Map);
-            if (universe.HardDocking.IsActive(own))
+            SpacePose? holdPose = null;
+            if (config.movement == FleetMovementMode.Stay && own != null)
+            {
+                FleetNodeFacts facts = ship.FleetCommand.FactsForCurrentNode();
+                if (!facts.hasHoldPose)
+                {
+                    facts.holdPose = own.pose;
+                    facts.hasHoldPose = true;
+                }
+                holdPose = facts.holdPose;
+            }
+            if (universe.HardDocking.IsActive(own) || universe.HardDocking.ResumeFleetOrder(ship))
             {
                 universe.FleetMining.Release(ship.Identity);
                 universe.FleetMining.ReleaseCollection(ship.Identity);
@@ -39,7 +51,7 @@ namespace DeltaV
                     is SpaceObject dockingTarget
                 && own != null && dockingTarget != own)
             {
-                universe.HardDocking.Engage(ship, CombatTarget.ForContainer(dockingTarget), false);
+                universe.HardDocking.EngageFleet(ship, dockingTarget, null);
                 LogIntent(ship, state, "docking", cause);
                 return;
             }
@@ -77,8 +89,7 @@ namespace DeltaV
             switch (response)
             {
                 case FleetHostileResponse.DockToTarget:
-                    return configuredTarget != null && universe.HardDocking.Engage(ship,
-                        CombatTarget.ForContainer(configuredTarget), false);
+                    return configuredTarget != null && universe.HardDocking.EngageFleet(ship, configuredTarget, null);
                 case FleetHostileResponse.Flee:
                     if (own == null || threatObject == null) return false;
                     Vector2 away = -OrbitSphere.Offset(own.pose.position, threatObject.pose.position).normalized;

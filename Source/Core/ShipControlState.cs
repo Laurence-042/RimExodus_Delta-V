@@ -104,14 +104,23 @@ namespace DeltaV
         internal PlayerNavigationTarget navigationTarget;
         internal SoftDockTarget softDockTarget;
         public bool collisionAvoidance = true;
+        internal int Revision { get; private set; }
 
         internal void Select(PlayerAutoTaskKind next, PlayerNavigationTarget navigation = default,
             SyncTarget sync = null, SoftDockTarget dock = null)
         {
+            Revision++;
             task = next;
             navigationTarget = next == PlayerAutoTaskKind.Navigate ? navigation : default;
             syncTarget = next == PlayerAutoTaskKind.Sync ? sync : null;
             softDockTarget = next == PlayerAutoTaskKind.SoftDock ? dock : null;
+        }
+
+        internal bool End(PlayerAutoTaskKind expected)
+        {
+            if (task != expected) return false;
+            Select(PlayerAutoTaskKind.Drift);
+            return true;
         }
 
         internal void ValidateLoadedTargets(UniverseManager universe)

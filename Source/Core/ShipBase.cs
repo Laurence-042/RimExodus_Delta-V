@@ -110,8 +110,19 @@ namespace DeltaV
             return true;
         }
         internal virtual void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause) { }
+        internal virtual void CancelFleetLaunch(UniverseManager universe) { }
+
+        internal void FleetLaunchBlocked(UniverseManager universe, FleetEventEnvelope cause, string detail)
+            => universe.FleetEvents.Publish(FleetEventKind.ExecutionBlocked, Identity, cause.subject,
+                detail: detail, traceId: cause.traceId, causeEventId: cause.eventId);
         public virtual bool CanBoard => false;
         internal virtual IHardDockingExecutor HardDockingExecutor => null;
+        internal virtual bool TryResolveFleetDock(UniverseManager universe, SpaceObject target,
+            Vector2 point, out HardDockingDestination destination)
+        {
+            destination = default;
+            return HardDockingExecutor?.TryResolveTarget(target, point, out destination) == true;
+        }
         public virtual bool IsPersonnel => false;
         public virtual bool RequiresHeadingAlignment => true;
         public virtual bool RequiresAngularVelocityMatch => true;
@@ -323,10 +334,30 @@ namespace DeltaV
                 return "CommandLaunchGroupFailUnderRoof".Translate();
             return true;
         }
-        internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause) =>
-            universe.FleetLaunchFollowers.RequestShuttle(this, cause);
+        internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause)
+        {
+            if (Anchor is not Building body || CanDriveIn(universe.FrameOf(Map))) return;
+            if (!universe.FleetDrones.Request(new ShuttleDeploymentHost(universe, body, cause)))
+                FleetLaunchBlocked(universe, cause, "shuttle launch request already queued");
+        }
+
+        internal override void CancelFleetLaunch(UniverseManager universe)
+        {
+            universe.FleetDrones.Cancel(Identity);
+            universe.Shuttles.CancelPendingLaunch(Identity);
+        }
         public override bool CanBoard => Hull.CanBoard;
         internal override IHardDockingExecutor HardDockingExecutor => Hull;
+        internal override bool TryResolveFleetDock(UniverseManager universe, SpaceObject target,
+            Vector2 point, out HardDockingDestination destination)
+        {
+            if (target?.map == null || target.HostileTo(Faction))
+                return base.TryResolveFleetDock(universe, target, point, out destination);
+            var plan = universe?.Shuttles.FindNearestDockingPlan(PilotTarget.Of(this), target, point);
+            destination = plan == null ? default : new HardDockingDestination(
+                plan.landingCell, plan, HardDockingCompletion.Arrival);
+            return plan != null;
+        }
         public override void NotifyLanded()
         {
             Hull.intrusionDriveActive = false;

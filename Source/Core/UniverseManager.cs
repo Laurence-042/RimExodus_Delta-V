@@ -173,9 +173,6 @@ namespace DeltaV
             fleetFormation ??= new FleetFormationService(this);
         [NonSerialized] private FleetDroneService fleetDrones;
         internal FleetDroneService FleetDrones => fleetDrones ??= new FleetDroneService();
-        [NonSerialized] private FleetLaunchFollowerService fleetLaunchFollowers;
-        internal FleetLaunchFollowerService FleetLaunchFollowers =>
-            fleetLaunchFollowers ??= new FleetLaunchFollowerService(this);
 
         [NonSerialized] private ShipStructureIndex shipStructure;
         internal ShipStructureIndex ShipStructure => shipStructure ??= new ShipStructureIndex(
@@ -830,7 +827,6 @@ namespace DeltaV
             Weapons.RebuildWeaponIndex();
             Controls.Rebuild();
             Fleets.RebuildAndValidate();
-            _ = FleetLaunchFollowers;
             // 开局出生星区在世界生成时预生成（星区架构 §4 触发时机）。
             Map current = Find.CurrentMap;
             if (current != null && current.Tile.Valid && current.Tile.LayerDef.isSpace)
@@ -1483,7 +1479,7 @@ namespace DeltaV
             fleetFormation = null;
             fleetDrones?.Reset();
             fleetDrones = null;
-            fleetLaunchFollowers = null;
+            shuttles?.Reset();
             fleetEvents?.Dispose();
             fleetEvents = null;
             globeDisplay?.Clear();
