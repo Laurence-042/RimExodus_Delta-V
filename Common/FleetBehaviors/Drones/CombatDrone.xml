@@ -9,12 +9,12 @@
         <li>
           <id>docked</id><label>DeltaV_FleetPresetDocked</label>
           <config><movement>Stay</movement><hostileResponse>Ignore</hostileResponse><docking>DockImmediately</docking></config>
-          <transitions><li><targetStateId>engage</targetStateId><condition><kind>TargetHostileDetected</kind></condition></li></transitions>
+          <transitions><li><targetStateId>engage</targetStateId><condition><kind>TargetReleased</kind></condition></li></transitions>
         </li>
         <li>
           <id>engage</id><label>DeltaV_FleetPresetEngage</label>
           <config><movement>FollowTarget</movement><hostileResponse>CoordinateWithLeader</hostileResponse><launch>LaunchImmediately</launch></config>
-          <transitions><li><targetStateId>docked</targetStateId><condition><kind>TargetDangerCleared</kind></condition></li></transitions>
+          <transitions><li><targetStateId>docked</targetStateId><condition><kind>TargetRecalled</kind></condition></li></transitions>
         </li>
       </states>
     </graph>

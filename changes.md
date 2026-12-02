@@ -73,6 +73,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 修复舰上新造的护航无人机无法响应母舰首次放飞的问题。一体式飞船建成时先编入所在母舰，再按机体配置选择是否服从主舰。
+  Newly built escort drones now respond to their carrier’s first release order. Craft built aboard a ship join its fleet before applying their configured follow order.
+
 玩家需要在舰队树中拖动单位，编排显示顺序。
 - 拖动把手可连同下属一起改派，也可调整根节点和直属成员的显示顺序。顺序随存档保存，单纯排序保留现有编队槽位。
   Drag a unit to reassign it with its followers, or reorder roots and direct followers. The display order is saved with the game. Reordering siblings preserves their formation slots.

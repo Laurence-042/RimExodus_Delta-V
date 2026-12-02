@@ -20,6 +20,7 @@ namespace DeltaV
     {
         /// <summary>具备侵入式对接能力（跳帮特化；普通 shuttle false）。</summary>
         public bool canBoard;
+        public bool defaultFollowLeader;
 
         /// <summary>
         /// 默认虚拟推进器布局。每项的位置/推力矢量都在 shuttle 船体帧中表达；
@@ -43,6 +44,7 @@ namespace DeltaV
         public FleetCommandState fleetCommand => Vessel.FleetCommand;
         private const int DefaultBoostRestartPercent = 50;
         private ShipBase vessel;
+        private bool assignCarrierOnFirstSpawn;
         internal static double TransportedMass(Thing item)
         {
             double weight = CompStructureMass.StackMass(item);
@@ -95,11 +97,32 @@ namespace DeltaV
         }
         public virtual ShipBase Vessel => vessel ??= CreateVessel();
         protected virtual ShuttleShip CreateVessel() => new ShuttleShip(this);
+        public override void PostPostMake()
+        {
+            base.PostPostMake();
+            assignCarrierOnFirstSpawn = true;
+        }
+
         public override void PostSpawnSetup(bool respawningAfterLoad)
         {
             base.PostSpawnSetup(respawningAfterLoad);
             ShipStructureChanges.Notify(parent.Map, parent as Building);
-            Current.Game?.GetComponent<UniverseManager>()?.Controls.For(Vessel);
+            var universe = Current.Game?.GetComponent<UniverseManager>();
+            universe?.Controls.For(Vessel);
+            if (!assignCarrierOnFirstSpawn) return;
+            assignCarrierOnFirstSpawn = false;
+            if (respawningAfterLoad || universe == null || parent.Faction == null) return;
+
+            int owner = ShipStructureIndex.OwnerOfFootprint(SubstructureOwnership.TryGet(parent.Map), parent.OccupiedRect());
+            if (owner <= 0) return;
+            var carrier = new DriveSubject(0, owner);
+            if (!universe.Fleets.Attach(parent.Faction, carrier, Vessel.Identity).Accepted
+                || !ShuttleProps.defaultFollowLeader) return;
+
+            Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
+            Vessel.Control.controlMode = ShipControlMode.Automatic;
+            Vessel.Combat.fireControlMode = ShipFireControlMode.Automatic;
+            universe.Controls.ReconcileOwner(Vessel.Identity);
         }
 
         public override void PostDeSpawn(Map map, DestroyMode mode = DestroyMode.Vanish)

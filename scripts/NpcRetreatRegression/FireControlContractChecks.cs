@@ -47,8 +47,42 @@ internal static partial class Program
         public override ShipBase Vessel => ship ??= new PersonnelClassHull(this);
     }
 
+    static void CheckEscortDroneMagazine(Faction player)
+    {
+        var comps = System.Xml.Linq.XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_EscortDrone.xml")
+            .Root.Element("ThingDef").Element("comps").Elements("li").ToList();
+        var gun = comps.Single(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_SpaceWeapon");
+        Check((string)gun.Element("defaultSalvoSet") == "Main" && (int)gun.Element("defaultGroupNumber") == 1
+            && !comps.Any(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_VirtualWeapons"),
+            "the escort drone mounts exactly one primary weapon on the hull");
+        var hull = AddTestHull(TestMap(159290), player, 159291);
+        var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() };
+        var magazine = new CompSpaceWeaponMagazine { props = new CompProperties_SpaceWeaponMagazine() };
+        var tuning = new CompWeaponTuning { props = new CompProperties_WeaponTuning { chemical = true } };
+        var stocks = comps.Where(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_GunSupply")
+            .Select(x => new CompGunSupply { props = new CompProperties_GunSupply {
+                kind = Enum.Parse<GunSupplyKind>((string)x.Element("kind")),
+                fuelCapacity = (int)x.Element("fuelCapacity")
+            } }).ToArray();
+        AddFixtureComponents(hull.parent, weapon, magazine, tuning);
+        AddFixtureComponents(hull.parent, stocks);
+        var heads = magazine.Supply(GunSupplyKind.Heads);
+        var charge = magazine.Supply(GunSupplyKind.Propellant);
+        heads.Refuel(2);
+        Check(!weapon.MagazineAvailable(weapon.SelectMagazine()), "loaded heads alone cannot fire");
+        charge.Refuel(1);
+        Check(weapon.SelectMagazine() == magazine && hull.Vessel.Weapons.Single() == weapon,
+            "the hull gun selects the magazine directly refueled on the same craft");
+        magazine.ConsumeLoad(magazine.RequiredHeads(weapon), weapon.RequiredPropellant);
+        Check(magazine.HeadCount == 1 && magazine.PropellantCount == 0
+            && !weapon.MagazineAvailable(weapon.SelectMagazine()), "one shot debits both stores and stops on empty");
+        charge.Refuel(1);
+        Check(weapon.MagazineAvailable(weapon.SelectMagazine()), "replenishing the hull restores the shot");
+    }
+
     static void CheckPerShipFireControl(UniverseManager universe, Faction player, Faction enemy, bool coDriftOnly = false)
     {
+        if (!coDriftOnly) CheckEscortDroneMagazine(player);
         Map ownMap = TestMap(1960), enemyMap = TestMap(1970);
         var hull = AddTestHull(ownMap, player, 1961);
         hull.combat.weaponsArmed = true;

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <ThingDef ParentName="BuildingBase">
+    <defName>DeltaV_EscortDrone</defName>
+    <label>carrier escort drone</label>
+    <description>An unmanned combat shuttle that launches from an open deck or moon pool. When built aboard a ship, it joins that ship's fleet and follows its orders. Use Release subcraft and Recall subcraft on the carrier to deploy and recover it. Load projectile heads and propellant directly into the hull to supply its built-in primary autocannon.</description>
+    <thingClass>Building</thingClass><size>(2,3)</size><rotatable>true</rotatable>
+    <graphicData>
+      <graphicClass>Graphic_Single</graphicClass><texPath>Things/Building/Shuttle/EscortDrone</texPath>
+      <drawSize>(2,3)</drawSize><drawRotated>true</drawRotated>
+    </graphicData>
+    <altitudeLayer>Building</altitudeLayer><drawerType>RealtimeOnly</drawerType>
+    <tickerType>Normal</tickerType><useHitPoints>true</useHitPoints>
+    <passability>PassThroughOnly</passability><fillPercent>0.5</fillPercent>
+    <terrainAffordanceNeeded>Light</terrainAffordanceNeeded><preventDroppingThingsOn>true</preventDroppingThingsOn>
+    <hasInteractionCell>true</hasInteractionCell><interactionCellOffset>(0,0,-2)</interactionCellOffset>
+    <designationCategory>Odyssey</designationCategory><uiOrder>2603</uiOrder>
+    <statBases><MaxHitPoints>300</MaxHitPoints><Mass>80</Mass><Flammability>0.3</Flammability><WorkToBuild>24000</WorkToBuild></statBases>
+    <costList><Steel>160</Steel><Plasteel>45</Plasteel><ComponentIndustrial>5</ComponentIndustrial></costList>
+    <researchPrerequisites><li>OrbitalTech</li><li>Machining</li></researchPrerequisites>
+    <building><isInert>true</isInert><claimable>true</claimable></building>
+    <placeWorkers><li>PlaceWorker_NotUnderRoof</li></placeWorkers>
+    <comps>
+      <li Class="DeltaV.CompProperties_LocalShuttle"/>
+      <li Class="DeltaV.CompProperties_LocalLaunchable"><minFuelCost>0</minFuelCost><fuelPerTile>0</fuelPerTile><cooldownTicks>0</cooldownTicks></li>
+      <li Class="DeltaV.CompProperties_VehicleCargo"><massCapacity>0</massCapacity><crewCount>0</crewCount></li>
+      <li Class="DeltaV.CompProperties_StructureMass"/>
+      <li Class="DeltaV.CompProperties_EscortDrone">
+        <defaultFollowLeader>true</defaultFollowLeader>
+        <virtualThrusters>
+          <li><position>(-1.4,0.6)</position><force>(480,0)</force></li>
+          <li><position>(-1.4,-0.6)</position><force>(480,0)</force></li>
+          <li><position>(1.1,0.7)</position><force>(-240,-240)</force></li>
+          <li><position>(1.1,-0.7)</position><force>(-240,240)</force></li>
+          <li><position>(-0.7,0.8)</position><force>(0,-320)</force></li>
+          <li><position>(-0.7,-0.8)</position><force>(0,320)</force></li>
+        </virtualThrusters>
+      </li>
+      <li Class="DeltaV.CompProperties_ShipCombatAI"/>
+      <li Class="DeltaV.CompProperties_GunSupply">
+        <kind>Heads</kind><fuelCapacity>30</fuelCapacity><initialConfigurableTargetFuelLevel>30</initialConfigurableTargetFuelLevel>
+        <fuelFilter><thingDefs><li>DeltaV_SteelHead</li></thingDefs></fuelFilter><alternateHead>DeltaV_UraniumHead</alternateHead>
+      </li>
+      <li Class="DeltaV.CompProperties_GunSupply">
+        <kind>Propellant</kind><fuelCapacity>30</fuelCapacity><initialConfigurableTargetFuelLevel>30</initialConfigurableTargetFuelLevel>
+        <fuelFilter><thingDefs><li>DeltaV_Propellant</li></thingDefs></fuelFilter>
+      </li>
+      <li Class="DeltaV.CompProperties_SpaceWeaponMagazine"><ammoPerShot>1</ammoPerShot><unitMass>1</unitMass></li>
+      <li Class="DeltaV.CompProperties_SpaceWeapon">
+        <defaultSalvoSet>Main</defaultSalvoSet><defaultGroupNumber>1</defaultGroupNumber>
+        <projectileDef>DeltaV_Projectile_Rapid</projectileDef>
+        <armorPiercingProjectileDef>DeltaV_Projectile_RapidUranium</armorPiercingProjectileDef>
+        <armorPiercingHeadDef>DeltaV_UraniumHead</armorPiercingHeadDef>
+        <armorPiercingUnitMass>1.5</armorPiercingUnitMass><armorPiercingPenetrationScale>1.5</armorPiercingPenetrationScale>
+        <topTurret>false</topTurret><fireArcDeg>20</fireArcDeg><muzzleOffset>(0,0.82)</muzzleOffset>
+        <range>100</range><baseSpreadDeg>2.2</baseSpreadDeg><cooldownTicks>12</cooldownTicks><muzzleFlashSize>0.45</muzzleFlashSize>
+      </li>
+      <li Class="DeltaV.CompProperties_WeaponTuning">
+        <chemical>true</chemical><coolingPerSecond>40</coolingPerSecond><heatCapacity>100</heatCapacity>
+      </li>
+    </comps>
+  </ThingDef>
+  <DeltaV.ShellRenderRuleDef>
+    <defName>DeltaV_Shell_EscortDrone</defName><thingDef>DeltaV_EscortDrone</thingDef>
+    <render><source>Thing</source><layer>Exposed</layer></render>
+  </DeltaV.ShellRenderRuleDef>
+</Defs>

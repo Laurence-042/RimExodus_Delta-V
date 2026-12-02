@@ -146,6 +146,22 @@ namespace DeltaV
         public override IEnumerable<Gizmo> CompGetGizmosExtra() { yield break; }
         public override AcceptanceReport CanLaunch(float? overrideFuelLevel = null)
         {
+            if (parent.GetComp<CompEscortDrone>() != null)
+            {
+                // The gun stores are on the hull. An unmanned local sortie has no transporter manifest.
+                // ShuttleShip.CheckDeparture checks the entire footprint against roofs and moon pools.
+                if (!parent.Spawned) return AcceptanceReport.WasRejected;
+                if ((overrideFuelLevel ?? FuelLevel) < Props.minFuelCost)
+                    return "CommandLaunchGroupFailNoFuel".Translate();
+                int remaining = lastLaunchTick + Props.cooldownTicks - Find.TickManager.TicksGame;
+                if (Props.cooldownTicks > 0 && lastLaunchTick > 0 && remaining > 0)
+                    return "CommandLaunchGroupCooldown".Translate() + " (" + remaining.ToStringTicksToPeriod() + ")";
+                var weather = parent.Map.weatherManager.CurWeatherPerceived;
+                if (weather.preventsShuttleLaunch) return weather.LabelCap;
+                foreach (var condition in parent.Map.gameConditionManager.ActiveConditions)
+                    if (condition.def.preventShuttleLaunch) return condition.LabelCap;
+                return parent.GetComp<CompVehicleCargo>().CanDepart();
+            }
             AcceptanceReport report = base.CanLaunch(overrideFuelLevel);
             if (!report) return report;
             return (parent.TryGetComp<CompTransporter>() as CompVehicleCargo)?.CanDepart() ?? AcceptanceReport.WasAccepted;

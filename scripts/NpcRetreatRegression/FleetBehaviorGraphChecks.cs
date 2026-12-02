@@ -21,6 +21,36 @@ internal static partial class Program
             Check(document.graph.Validate().Accepted && !document.DisplayName.NullOrEmpty(),
                 "bundled fleet graph loads and validates: " + path.Replace('\\', '/'));
         }
+        var drone = FleetBehaviorGraphFile.Load("Common/FleetBehaviors/Drones/CombatDrone.xml").graph;
+        var parked = drone.State(drone.InitialStateId);
+        var release = parked.transitions.Single();
+        var flying = drone.State(release.targetStateId);
+        var recall = flying.transitions.Single();
+        Check(parked.config.docking == FleetDockingMode.DockImmediately
+            && release.condition.kind == FleetConditionKind.TargetReleased
+            && release.condition.target.kind == FleetTargetSelectorKind.Leader
+            && flying.config.launch == FleetLaunchMode.LaunchImmediately
+            && flying.config.movement == FleetMovementMode.FollowTarget
+            && flying.config.hostileResponse == FleetHostileResponse.CoordinateWithLeader
+            && recall.condition.kind == FleetConditionKind.TargetRecalled
+            && recall.condition.target.kind == FleetTargetSelectorKind.Leader
+            && recall.targetStateId == parked.id,
+            "combat drone's only deployment and recovery edges listen to its leader's buttons");
+        CreateRegressionGame();
+        var leader = new DriveSubject(80, 81, DriveSubjectKind.Foundation);
+        var child = new DriveSubject(82, 83, DriveSubjectKind.Shuttle);
+        var command = new FleetCommandState { behavior = drone, activeStateId = parked.id };
+        using var hub = new FleetEventHub();
+        using var signals = new FleetBehaviorSignalService(null, hub, child, () => leader, _ => false, null);
+        signals.Bind(command);
+        hub.Publish(FleetEventKind.HostileDetected, leader);
+        Check(command.activeStateId == parked.id, "contact alone keeps a parked drone onboard");
+        hub.Publish(FleetEventKind.ReleaseRequested, leader);
+        hub.Publish(FleetEventKind.DangerCleared, leader);
+        Check(command.activeStateId == flying.id, "release deploys and loss of contact leaves the drone flying");
+        hub.Publish(FleetEventKind.HostileDetected, leader);
+        hub.Publish(FleetEventKind.RecallRequested, leader);
+        Check(command.activeStateId == parked.id, "recall recovers a drone during contact");
         string damageOverride = System.Xml.Linq.XDocument
             .Load("1.6/Defs/Misc/DeltaV_FleetJobs.xml")
             .Root?.Element("JobDef")?.Element("checkOverrideOnDamage")?.Value;

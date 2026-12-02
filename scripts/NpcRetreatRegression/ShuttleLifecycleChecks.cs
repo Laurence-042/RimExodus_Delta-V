@@ -37,8 +37,140 @@ internal static partial class Program
         Current.Game.GetComponent<UniverseManager>().Controls.For(hull.Vessel);
     }
 
+    static bool LoadOfflinePreset(string relativePath, ref FleetBehaviorGraphDocument __result)
+    {
+        var path = DeltaVResourceCatalog.Resolve(new[] { RegressionCaseRunner.DirectoryForCase,
+            "Common/FleetBehaviors" }, relativePath, "fleet preset");
+        __result = FleetBehaviorGraphFile.Load(path);
+        return false;
+    }
+
+    static void CheckEscortDroneDefaults()
+    {
+        using var odyssey = new FixtureOdyssey();
+        // The headless runner cannot query Unity's user-data directory.
+        var fixture = new Harmony("DeltaV.Regression.DronePresetDirectory");
+        var load = AccessTools.Method(typeof(FleetBehaviorGraphFile), nameof(FleetBehaviorGraphFile.LoadRelative));
+        fixture.Patch(load, prefix: new HarmonyMethod(typeof(Program), nameof(LoadOfflinePreset)));
+        var map = TestMap(58140, 12);
+        try
+        {
+            var universe = FixtureUniverse;
+            var player = Faction.OfPlayer;
+            var first = AddTestConsole(map, player, 58141).Vessel;
+            var second = AddTestConsole(map, player, 58142).Vessel;
+            MoveCombatFixture(second.Anchor, new IntVec3(8, 0, 2));
+            var deck = FixtureFoundation("carrier deck");
+            SetFixtureFoundation(map, first.Anchor.Position, deck, first.Identity.key);
+            SetFixtureFoundation(map, second.Anchor.Position, deck, second.Identity.key);
+            var xml = System.Xml.Linq.XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_EscortDrone.xml");
+            bool follow = (bool)xml.Descendants("defaultFollowLeader").Single();
+            CompSpaceShuttle Build(CompProperties_SpaceShuttle props, int id, int x, ShipBase carrier,
+                ShipBase edgeCarrier, Faction faction, int z = 7)
+            {
+                var def = TestBuildingDef("carrier craft " + id);
+                def.size = new IntVec2(2, 3);
+                def.comps.Add(props);
+                var hull = CreateFixtureBuilding(def, id, new IntVec3(x, 0, z), Rot4.North, faction);
+                var comp = hull.GetComp<CompSpaceShuttle>();
+                comp.PostPostMake();
+                Check(comp.Vessel.Control.task == PlayerAutoTaskKind.Drift, "new hull awaits carrier assignment");
+                foreach (var cell in hull.OccupiedRect())
+                    SetFixtureFoundation(map, cell, deck, (cell == hull.Position ? carrier : edgeCarrier).Identity.key);
+                PlaceFixtureBuilding(hull, map);
+                comp.PostSpawnSetup(false);
+                return comp;
+            }
+            var drone = Build(new CompProperties_EscortDrone { defaultFollowLeader = follow }, 58143, 1, first, first, player);
+            var wing = Build(new CompProperties_EscortDrone { defaultFollowLeader = follow }, 58144, 4, second, second, player);
+            var shuttle = Build(new CompProperties_SpaceShuttle(), 58145, 7, first, first, player);
+            var split = Build(new CompProperties_EscortDrone { defaultFollowLeader = follow }, 58146, 10, first, second, player);
+            var ship = drone.Vessel;
+            Check(universe.Fleets.Children(first.Identity).Contains(ship.Identity)
+                && universe.Fleets.Children(second.Identity).Contains(wing.Vessel.Identity)
+                && universe.Fleets.Children(first.Identity).Contains(shuttle.Vessel.Identity)
+                && shuttle.Vessel.Control.task == PlayerAutoTaskKind.Drift, "each carrier owns its builds independently of the follow option");
+            Check(!universe.Fleets.TryGetParent(split.Vessel.Identity, out _)
+                && split.Vessel.Control.task == PlayerAutoTaskKind.Drift, "a split footprint skips both assignment and task selection");
+            var foreign = Build(new CompProperties_EscortDrone { defaultFollowLeader = follow }, 58147, 1,
+                first, first, FleetEnemy, z: 4);
+            Check(!universe.Fleets.TryGetParent(foreign.Vessel.Identity, out _)
+                && foreign.Vessel.Control.task == PlayerAutoTaskKind.Drift, "rejected fleet attachment leaves the task untouched");
+            Check(ship.Control.task == PlayerAutoTaskKind.Fleet && ship.Combat.weaponsArmed
+                && ship.FleetCommand.activeStateId == "docked"
+                && ship.FleetCommand.behavior.State("docked").transitions.Single().condition.kind
+                    == FleetConditionKind.TargetReleased, "new hull initializes armed with its combat drone preset");
+            universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, first.Identity);
+            Check(ship.FleetCommand.activeStateId == "engage" && wing.Vessel.FleetCommand.activeStateId == "docked",
+                "first release reaches only the new drone of the issuing carrier");
+            Check(universe.Fleets.Reparent(player, ship.Identity, second.Identity).Accepted, "reassign built drone");
+            universe.Controls.SelectPlayerAutoTask(ship, PlayerAutoTaskKind.Drift);
+            drone.PostSpawnSetup(false);
+            Check(universe.Fleets.Children(second.Identity).Contains(ship.Identity)
+                && ship.Control.task == PlayerAutoTaskKind.Drift, "later placement preserves reassignment and selected task");
+            ship.FleetCommand.behavior.State("engage").label = "custom order";
+            var path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "drone.xml");
+            Scribe.saver.InitSaving(path, "drone");
+            drone.PostExposeData();
+            Scribe.saver.FinalizeSaving();
+            var loaded = new CompEscortDrone();
+            Scribe.loader.InitLoading(path);
+            loaded.PostExposeData();
+            Scribe.loader.FinalizeLoading();
+            Check(loaded.Vessel.FleetCommand.activeStateId == "engage"
+                && loaded.Vessel.FleetCommand.behavior.State("engage").label == "custom order"
+                && loaded.Vessel.Control.task == PlayerAutoTaskKind.Drift,
+                "loaded drone preserves its edited graph, active sortie and selected drift task");
+        }
+        finally
+        {
+            Scribe.ForceStop();
+            fixture.Unpatch(load, HarmonyPatchType.Prefix, fixture.Id);
+            RetireFixtureMap(map);
+        }
+    }
+
+    static void CheckEscortDroneDeparture(Faction player)
+    {
+        Map map = TestMap(58134, 9);
+        map.roofGrid = new RoofGrid(map);
+        map.weatherManager = new WeatherManager(map);
+        var weather = new WeatherDef { label = "fixture weather" };
+        Set(map.weatherManager, "curWeather", weather);
+        map.gameConditionManager = new GameConditionManager(map);
+        try
+        {
+            var def = TestBuildingDef("escort departure");
+            def.size = new IntVec2(2, 3);
+            def.comps.Add(new CompProperties_LocalShuttle());
+            def.comps.Add(new CompProperties_LocalLaunchable { minFuelCost = 0f, cooldownTicks = 0 });
+            def.comps.Add(new CompProperties_VehicleCargo { massCapacity = 0f, crewCount = 0 });
+            def.comps.Add(new CompProperties_StructureMass());
+            def.comps.Add(new CompProperties_EscortDrone { virtualThrusters = new List<ShuttleThrusterConfig> {
+                new ShuttleThrusterConfig { force = Vector2.right * 480f } } });
+            var hull = CreateFixtureBuilding(def, 58135, new IntVec3(4, 0, 4), Rot4.North, player);
+            PlaceFixtureBuilding(hull, map);
+            var ship = hull.GetComp<CompEscortDrone>().Vessel;
+            var cargo = hull.GetComp<CompVehicleCargo>();
+            Check(cargo.groupID < 0 && cargo.innerContainer.Count == 0 && ship.CheckDeparture(),
+                "an empty drone on open deck can depart without a transporter order or a pilot");
+            ship.NotifyLanded();
+            Check(cargo.groupID < 0 && ship.CheckDeparture(), "a recovered drone can fly another sortie");
+            var roofs = (RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid").GetValue(map.roofGrid);
+            var edge = hull.OccupiedRect().Cells.First(c => c != hull.Position);
+            roofs[map.cellIndices.CellToIndex(edge)] = new RoofDef();
+            Check(!ship.CheckDeparture(), "a roof over a non-root cell blocks unmanned departure");
+            roofs[map.cellIndices.CellToIndex(edge)] = null;
+            weather.preventsShuttleLaunch = true;
+            Check(!ship.CheckDeparture(), "launch-blocking weather still grounds the empty drone");
+        }
+        finally { RetireFixtureMap(map); }
+    }
+
     static void CheckShuttleLifecycle(UniverseManager universe, Faction player)
     {
+        CheckEscortDroneDefaults();
+        CheckEscortDroneDeparture(player);
         universe.Controls.Reset();
         var hostMap = TestMap(1400);
         var flightMap = TestMap(1401);
