@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LanguageData>
+  <DeltaV_FleetDropRoot>拖动 ≡ 移动单位，放到此处移至根级</DeltaV_FleetDropRoot>
+  <DeltaV_FleetDropEnd>{0} · 排在末尾</DeltaV_FleetDropEnd>
+  <DeltaV_FleetDropBefore>{0} · 排在 {1} 之前</DeltaV_FleetDropBefore>
+  <DeltaV_FleetDropAfter>{0} · 排在 {1} 之后</DeltaV_FleetDropAfter>
   <DeltaV_FleetWindowTitle>Delta-V 舰队管理</DeltaV_FleetWindowTitle>
   <DeltaV_FleetTree>舰队关系树</DeltaV_FleetTree>
   <DeltaV_FleetFilterVessels>仅飞船</DeltaV_FleetFilterVessels>

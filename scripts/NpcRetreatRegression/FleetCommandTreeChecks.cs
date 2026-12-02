@@ -105,6 +105,59 @@ internal static partial class Program
         Check(universe.Fleets.Attach(faction, a.Identity, b.Identity).Accepted,
             "player intermediate node can be restored before destruction test");
 
+        var fleets = universe.Fleets;
+        var spare = AddTestConsole(a.Map, faction, 49983).Vessel.Identity;
+        var reserve = AddTestConsole(a.Map, faction, 49984).Vessel.Identity;
+        ShipStructureChanges.Notify(a.Map);
+        DriveSubject[] Display(DriveSubject parent) => fleets.InDisplayOrder(fleets.All.Where(n =>
+            n.Parent == parent && n.Facts.Faction == faction)).Select(n => n.Subject).ToArray();
+        Check(fleets.Drop(faction, spare, a.Identity, TreePlacement.Before).Accepted
+            && Display(default).First() == spare, "player can order roots");
+        Check(fleets.Drop(faction, spare, c.Identity, TreePlacement.After).Accepted
+            && Display(b.Identity).SequenceEqual(new[] { c.Identity, spare }),
+            "cross-parent insertion resolves the target's real parent even when only the target is shown");
+        Check(fleets.Drop(faction, reserve, c.Identity, TreePlacement.After).Accepted
+            && Display(b.Identity).SequenceEqual(new[] { c.Identity, reserve, spare })
+            && fleets.Drop(faction, spare, c.Identity, TreePlacement.Before).Accepted
+            && Display(b.Identity).SequenceEqual(new[] { spare, c.Identity, reserve }),
+            "dropping beside a visible sibling leaves an unshown sibling in its relative position");
+        Check(fleets.Drop(faction, reserve, a.Identity, TreePlacement.Before).Accepted
+            && fleets.Drop(faction, spare, c.Identity, TreePlacement.After).Accepted,
+            "moving back to roots and into a marked sibling group uses the requested positions");
+        var direct = fleets.Children(b.Identity).ToArray();
+        int revision = b.FleetCommand.revision;
+        int relations = 0;
+        using var subscription = universe.FleetEvents.Subscribe(FleetEventKind.RelationChanged, _ => relations++);
+        Dictionary<DriveSubject, Vector2> Slots() => FleetFormation.Assign(fleets.Children(b.Identity),
+            FleetFormation.Slots(b.FleetCommand.followLayout, direct.Length, 10f),
+            id => fleets.StateFor(id).followRankPreference);
+        var slots = Slots();
+        Check(fleets.Drop(faction, spare, c.Identity, TreePlacement.Before).Accepted
+            && Display(b.Identity).SequenceEqual(new[] { spare, c.Identity })
+            && fleets.Children(b.Identity).SequenceEqual(direct) && b.FleetCommand.revision == revision
+            && relations == 0 && Slots().All(pair => pair.Value.Equals(slots[pair.Key])),
+            "sibling display edits preserve formation slots, command revision and relation event count");
+        Check(!fleets.Drop(faction, b.Identity, spare, TreePlacement.Inside).Accepted
+            && !fleets.Drop(faction, b.Identity, enemy.Identity, TreePlacement.After).Accepted
+            && !fleets.Drop(faction, b.Identity, b.Identity, TreePlacement.Before).Accepted
+            && Display(b.Identity).SequenceEqual(new[] { spare, c.Identity }),
+            "invalid moves preserve display order and the subtree");
+        string orderPath = System.IO.Path.GetTempFileName();
+        try
+        {
+            Scribe.saver.InitSaving(orderPath, "fleetOrder");
+            universe.ExposeFleetDisplayRanks();
+            Scribe.saver.FinalizeSaving();
+            universe.fleetDisplayRanks.Clear();
+            Scribe.loader.InitLoading(orderPath);
+            universe.ExposeFleetDisplayRanks();
+            Scribe.loader.FinalizeLoading();
+            Check(Display(b.Identity).SequenceEqual(new[] { spare, c.Identity })
+                && Display(default).Take(2).SequenceEqual(new[] { reserve, a.Identity }),
+                "Scribe reload restores both the root order and the player's sibling order");
+        }
+        finally { System.IO.File.Delete(orderPath); }
+
         Set(Find.FactionManager, "allFactions", new List<Faction> { faction });
         var archive = new ArchivedSpaceObject { objectId = 49965, mapData = FleetArchivePayload(b) };
         var parentId = b.Identity;
@@ -114,7 +167,8 @@ internal static partial class Program
         ShipStructureChanges.Notify(a.Map);
         universe.Fleets.RebuildAndValidate();
         Check(universe.Fleets.Facts(parentId).Representation == FleetSubjectRepresentation.Archived
-            && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId,
+            && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId
+            && Display(parentId).SequenceEqual(new[] { spare, c.Identity }),
             "cold archive resolves the middle parent's own saved outgoing edge");
         string beforeDetach = archive.mapData;
         Check(universe.Fleets.Detach(faction, parentId).Accepted && beforeDetach == archive.mapData,
@@ -122,7 +176,7 @@ internal static partial class Program
         archive.fleetAnchors = null;
         universe.Fleets.RebuildAndValidate();
         Check(!universe.Fleets.TryGetParent(parentId, out _) && !universe.Fleets.Children(a.Identity).Contains(parentId)
-            && universe.Fleets.Children(parentId).SequenceEqual(new[] { c.Identity }),
+            && universe.Fleets.Children(parentId).SequenceEqual(direct),
             "rebuilding from the archived anchor does not restore the removed inbound edge");
         universe.objects.Remove(archive);
         var restored = AddTestConsole(a.Map, faction, parentId.key);
@@ -132,9 +186,13 @@ internal static partial class Program
         Check(restored.Vessel.Identity == parentId && restored.fleetCommand.activeStateId == active
             && restored.fleetCommand.behavior.State(active) != null
             && !universe.Fleets.TryGetParent(parentId, out _)
-            && universe.Fleets.Children(parentId).SequenceEqual(new[] { c.Identity })
+            && universe.Fleets.Children(parentId).SequenceEqual(direct)
+            && Display(parentId).SequenceEqual(new[] { spare, c.Identity })
             && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId,
             "restoring the middle console through Scribe retains its graph and child after detachment");
+        Check(fleets.Drop(faction, spare, default, TreePlacement.RootEnd).Accepted
+            && Display(default).Last() == spare && Display(parentId).SequenceEqual(new[] { c.Identity }),
+            "moving a member to root appends it to the root display order");
         var escort = AddTestConsole(a.Map, faction, 49974);
         var survivor = AddTestHull(a.Map, faction, 49975);
         ShipStructureChanges.Notify(a.Map);

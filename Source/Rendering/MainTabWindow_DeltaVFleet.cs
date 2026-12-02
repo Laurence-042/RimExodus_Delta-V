@@ -14,7 +14,8 @@ namespace DeltaV
         private DriveSubject selectedSubject;
         private DriveSubject aboardHost;
         private FleetViewFilter filter = FleetViewFilter.Vessels;
-        private Vector2 treeScroll, detailScroll;
+        private readonly DraggableTreeView<DriveSubject> tree = new();
+        private Vector2 detailScroll;
         private string followSpacingBuffer;
 
         public override Vector2 RequestedTabSize => new Vector2(1120f, 720f);
@@ -105,29 +106,29 @@ namespace DeltaV
                 Find.WindowStack.Add(new FloatMenu(options));
             }
             var byParent = nodes.GroupBy(node => node.Parent)
-                .ToDictionary(group => group.Key, group => group.OrderBy(node => node.Facts.Label).ToList());
-            var rows = new List<(FleetNodeView node, int depth)>();
-            var subjects = nodes.Select(node => node.Subject).ToHashSet();
+                .ToDictionary(group => group.Key, group => service.InDisplayOrder(group).ToList());
+            var rows = new List<(DriveSubject id, int depth)>();
+            var subjects = nodes.ToDictionary(node => node.Subject);
             var seen = new HashSet<DriveSubject>();
-            foreach (FleetNodeView root in nodes
-                .Where(node => node.IsRoot || !subjects.Contains(node.Parent))
-                .OrderBy(node => node.Facts.Label))
-                AddRows(root, byParent, rows, seen);
+            foreach (var group in byParent.Where(group => !subjects.ContainsKey(group.Key))
+                .OrderBy(group => group.Key.kind).ThenBy(group => group.Key.key))
+                foreach (var root in group.Value) AddRows(root, byParent, rows, seen);
             Rect viewport = new Rect(inner.x, inner.y + 66f, inner.width, inner.height - 66f);
-            Rect view = new Rect(0f, 0f, viewport.width - 16f, Mathf.Max(viewport.height, rows.Count * 34f));
-            Widgets.BeginScrollView(viewport, ref treeScroll, view);
-            for (int i = 0; i < rows.Count; i++)
+            tree.Draw(viewport, rows, "DeltaV_FleetDropRoot".Translate(), (row, id) =>
             {
-                (FleetNodeView node, int depth) = rows[i];
-                Rect row = new Rect(0f, i * 34f, view.width, 32f);
-                if (node.Subject == selectedSubject) Widgets.DrawHighlightSelected(row);
+                if (id == selectedSubject) Widgets.DrawHighlightSelected(row);
                 else if (Mouse.IsOver(row)) Widgets.DrawHighlight(row);
-                if (Widgets.ButtonInvisible(row)) Select(node.Subject);
-                string branch = depth == 0 ? "◆ " : new string(' ', depth * 3) + "└ ";
-                Widgets.Label(new Rect(row.x + 4f, row.y + 4f, row.width - 8f, 26f),
-                    branch + node.Facts.Label);
-            }
-            Widgets.EndScrollView();
+                Widgets.Label(row, subjects[id].Facts.Label);
+            }, Select, (id, target, placement) =>
+            {
+                var valid = service.CheckDrop(Faction.OfPlayer, id, target, placement, out var parent);
+                if (!valid.Accepted) return (false, valid.Reason);
+                string group = parent.key > 0 ? service.Facts(parent).Label : "DeltaV_FleetRootNode".Translate().ToString();
+                if (placement == TreePlacement.RootEnd || placement == TreePlacement.Inside)
+                    return (true, "DeltaV_FleetDropEnd".Translate(group).ToString());
+                string key = placement == TreePlacement.Before ? "DeltaV_FleetDropBefore" : "DeltaV_FleetDropAfter";
+                return (true, key.Translate(group, subjects[target].Facts.Label).ToString());
+            }, (id, target, placement) => Report(service.Drop(Faction.OfPlayer, id, target, placement)));
         }
 
         private string FilterLabel() => (filter switch
@@ -142,7 +143,7 @@ namespace DeltaV
 
         private static void AddRows(FleetNodeView root,
             Dictionary<DriveSubject, List<FleetNodeView>> byParent,
-            List<(FleetNodeView node, int depth)> rows, HashSet<DriveSubject> seen)
+            List<(DriveSubject id, int depth)> rows, HashSet<DriveSubject> seen)
         {
             var pending = new Stack<(FleetNodeView node, int depth)>();
             pending.Push((root, 0));
@@ -150,7 +151,7 @@ namespace DeltaV
             {
                 (FleetNodeView node, int depth) = pending.Pop();
                 if (!seen.Add(node.Subject)) continue;
-                rows.Add((node, depth));
+                rows.Add((node.Subject, depth));
                 if (!byParent.TryGetValue(node.Subject, out List<FleetNodeView> children)) continue;
                 for (int i = children.Count - 1; i >= 0; i--)
                     pending.Push((children[i], depth + 1));

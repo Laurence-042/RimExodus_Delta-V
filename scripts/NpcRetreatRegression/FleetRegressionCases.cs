@@ -31,6 +31,7 @@ internal static partial class Program
         ["launch-followers"] = () => CheckFleetLaunchFollowers(CreateMapWorld()),
         ["management-subjects"] = () => CheckFleetManagementSubjects(CreateMapWorld()),
         ["tree-edits"] = () => CheckFleetTreeEdits(CreateMapWorld()),
+        ["tree-widget"] = CheckDraggableTree,
         ["player-recovery"] = () => CheckPlayerFleetRecovery(CreateMapWorld()),
         ["npc-recovery"] = () => CheckNpcFleetRecovery(CreateMapWorld())
     };

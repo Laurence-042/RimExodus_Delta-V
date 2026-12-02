@@ -237,6 +237,8 @@ ShipControlSlot（每个 DriveSubject 唯一）
 
 ### 5.5 舰队身份锚与嵌套树（2026-11-30）
 
+舰队页按真实上级分组。每组默认按名称显示，手排后由 UniverseManager 按稳定单位身份保存显示位次。组内排序只改变展示。拖到行中央或根级区会追加到目标组，拖到上下沿会按目标的真实上级插入；过滤视图中隐藏的兄弟仍参与排序。跨上级移动沿用舰队关系服务，移动单位的整棵子树随行。
+
 每艘船通过身份组件存取自己的 `ShipBase.FleetCommand`。其中的 `members` 只记录本节点的直属出边，行为图与活动状态只描述该单位自己。人员 Comp 同时是其 `PawnSpaceflightShip` 的长期身份锚。`FleetCommandService` 只从 `ShipRegistry.AllLiveShips` 读取全部身份；结构索引提供活动结构船，人员服务只从已加载 Map 与当前逆重飞船提供真实活体人员。WorldPawn、mothballed Pawn、临时 Pawn、尸体和已销毁 Pawn 不是管理节点。服务按完整 `DriveSubject(key, kind)` 派生每个节点至多一个入边；一个节点可以同时服从上级并带领任意直属成员，因此 A→B→C 中 B 的行为与 B→C 出边都不存入 A。改派 B 只移动入边，B 的行为游标和整棵子树保持不变。
 
 基架状态只认当前主驾驶台，`TakeVesselFrom` 在主台继任时连同舰队状态转移；shuttle／EVA 状态随艇体 Thing；人员状态和船体身份随 Pawn 跨地图、运输、登舰和再次出舱长期保留。登舰只把人员船体切为无活动表示：共同身份查询和舰队关系仍有效，控制、物理、武器、碰撞和战斗 tick 必须检查 `HasActiveRepresentation`。归档 `GlobeShipSummary` 只保存树显示所需的只读摘要，恢复后重新读取真实锚。具体目标选择器可以保存 `SpaceObject.objectId`，但关系边仍只保存成员 `DriveSubject`，不得用 Map、ownerId、controller 或容器反查代替成员身份。

@@ -158,6 +158,12 @@ namespace DeltaV
             mapTransitions ??= new MapTransitionCoordinator(this);
 
         private List<FleetRecoveryProposal> fleetRecoveries = new List<FleetRecoveryProposal>();
+        internal Dictionary<long, int> fleetDisplayRanks = new();
+        internal void ExposeFleetDisplayRanks()
+        {
+            Scribe_Collections.Look(ref fleetDisplayRanks, "fleetDisplayRanks", LookMode.Value, LookMode.Value);
+            fleetDisplayRanks ??= new Dictionary<long, int>();
+        }
         internal List<FleetRecoveryProposal> FleetRecoveries =>
             fleetRecoveries ??= new List<FleetRecoveryProposal>();
         [NonSerialized] private FleetEventHub fleetEvents;
@@ -871,6 +877,7 @@ namespace DeltaV
             Scribe_Deep.Look(ref missionState, "missions");
             missionState ??= new SpaceMissionState();
             Scribe_Collections.Look(ref fleetRecoveries, "fleetRecoveries", LookMode.Deep);
+            ExposeFleetDisplayRanks();
             fleetRecoveries ??= new List<FleetRecoveryProposal>();
             Scribe_Collections.Look(ref globeBookmarks, "globeBookmarks", LookMode.Deep);
             Scribe_Deep.Look(ref GlobeFilters, "globeFilters");
@@ -1436,6 +1443,7 @@ namespace DeltaV
         private void DestroySceneObjects()
         {
             fleetRecoveries?.Clear();
+            fleetDisplayRanks.Clear();
             foreach (SpaceObject obj in objects.ToList())
             {
                 if (obj.map != null) MapStates.DestroyPocketMap(obj.map);

@@ -165,6 +165,58 @@ namespace DeltaV
         }
         internal IReadOnlyList<FleetRecoveryProposal> Recoveries => universe.FleetRecoveries;
 
+        private static long DisplayKey(DriveSubject id) => ((long)id.kind << 32) | (uint)id.key;
+
+        internal IEnumerable<FleetNodeView> InDisplayOrder(IEnumerable<FleetNodeView> nodes) =>
+            nodes.OrderBy(node => universe.fleetDisplayRanks.TryGetValue(DisplayKey(node.Subject), out int rank)
+                    ? rank : int.MaxValue)
+                .ThenBy(node => node.Facts.Label).ThenBy(node => node.Subject.kind).ThenBy(node => node.Subject.key);
+
+        internal AcceptanceReport CheckDrop(Faction authority, DriveSubject child, DriveSubject target,
+            TreePlacement placement, out DriveSubject parent)
+        {
+            parent = default;
+            var source = Facts(child);
+            if (!source.Editable || authority == null || source.Faction != authority)
+                return "DeltaV_FleetErrorUnauthorized".Translate();
+            if (placement != TreePlacement.RootEnd)
+            {
+                var anchor = Facts(target);
+                if (!anchor.Exists || anchor.Faction != authority)
+                    return "DeltaV_FleetErrorSubjectMissing".Translate();
+                if (target == child) return "DeltaV_FleetErrorSelfLink".Translate();
+                if (placement == TreePlacement.Inside) parent = target;
+                else parents.TryGetValue(target, out parent);
+            }
+            parents.TryGetValue(child, out DriveSubject previous);
+            return CheckMove(authority, child, previous, parent);
+        }
+
+        internal AcceptanceReport Drop(Faction authority, DriveSubject child, DriveSubject target, TreePlacement placement)
+        {
+            AcceptanceReport valid = CheckDrop(authority, child, target, placement, out DriveSubject parent);
+            if (!valid.Accepted) return valid;
+            var siblings = InDisplayOrder(All.Where(node => node.Parent == parent && node.Subject != child
+                && node.Facts.Faction == authority)).Select(node => node.Subject).ToList();
+            int index = siblings.Count;
+            if (placement == TreePlacement.Before || placement == TreePlacement.After)
+            {
+                index = siblings.IndexOf(target);
+                if (index < 0) return "DeltaV_FleetErrorSubjectMissing".Translate();
+                if (placement == TreePlacement.After) index++;
+            }
+            using var batch = universe.FleetEvents.BeginBatch();
+            parents.TryGetValue(child, out var previous);
+            if (previous != parent)
+            {
+                var result = parent.key > 0 ? Reparent(authority, child, parent) : Detach(authority, child);
+                if (!result.Accepted) return result;
+            }
+            siblings.Insert(index, child);
+            for (int i = 0; i < siblings.Count; i++) universe.fleetDisplayRanks[DisplayKey(siblings[i])] = i;
+            return true;
+        }
+
         internal FleetNodeView Node(DriveSubject subject)
         {
             EnsureLiveShipsCurrent();
@@ -227,6 +279,7 @@ namespace DeltaV
             if (WouldCycle(parent, child)) return "DeltaV_FleetErrorCycle".Translate();
             using var batch = universe.FleetEvents.BeginBatch();
             parentFacts.Command.AddMembers(new[] { child });
+            universe.fleetDisplayRanks.Remove(DisplayKey(child));
             RebuildAndValidate();
             universe.FleetEvents.Publish(FleetEventKind.RelationChanged, parent, child, detail: "attach");
             universe.Controls.ReconcileOwner(child);
@@ -242,6 +295,7 @@ namespace DeltaV
                 return "DeltaV_FleetErrorUnauthorized".Translate();
             using var batch = universe.FleetEvents.BeginBatch();
             parentFacts.Command.RemoveMember(child);
+            universe.fleetDisplayRanks.Remove(DisplayKey(child));
             RebuildAndValidate();
             universe.FleetEvents.Publish(FleetEventKind.RelationChanged, parent, child, detail: "detach");
             universe.Controls.ReconcileOwner(child);
@@ -252,6 +306,29 @@ namespace DeltaV
         {
             parents.TryGetValue(child, out DriveSubject previous);
             if (previous == nextParent) return true;
+            if (nextParent.key <= 0) return "DeltaV_FleetErrorSubjectMissing".Translate();
+            var valid = CheckMove(authority, child, previous, nextParent);
+            if (!valid.Accepted) return valid;
+            using var batch = universe.FleetEvents.BeginBatch();
+            if (previous.key > 0) Facts(previous).Command.RemoveMember(child);
+            Facts(nextParent).Command.AddMembers(new[] { child });
+            universe.fleetDisplayRanks.Remove(DisplayKey(child));
+            RebuildAndValidate();
+            universe.FleetEvents.Publish(FleetEventKind.RelationChanged, nextParent, child,
+                detail: previous.key > 0 ? $"reparent:{previous}" : "attach");
+            universe.Controls.ReconcileOwner(child);
+            return true;
+        }
+
+        private AcceptanceReport CheckMove(Faction authority, DriveSubject child, DriveSubject previous, DriveSubject nextParent)
+        {
+            if (previous.key > 0)
+            {
+                var oldFacts = Facts(previous);
+                if (!oldFacts.Editable || oldFacts.Faction != authority)
+                    return "DeltaV_FleetErrorUnauthorized".Translate();
+            }
+            if (nextParent.key <= 0) return true;
             FleetSubjectFacts nextFacts = Facts(nextParent);
             FleetSubjectFacts childFacts = Facts(child);
             if (!nextFacts.Editable || !childFacts.Exists)
@@ -260,19 +337,6 @@ namespace DeltaV
             if (authority == null || nextFacts.Faction != authority || childFacts.Faction != authority)
                 return "DeltaV_FleetErrorFaction".Translate();
             if (WouldCycle(nextParent, child)) return "DeltaV_FleetErrorCycle".Translate();
-            using var batch = universe.FleetEvents.BeginBatch();
-            if (previous.key > 0)
-            {
-                FleetSubjectFacts oldFacts = Facts(previous);
-                if (!oldFacts.Editable || oldFacts.Faction != authority)
-                    return "DeltaV_FleetErrorUnauthorized".Translate();
-                oldFacts.Command.RemoveMember(child);
-            }
-            nextFacts.Command.AddMembers(new[] { child });
-            RebuildAndValidate();
-            universe.FleetEvents.Publish(FleetEventKind.RelationChanged, nextParent, child,
-                detail: previous.key > 0 ? $"reparent:{previous}" : "attach");
-            universe.Controls.ReconcileOwner(child);
             return true;
         }
 
@@ -299,9 +363,11 @@ namespace DeltaV
                 && !EditMembers(parent, command => command.RemoveMember(subject))) return;
             if (children.Count > 0)
             {
+                foreach (var child in children) universe.fleetDisplayRanks.Remove(DisplayKey(child));
                 lostState.members?.Clear();
                 lostState.Touch();
             }
+            universe.fleetDisplayRanks.Remove(DisplayKey(subject));
             RebuildAndValidate(subject);
             FleetEventEnvelope destroyed = universe.FleetEvents.Publish(FleetEventKind.SubjectDestroyed,
                 subject, formerParent, value: children.Count, detail: label);
@@ -358,6 +424,7 @@ namespace DeltaV
             if (children.Count == 0) return true;
             using var batch = universe.FleetEvents.BeginBatch();
             if (!EditMembers(parentFacts, command => command.AddMembers(children))) return false;
+            foreach (var child in children) universe.fleetDisplayRanks.Remove(DisplayKey(child));
             RebuildAndValidate();
             foreach (DriveSubject child in children)
             {

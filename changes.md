@@ -70,6 +70,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+玩家需要在舰队树中拖动单位，编排显示顺序。
+- 拖动把手可连同下属一起改派，也可调整根节点和直属成员的显示顺序。顺序随存档保存，单纯排序保留现有编队槽位。
+  Drag a unit to reassign it with its followers, or reorder roots and direct followers. The display order is saved with the game. Reordering siblings preserves their formation slots.
+
 舰队管理页面没必要有“服从主舰”和“释放、回收子舰”。
 - 舰队管理页已移除这三个控件。子舰通过自动驾驶任务选择「服从主舰」，火控模式决定交战协同方式。主舰在侧栏战斗区释放和回收子舰。
   The fleet management page now omits these three controls. Select the follow-leader task in the subordinate’s autopilot and use its fire control mode to manage combat coordination. Release and recall subordinates from the leader’s combat panel.

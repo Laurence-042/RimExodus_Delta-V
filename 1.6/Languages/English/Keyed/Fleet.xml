@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LanguageData>
+  <DeltaV_FleetDropRoot>Drag ≡ to move a unit. Drop here for fleet root.</DeltaV_FleetDropRoot>
+  <DeltaV_FleetDropEnd>{0} · Move to end</DeltaV_FleetDropEnd>
+  <DeltaV_FleetDropBefore>{0} · Before {1}</DeltaV_FleetDropBefore>
+  <DeltaV_FleetDropAfter>{0} · After {1}</DeltaV_FleetDropAfter>
   <DeltaV_FleetWindowTitle>Delta-V fleet management</DeltaV_FleetWindowTitle>
   <DeltaV_FleetTree>Fleet relationship tree</DeltaV_FleetTree>
   <DeltaV_FleetFilterVessels>Vessels only</DeltaV_FleetFilterVessels>
