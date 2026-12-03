@@ -21,6 +21,7 @@ namespace DeltaV
         public MapGeneratorDef generator;
         public IEnumerable<GenStepWithParams> extraGenSteps;
         public Action<Map> beforeContentGeneration;
+        public Action<Map> afterContentGeneration;
         public Action<Map> onComplete;
         public Action<Exception> onFailure;
         public bool isPocketMap;
@@ -554,6 +555,7 @@ namespace DeltaV
             else Rand.Seed = job.seed;
             try
             {
+                job.request.afterContentGeneration?.Invoke(job.map);
                 Find.Scenario.PostMapGenerate(job.map);
                 job.map.FinalizeInit();
                 MapComponentUtility.MapGenerated(job.map);
@@ -590,16 +592,33 @@ namespace DeltaV
             job.adapter = null;
             Map map = job.map;
             ResetGeneratorStatics();
-            if (map != null && Find.Maps.Contains(map))
+            try
             {
-                try { Current.Game.GetComponent<UniverseManager>().MapStates.DeinitMap(map, false); }
-                catch (Exception ex)
+                job.request.onFailure?.Invoke(error);
+            }
+            finally
+            {
+                if (map != null && Find.Maps.Contains(map))
                 {
-                    Log.Error($"[DeltaV] Failed to remove partial map: {ex}");
-                    Find.Maps.Remove(map);
+                    var universe = Current.Game.GetComponent<UniverseManager>();
+                    if (job.finalizing)
+                        universe.QueueMapTransition(() => RemoveFailedMap(universe, map));
+                    else
+                        RemoveFailedMap(universe, map);
                 }
             }
-            job.request.onFailure?.Invoke(error);
+        }
+
+        internal static void RemoveFailedMap(UniverseManager universe, Map map)
+        {
+            if (map.Disposed || !Find.Maps.Contains(map) || universe.SpaceObjectOnMap(map) != null) return;
+            // A rejected content phase predates FinalizeInit. Vanilla disposal expects initialized sections.
+            if (map.mapDrawer != null && map.mapDrawer.GlobalLayers == null)
+                map.mapDrawer.RegenerateEverythingNow();
+            if (map.Parent is PocketMapParent)
+                universe.MapStates.DestroyPocketMap(map);
+            else
+                universe.MapStates.DeinitMap(map, false);
         }
 
         private IIncrementalGenStepAdapter CreateAdapter(GenStepWithParams step)

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection.Emit;
+using MapPrefabDocument = RimExodus.Maps.MapPrefabDocument;
+using HarmonyLib;
 using DeltaV;
 using RimWorld;
 using RimWorld.Planet;
@@ -45,6 +47,125 @@ internal static partial class Program
     {
         __result = Path.Combine(Path.GetTempPath(), "DeltaVRegressionPrefabs");
         return false;
+    }
+
+    static IncrementalMapGenerationRequest StartMaterializationFixture(UniverseManager universe,
+        PoiState marker, Map map, MapPrefabDocument prefab)
+    {
+        Find.World.pocketMaps ??= new List<PocketMapParent>();
+        Check((bool)Call(universe.MapStates, "TryBeginTransition", marker, MapTransitionKind.Materialize, null),
+            "materialization acquires the current marker version");
+        var request = new IncrementalMapGenerationRequest { parent = map.Parent };
+        universe.MapStates.ConfigureMaterialization(request, marker, marker.RepresentationVersion,
+            marker.sourcePrefabPath, prefab);
+        return request;
+    }
+
+    static void FailMaterializationFixture(UniverseManager universe, IncrementalMapGenerationRequest request,
+        Map map, Exception failure)
+    {
+        var job = Raw(AccessTools.Inner(typeof(IncrementalMapGenerationService), "ActiveJob"));
+        AccessTools.Field(job.GetType(), "request").SetValue(job, request);
+        AccessTools.Field(job.GetType(), "map").SetValue(job, map);
+        AccessTools.Field(job.GetType(), "finalizing").SetValue(job, true);
+        Call(universe.Generation ?? new IncrementalMapGenerationService(Current.Game), "CleanupFailed", job, failure);
+    }
+
+    static bool PlaceExternalMarkerFixture(Map map, UniverseManager universe, int ownerId)
+    {
+        ShipStructureChanges.Notify(map, terrainCell: IntVec3.Zero);
+        ShipStructureChanges.Notify(map, terrainCell: new IntVec3(1, 0, 0));
+        var marker = new CompPrefabObjectSpawner { prefabPath = "Sector/Asteroids/AsteroidSteelSmall.xml" };
+        var thing = (Building)Raw(typeof(Building));
+        thing.thingIDNumber = 61481;
+        marker.parent = thing;
+        Set(typeof(ThingWithComps), thing, "comps", new List<ThingComp> { marker });
+        universe.MapStates.ExpandPrefabMarkers(new PrefabSpawnContext(map, null, ownerId, IntVec3.Zero,
+            Rot4.North, universe), new List<Thing> { thing });
+        return false;
+    }
+
+    static bool LoadMaterializationChildFixture(ref MapPrefabDocument __result)
+    {
+        __result = new MapPrefabDocument { name = "child" };
+        return false;
+    }
+
+    static void CheckPrefabMaterializationStages(UniverseManager universe)
+    {
+        var instructions = PatchProcessor.GetOriginalInstructions(
+            AccessTools.Method(typeof(IncrementalMapGenerationService), "Finish")).ToList();
+        int place = instructions.FindIndex(i => i.LoadsField(AccessTools.Field(
+            typeof(IncrementalMapGenerationRequest), "afterContentGeneration")));
+        int scenario = instructions.FindIndex(i => i.Calls(AccessTools.Method(typeof(Scenario), "PostMapGenerate")));
+        int initialize = instructions.FindIndex(i => i.Calls(AccessTools.Method(typeof(Map), "FinalizeInit")));
+        int generated = instructions.FindIndex(i => i.Calls(AccessTools.Method(typeof(MapComponentUtility), "MapGenerated")));
+        int complete = instructions.FindIndex(i => i.LoadsField(AccessTools.Field(
+            typeof(IncrementalMapGenerationRequest), "onComplete")));
+        Check(place >= 0 && place < scenario && scenario < initialize && initialize < generated && generated < complete,
+            "generation supplies POI content before scenario, first mesh initialization and component callbacks");
+
+        var parent = new PoiState(61480, "cluster test", Vector3.forward, 0f, 2)
+            { sourcePrefabPath = "fixture.xml" };
+        var prefab = new MapPrefabDocument { name = "cluster", size = new IntVec2(1, 1) };
+        Map map = TestMap(61480);
+        map.mapPawns = new MapPawns(map);
+        map.passingShipManager = new PassingShipManager(map);
+        prefab.foundations.Add(new RimExodus.Maps.PrefabFoundationEntry { pos = IntVec3.Zero,
+            def = map.terrainGrid.topGrid[0] });
+        var patch = new Harmony("DeltaV.Regression.MaterializationChildren");
+        patch.Patch(AccessTools.Method(typeof(Messages), nameof(Messages.Message),
+                new[] { typeof(string), typeof(MessageTypeDef), typeof(bool) }),
+            prefix: new HarmonyMethod(typeof(Program), nameof(IgnoreMaterializationMessage)));
+        patch.Patch(AccessTools.Method(typeof(MapPrefab), nameof(MapPrefab.LoadRelative)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(LoadMaterializationChildFixture)));
+        patch.Patch(AccessTools.Method(typeof(MapPrefab), "SpawnSpaceObject"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(PlaceExternalMarkerFixture)));
+        patch.Patch(AccessTools.Method(typeof(PrefabObjectMarkerUtility), "DestroyMarker"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(IgnoreMaterializationMessage)));
+        universe.RegisterObject(parent);
+        var originals = universe.objects.ToHashSet();
+        int initialActions = MapTransitionActions().Count;
+        try
+        {
+            var stale = StartMaterializationFixture(universe, parent, map, prefab);
+            Call(universe.MapStates, "CancelTransition", parent.objectId, MapTransitionKind.Materialize);
+            try { stale.afterContentGeneration(map); throw new Exception("stale marker was placed"); }
+            catch (OperationCanceledException ex) { stale.onFailure(ex); }
+            Check(universe.objects.ToHashSet().SetEquals(originals), "stale materialization creates no objects");
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var request = StartMaterializationFixture(universe, parent, map, prefab);
+                request.afterContentGeneration(map);
+                Check(universe.MapStates.PendingTransitionName(parent.objectId) == "Materialize"
+                    && MapTransitionActions().Count == initialActions,
+                    "repeated structural notifications during placement retain the materialization transaction");
+                Check(universe.FrameOf(map)?.externalPrefabGenerationCompleted == true
+                    && universe.objects.Except(originals).OfType<PoiState>().Count() == 1,
+                    "initialization sees the populated container and exactly one child on each attempt");
+                request.onFailure(new InvalidOperationException("simulated initialization failure"));
+                Check(universe.objects.ToHashSet().SetEquals(originals) && !parent.externalPrefabGenerationCompleted,
+                    "initialization failure restores the original marker and rolls back only its child batch");
+            }
+            var successful = StartMaterializationFixture(universe, parent, map, prefab);
+            successful.afterContentGeneration(map);
+            successful.onComplete(map);
+            Check(universe.MapStates.PendingTransitionName(parent.objectId) == "StructureReview"
+                && MapTransitionActions().Count == initialActions + 1,
+                "completed materialization hands the populated map to one coalesced structure review");
+            ShipStructureChanges.Notify(map, terrainCell: IntVec3.Zero);
+            Check(MapTransitionActions().Count == initialActions + 1,
+                "another structure change before the frame boundary reuses the queued review");
+        }
+        finally
+        {
+            patch.UnpatchAll(patch.Id);
+            foreach (var obj in universe.objects.Except(originals).ToList()) universe.UnregisterObject(obj);
+            if (universe.ObjectById(parent.objectId) == parent) universe.UnregisterObject(parent);
+            Find.World.pocketMaps.Remove((PocketMapParent)map.Parent);
+            MapTransitionActions().RemoveRange(initialActions, MapTransitionActions().Count - initialActions);
+            Find.Maps.Remove(map);
+        }
     }
 
     static bool RemoveLandingWorksiteMap(Map map, bool notifyPlayer)
@@ -95,6 +216,7 @@ internal static partial class Program
             typeof(Mod).GetField("intContent", Private)
                 .SetValue(LoadedModManager.GetMod<DeltaVMod>(), content);
             var roots = SectorGenerationTable.Defaults();
+            CheckPrefabMaterializationStages(universe);
             string categoryFallback = SectorGenerationTable.ResolveFrozenPrefab(roots,
                 "Sector/Stations/RemovedTradeStation.xml", marker.sourcePrefabCategoryPath, marker.sourcePrefabSeed);
             Check(categoryFallback == "Sector/Stations/SectorTradeStation.xml",

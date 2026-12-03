@@ -73,6 +73,12 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 修复原版内部绘制模式下小行星带等多实体区域夜间过暗的问题。环境天色只绘制一次，邻图保留舱灯和屋顶明暗。
+  Fixed excessive nighttime darkness in asteroid belts and other multi-map areas when showing ship interiors. The sky tint is applied once, and neighboring maps retain their local lighting and roof shading.
+
+- 修复双船测试中 prefab 标记生成的小行星要重读存档才可见的问题。岩体和矿物在首次物化时即可显示，连续落位也能正常完成物化。
+  Fixed prefab-spawned asteroids appearing only after reloading the two-ship test scene. Rock and ore are visible on first materialization, and successive placements complete normally.
+
 - 修复 prefab 重建后丢失主从关系和「服从主舰」任务的问题。重复导入同一模板时，每份副本都保留自己的编队，包括舱内人员。
   Rebuilding a prefab now restores its fleet hierarchy and follow orders. Each copy retains its own members, including crew aboard shuttles.
 

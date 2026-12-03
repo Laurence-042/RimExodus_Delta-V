@@ -6,6 +6,7 @@ using System.Reflection;
 using DeltaV;
 using HarmonyLib;
 using RimWorld;
+using RimWorld.Planet;
 using UnityEngine;
 using Verse;
 
@@ -367,7 +368,19 @@ internal static partial class Program
                 try
                 {
                     // A snapshot marker carries its own content; the prefab-source arguments stay empty.
-                    Call(universe.MapStates, "MaterializeMarker", marker, map, null, null);
+                    var request = StartMaterializationFixture(universe, marker, map, null);
+                    try
+                    {
+                        request.afterContentGeneration(map);
+                        Check(succeeds && universe.FrameOf(map)?.objectId == id
+                            && !Find.World.pocketMaps.Contains((PocketMapParent)map.Parent),
+                            "snapshot placement has completed before the initialized pocket is announced");
+                        request.onComplete(map);
+                    }
+                    catch (InvalidOperationException ex) when (!succeeds && ex.Message == "Fixture placement failure")
+                    {
+                        FailMaterializationFixture(universe, request, map, ex);
+                    }
                     nav.Refresh(universe);
                     SpaceObject current = universe.ObjectById(id);
                     if (succeeds)
@@ -413,6 +426,7 @@ internal static partial class Program
                     if (actions.Count > transitionCount)
                         actions.RemoveRange(transitionCount, actions.Count - transitionCount);
                     Find.Maps.Remove(map);
+                    Find.World.pocketMaps.Remove((PocketMapParent)map.Parent);
                 }
             }
         }

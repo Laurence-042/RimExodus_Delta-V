@@ -16,6 +16,8 @@ namespace DeltaV
             // Do not discover members/roles while publishing a structural mutation.
             // The full eligibility query belongs at the coalesced frame boundary.
             if (!UsesStructureRetirement(owner)) return;
+            // Materialization submits the final map for review after it releases the transaction.
+            if (IsTransitionPending(owner.objectId, MapTransitionKind.Materialize)) return;
             int version = owner.RepresentationVersion;
             if (!TryBeginTransition(owner, MapTransitionKind.StructureReview, map)) return;
             universe.QueueMapTransition(() =>

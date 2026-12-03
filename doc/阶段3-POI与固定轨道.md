@@ -56,7 +56,9 @@
 - **旧档迁移**：平面存档以旧 `hostMap` tile 为切平面原点把绝对偏移换算成球面方向（角度/速度基约定不变直接沿用）；旧档口袋图残留的真实 tile 用反射直写私有字段清空（走 `WorldObject.Tile` setter 置 Invalid 有 Surface 层 FastTileFinder 越界风险）。`hostMap`/`anchorDisplacement` 的 `Look` 只在非写档阶段调用（LoadingVars 注册 + ResolvingCrossRefs 消费两阶段都是 Verse 契约要求；2026-09-16 修复了只门 LoadingVars 导致旧档 loadID 无人消费的 "Not all loadIDs consumed" 警告）。
 - **背景位置注入点 = `MapParent.WorldCameraPosition`**（船图：该图宇宙对象的球面点；降落图：停靠在本图的船的球面点——两图切换聚焦背景无跳变）；**背景角度注入点 = `WorldCameraDriver.ApplyMapPositionToGameObject` Postfix**（对象图随聚焦姿态；真实空间图随停靠主船姿态）。后者只给父级 WorldCamera 补局部 roll（子级 WorldSkyboxCamera 自动继承），因此星球与星空相对聚焦船反向旋转，而 Map Camera/Thing/鼠标/寻路仍为 identity。
 - **缩放放宽**：切入 Delta-V 图（对象图/真实空间图）时记录图外 `CameraDriver.config.sizeRange.max` 并应用 `universeZoomMax`（默认 400），切出时恢复。切图前后同步上限，保证原版恢复该图记忆缩放时使用正确范围；Delta-V 设置变更即时重施。可选的 Simple Camera Setting `CameraConfigPatch.ConfigPatch` Postfix 在其写入后更新图外值，当前仍在 Delta-V 图时重施 Delta-V 上限；其他 SCS 设置保持原样。若其他 Mod 绕开这些入口直接替换运行中配置，下一次切图会更新。相机高度公式与 farClip(65.5) 按同一 max 归一化，正交投影下放宽安全。
-- **自由镜头**：`CameraDriver.Update` 两处 `rootPos` 地图边缘 clamp 在 Delta-V 图返回未裁剪值，地表图保留原版行为。原版 `MapDrawLayer_ExteriorLightingOverlay` 只在地图外生成固定 200 格遮罩；Delta-V 图绘制时按当前相机视野重建其外侧网格，保留地图内空洞及原版 LightOverlay/ShadowMask 材质。镜头中心远离当前选中船／无主台结构时，侧边栏提供重新聚焦。无主台结构用 `SpaceTransform.RigidPointPose` 从容器位姿与结构中心派生位置、速度与角速度，局部朝向默认为北。地图创建、销毁、搬运、聚焦与旧图回收统一进入 REF 帧前事务；事务按连续宇宙视点保存物理相机，不由各业务入口维护地图格快照。
+<a id="自由镜头光照"></a>
+
+- **自由镜头**：`CameraDriver.Update` 两处 `rootPos` 地图边缘 clamp 在 Delta-V 图返回未裁剪值，地表图保留原版行为。原版 `MapDrawLayer_ExteriorLightingOverlay` 只在地图外生成固定 200 格遮罩；聚焦图按当前相机视野扩展其外侧网格，用原版 LightOverlay/ShadowMask 衔接图内分区天色。REF 原样绘制非聚焦宇宙图时，分区光照材质的天色 alpha 置零，灯光和屋顶明暗继续由原版顶点数据绘制，图外遮罩跳过提交。镜头中心远离当前选中船／无主台结构时，侧边栏提供重新聚焦。无主台结构用 `SpaceTransform.RigidPointPose` 从容器位姿与结构中心派生位置、速度与角速度，局部朝向默认为北。地图创建、销毁、搬运、聚焦与旧图回收统一进入 REF 帧前事务；事务按连续宇宙视点保存物理相机，不由各业务入口维护地图格快照。
 - **星球视图玩家舰船入口**：现行世界地图只按真实 worldtile 多边形描出含玩家舰船的星区，逐舰连续位置与姿态交给左侧星象仪；选中 POI 或空星区后通过原版 Gizmo 列出带动态结构剪影的舰船并聚焦。显示缓存不创建或占用轨道 tile 的 `WorldObject`，完整契约以[星区架构 §3](星区架构.md#3-星区worldtile)为准。
 
 ### POI 三段生命周期

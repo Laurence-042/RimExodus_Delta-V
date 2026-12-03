@@ -13,6 +13,8 @@ namespace DeltaV
     public sealed partial class SpaceMapStateManager
     {
         private bool prefabReplacementPending;
+        private Map materializingPrefabMap;
+        private List<PoiState> materializingPrefabChildren;
 
         /// <summary>
         /// One transaction for every external SpaceObject marker in a placed prefab. Marker comps
@@ -74,14 +76,22 @@ namespace DeltaV
                 foreach (CompPrefabMarker marker in external)
                     PrefabObjectMarkerUtility.DestroyMarker(marker.parent);
                 if (host != null) host.externalPrefabGenerationCompleted = true;
+                if (materializingPrefabMap == context?.Map)
+                    materializingPrefabChildren?.AddRange(registered);
             }
             catch
             {
-                foreach (PoiState child in registered)
-                    if (context.Universe.ObjectById(child.objectId) == child)
-                        context.Universe.UnregisterObject(child);
+                RollbackPrefabChildren(registered);
                 throw;
             }
+        }
+
+        private void RollbackPrefabChildren(List<PoiState> children)
+        {
+            foreach (PoiState child in children)
+                if (universe.ObjectById(child.objectId) == child)
+                    universe.UnregisterObject(child);
+            children.Clear();
         }
 
         internal bool CanReplaceFocusedMap(SpaceObject source, out string reason)

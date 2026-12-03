@@ -335,47 +335,66 @@ namespace DeltaV
             var parent = (ShipPocketParent_DeltaV)WorldObjectMaker.MakeWorldObject(DeltaVDefOf.DeltaV_ShipMapParent);
             parent.sourceMap = host;
             parent.mapGenerator = DeltaVDefOf.DeltaV_ShipPocket;
-            universe.Generation.Enqueue(new IncrementalMapGenerationRequest
+            var request = new IncrementalMapGenerationRequest
             {
                 key = GenerationKey(marker), priority = priority, parent = parent,
                 size = size, generator = DeltaVDefOf.DeltaV_ShipPocket,
                 capacityScore = distance => CapacityScore(size.x * size.z, distance),
                 isPocketMap = true,
-                onComplete = map =>
-                {
-                    try
-                    {
-                        Find.World.pocketMaps.Add(parent);
-                        // 孤儿图防护：排队期间 marker 被注销（注销入口会取消排队，此处双
-                        // 保险）→ 丢弃本次生成的图，不给死实例赋 map。
-                        if (!TransitionStillCurrent(marker.objectId, MapTransitionKind.Materialize, version)
-                            || universe.ObjectById(marker.objectId) != marker)
-                        {
-                            DestroyPocketMap(map);
-                            return;
-                        }
-                        MaterializeMarker(marker, map, resolvedPrefabPath, resolvedPrefab);
-                    }
-                    finally { CompleteTransition(marker.objectId, MapTransitionKind.Materialize, version); }
-                },
-                onFailure = ex =>
-                {
-                    CompleteTransition(marker.objectId, MapTransitionKind.Materialize, version);
-                    // onComplete 开头的 pocketMaps.Add 不会回滚：onComplete 中途抛出时
-                    // parent 已入 pocketMaps 而 CleanupFailed 只 Deinit 图——显式摘除，
-                    // 防止重试积累死 parent。
-                    if (Find.World.pocketMaps.Contains(parent))
-                    {
-                        Find.World.pocketMaps.Remove(parent);
-                    }
-                    ReportGenerationFailure(marker.label, ex);
-                    if (!(ex is OperationCanceledException) && universe.ObjectById(marker.objectId) == marker)
-                    {
-                        generationRetryAfterTick[marker.objectId] =
-                            Find.TickManager.TicksGame + GenerationFailureBackoffTicks;
-                    }
-                }
-            });
+            };
+            ConfigureMaterialization(request, marker, version, resolvedPrefabPath, resolvedPrefab);
+            if (!universe.Generation.Enqueue(request))
+                CompleteTransition(marker.objectId, MapTransitionKind.Materialize, version);
+        }
+
+        internal void ConfigureMaterialization(IncrementalMapGenerationRequest request, PoiState marker,
+            int version, string prefabPath, MapPrefabDocument prefab)
+        {
+            MapSpaceObject container = null;
+            var children = new List<PoiState>();
+            request.afterContentGeneration = map =>
+            {
+                if (!TransitionStillCurrent(marker.objectId, MapTransitionKind.Materialize, version)
+                    || universe.ObjectById(marker.objectId) != marker || marker.RepresentationVersion != version)
+                    throw new OperationCanceledException("POI changed during generation.");
+
+                container = CreateMaterializedContainer(marker, map);
+                universe.ReplaceRepresentation(marker, container);
+                if (!marker.envLabel.NullOrEmpty())
+                    universe.NoteStructureName(marker.objectId, marker.envLabel);
+                if (marker.snapshot != null)
+                    marker.snapshot.ApplyTo(map, marker.objectId);
+                else
+                    PlaceMaterializingPrefab(container, prefabPath, prefab, children);
+            };
+            request.onComplete = map =>
+            {
+                if (container == null || universe.ObjectById(marker.objectId) != container
+                    || !TransitionStillCurrent(marker.objectId, MapTransitionKind.Materialize, version))
+                    throw new OperationCanceledException("POI changed during initialization.");
+
+                Find.World.pocketMaps.Add((PocketMapParent)request.parent);
+                generationRetryAfterTick.Remove(marker.objectId);
+                universe.NpcShips.NotifyMaterialized(container);
+                Wake(map, "generation complete");
+                Messages.Message((marker.snapshot != null ? "DeltaV_PoiRestored" : "DeltaV_PoiActivated")
+                    .Translate(container.label), MessageTypeDefOf.NeutralEvent, false);
+                DeltaVLog.Message(DeltaVLogModule.Lifecycle,
+                    $"{container.label}: POI #{container.objectId} materialized ({UniverseManager.MapTag(map)})");
+                CompleteTransition(marker.objectId, MapTransitionKind.Materialize, version);
+                QueueStructureCheck(map);
+            };
+            request.onFailure = error =>
+            {
+                RollbackPrefabChildren(children);
+                if (container != null && universe.ObjectById(marker.objectId) == container)
+                    universe.ReplaceRepresentation(container, marker);
+                Find.World.pocketMaps.Remove((PocketMapParent)request.parent);
+                CompleteTransition(marker.objectId, MapTransitionKind.Materialize, version);
+                ReportGenerationFailure(marker.label, error);
+                if (error is not OperationCanceledException && universe.ObjectById(marker.objectId) == marker)
+                    generationRetryAfterTick[marker.objectId] = Find.TickManager.TicksGame + GenerationFailureBackoffTicks;
+            };
         }
 
         /// <summary>
@@ -391,55 +410,26 @@ namespace DeltaV
             return container;
         }
 
-        private void MaterializeMarker(PoiState marker, Map map,
-            string resolvedPrefabPath, MapPrefabDocument resolvedPrefab)
+        private void PlaceMaterializingPrefab(MapSpaceObject container, string path,
+            MapPrefabDocument prefab, List<PoiState> children)
         {
-            var container = CreateMaterializedContainer(marker, map);
-            universe.ReplaceRepresentation(marker, container);
-
-            int ownerId = marker.objectId;
+            if (prefab == null || path.NullOrEmpty())
+                throw new InvalidOperationException("Marker has no resolved prefab source.");
+            Rot4 rotation = new Rot4(container.sourcePrefabSeed & 3);
             try
             {
-                if (!marker.envLabel.NullOrEmpty())
-                    universe.NoteStructureName(ownerId, marker.envLabel);
-                if (marker.snapshot != null)
-                {
-                    marker.snapshot.ApplyTo(map, ownerId);
-                }
-                else
-                {
-                    if (resolvedPrefab == null || resolvedPrefabPath.NullOrEmpty())
-                        throw new InvalidOperationException("Marker has no resolved prefab source.");
-                    Rot4 rotation = new Rot4(marker.sourcePrefabSeed & 3);
-                    MapPrefab.SpawnSpaceObject(resolvedPrefab, map,
-                        MapPrefab.CenteredPosition(resolvedPrefab, map, rotation),
-                        marker.faction, ownerId, rotation, universe, blankSpace: true);
-                    container.sourcePrefabPath = resolvedPrefabPath;
-                }
+                materializingPrefabMap = container.map;
+                materializingPrefabChildren = children;
+                MapPrefab.SpawnSpaceObject(prefab, container.map,
+                    MapPrefab.CenteredPosition(prefab, container.map, rotation),
+                    container.faction, container.objectId, rotation, universe, blankSpace: true);
+                container.sourcePrefabPath = path;
             }
-            catch (Exception ex)
+            finally
             {
-                Log.Error($"[DeltaV] {marker.label} #{container.objectId}: materialization canceled " +
-                    $"({resolvedPrefabPath ?? (marker.snapshot != null ? "snapshot" : "prefab source")}): {ex}");
-                if (universe.ObjectById(container.objectId) == container)
-                    universe.ReplaceRepresentation(container, marker);
-                // FinalizeInit may still have queued drawing setup for this map.
-                universe.QueueMapTransition(() =>
-                {
-                    if (universe.SpaceObjectOnMap(map) == null) DestroyPocketMap(map);
-                });
-                generationRetryAfterTick[marker.objectId] =
-                    Find.TickManager.TicksGame + GenerationFailureBackoffTicks;
-                return;
+                materializingPrefabMap = null;
+                materializingPrefabChildren = null;
             }
-
-            generationRetryAfterTick.Remove(marker.objectId);
-            universe.NpcShips.NotifyMaterialized(container);
-            Wake(map, "generation complete");
-            Messages.Message((marker.snapshot != null ? "DeltaV_PoiRestored" : "DeltaV_PoiActivated")
-                .Translate(container.label), MessageTypeDefOf.NeutralEvent, false);
-            DeltaVLog.Message(DeltaVLogModule.Lifecycle,
-                $"{container.label}: POI #{container.objectId} materialized ({UniverseManager.MapTag(map)})");
         }
 
         /// <summary>Resolve and load one prefab once per transition; all later sizing/spawn uses it.</summary>

@@ -1,4 +1,5 @@
 using HarmonyLib;
+using RimExodus.Maps;
 using UnityEngine;
 using Verse;
 
@@ -11,16 +12,30 @@ namespace DeltaV
         private static readonly Color32 ClearVertex = new Color32(0, 0, 0, 0);
         private static readonly MeshParts GeometryParts = MeshParts.Verts | MeshParts.Tris | MeshParts.Colors;
 
-        private static void Prefix(MapDrawLayer __instance)
+        [HarmonyPatch(typeof(SkyManager), nameof(SkyManager.SkyManagerUpdate))]
+        private static class NeighborSkyPatch
         {
-            if (!(__instance is MapDrawLayer_ExteriorLightingOverlay overlay)) return;
+            [HarmonyPriority(Priority.Last)]
+            private static void Postfix(SkyManager __instance)
+            {
+                if (!MapRenderPlan.IsNativeView) return;
+                Map source = MapRenderPlan.CurrentNativeView.Source;
+                if (source.skyManager == __instance && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(source) != null)
+                    MatBases.LightOverlay.color = new Color(1f, 1f, 1f, 0f);
+            }
+        }
+
+        private static bool Prefix(MapDrawLayer __instance)
+        {
+            if (!(__instance is MapDrawLayer_ExteriorLightingOverlay overlay)) return true;
             Map map = Find.CurrentMap;
             if (map == null || !overlay.Visible
                 || map.mapDrawer.GetGlobalLayer<MapDrawLayer_ExteriorLightingOverlay>() != overlay
-                || Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) == null) return;
+                || Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) == null) return true;
+            if (MapRenderPlan.IsNativeView && MapRenderPlan.CurrentNativeView.Source == map) return false;
 
             Camera camera = Find.Camera;
-            if (camera == null) return;
+            if (camera == null) return true;
             float halfHeight = camera.orthographicSize + 2f;
             float halfWidth = halfHeight * camera.aspect + 2f;
             Vector3 center = camera.transform.position;
@@ -41,6 +56,7 @@ namespace DeltaV
                 mesh.FinalizeMesh(GeometryParts);
                 mesh.mesh.RecalculateBounds();
             }
+            return true;
         }
 
         private static void AddRect(LayerSubMesh mesh, float left, float right,
