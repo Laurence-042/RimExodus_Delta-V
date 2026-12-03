@@ -86,6 +86,8 @@ This file records player-visible changes in released versions and the near-term 
 - 改善舰载机接到集火目标后在射程外反复掉头的问题。主舰为直属从舰分配射位，从舰按持续锁定压力判断进退，逃不掉时优先争取开火。
   Improved carrier fighters repeatedly turning away outside firing range. Leaders now assign firing positions, and followers assess sustained targeting pressure and keep attacking when escape is unlikely.
 
+@-：在使用原版绘制飞船（也就是绘制显示飞船内部）的情况下，时间位于夜晚，且有多个小地图实体的情况下，夜晚的黑暗滤镜会反复叠放导致极度黑暗，在小行星带、多实体区域尤为严重
+
 - 修复原版内部绘制模式下小行星带等多实体区域夜间过暗的问题。环境天色只绘制一次，邻图保留舱灯和屋顶明暗。
   Fixed excessive nighttime darkness in asteroid belts and other multi-map areas when showing ship interiors. The sky tint is applied once, and neighboring maps retain their local lighting and roof shading.
 
