@@ -73,6 +73,13 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+@未知者-RX（bilibili）：无法识别敌我空间站
+
+@上海最优质的上市公司：能否在详细地图界面显示目标与殖民地的关系情况或者将右边列表里面的敌对派系的名称直接标红
+
+- 星图和详细星图侧栏的地点名称现在按与殖民地的关系着色：己方与盟友为绿色，中立为天蓝色，无主为白色，敌对为红色。侧栏派系名使用派系自身颜色，地点图标沿用原有配色。
+  Location names on the star map and in the detailed map’s sidebar now show their relation to the colony: green for player and allied locations, sky blue for neutral, white for unclaimed, and red for hostile. Sidebar faction names use each faction’s own color. Location icons retain their original colors.
+
 - 修复敌舰顶置炮瞄准无人机时被本舰建筑挡住而不开火的问题。开启「避免误射友方」时，顶置炮可以越过本舰甲板射击，仍会避让其他友舰。炮廓炮仍需本舰炮口净空。
   Fixed enemy turrets holding fire on drones because their own deck buildings blocked the shot. With friendly-fire protection enabled, turrets can fire over their own ship and still hold fire for other friendly ships. Casemate guns still need a clear path through their own hull.
 

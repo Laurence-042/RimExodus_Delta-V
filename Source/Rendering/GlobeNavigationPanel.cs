@@ -294,8 +294,12 @@ namespace DeltaV
                 string faction = entry.Faction?.Name ?? "DeltaV_NavNoFaction".Translate().ToString();
                 string details = faction + " · " + "DeltaV_PanelGlobeDistance".Translate(
                     OrbitSphere.ArcCells(view.Reference, entry.Pose.position).ToString("N0"));
-                Widgets.Label(text, PlanetGlobeRenderer.ShortText(entry.Label, text.width) + "\n"
-                    + PlanetGlobeRenderer.ShortText(details, text.width)
+                string locationName = PlanetGlobeRenderer.ShortText(entry.Label, text.width)
+                    .Colorize(PlanetGlobeRenderer.LocationNameColor(entry));
+                string visibleDetails = PlanetGlobeRenderer.ShortText(details, text.width);
+                int factionLength = Mathf.Min(faction.Length, visibleDetails.Length);
+                string factionText = visibleDetails.Substring(0, factionLength).Colorize(entry.Faction?.Color ?? Color.white);
+                Widgets.Label(text, locationName + "\n" + factionText + visibleDetails.Substring(factionLength)
                     + (entry.owner.InteriorMap == null && entry.owner.Payload == null && !entry.owner.IsTransient
                         ? "\n" + "DeltaV_NavUnloaded".Translate() : ""));
                 TooltipHandler.TipRegion(text, entry.Label + "\n" + details);

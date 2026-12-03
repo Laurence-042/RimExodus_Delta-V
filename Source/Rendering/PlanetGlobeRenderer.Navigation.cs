@@ -142,6 +142,14 @@ namespace DeltaV
         private static Rect Clip(Rect rect, Rect bounds) => Rect.MinMaxRect(Mathf.Max(rect.xMin, bounds.xMin),
             Mathf.Max(rect.yMin, bounds.yMin), Mathf.Min(rect.xMax, bounds.xMax), Mathf.Min(rect.yMax, bounds.yMax));
 
+        internal static Color LocationNameColor(GlobeDisplayEntry entry) => GlobeFilters.RelationOf(entry.Faction) switch
+        {
+            GlobeRelation.Player or GlobeRelation.Ally => ColoredText.FactionColor_Ally,
+            GlobeRelation.Neutral => ColoredText.FactionColor_Neutral,
+            GlobeRelation.Hostile => ColoredText.FactionColor_Hostile,
+            _ => Color.white
+        };
+
         internal static string ShortText(string text, float width)
         {
             text = text ?? "";
@@ -293,7 +301,8 @@ namespace DeltaV
                 GUI.color = Color.white;
                 string prefix = legend.behind ? "DeltaV_NavBehindShort".Translate().ToString() + " · " : "";
                 Rect labelText = new Rect(label.x + 4f, label.y + 1f, label.width - 8f, label.height - 2f);
-                Widgets.Label(labelText, ShortText(prefix + entry.Label, labelText.width) + "\n" + Distance(view, entry));
+                string name = ShortText(prefix + entry.Label, labelText.width).Colorize(LocationNameColor(entry));
+                Widgets.Label(labelText, name + "\n" + Distance(view, entry));
                 TooltipHandler.TipRegion(label, tip);
                 if (picked == null && click.HasValue && label.Contains(click.Value)) picked = legend;
             }
