@@ -32,25 +32,37 @@ namespace DeltaV
                     || candidate.IsScattered || candidate.map?.Disposed == true) continue;
                 Vector2 offset = OrbitSphere.Offset(muzzle, candidate.pose.position);
                 float centerAlong = Vector2.Dot(offset, direction);
-                float radius = Mathf.Max(.5f, SpaceCollision.BoundsRadiusOf(candidate));
-                if (centerAlong + radius <= 0f || centerAlong - radius >= firstAlong
-                    || (offset - direction * centerAlong).sqrMagnitude > radius * radius) continue;
                 SpaceCollision.TargetView view = SpaceCollision.TargetView.Of(candidate);
                 if (!view.Valid) continue;
+                float radius = Mathf.Max(.5f, view.OriginBoundsRadius);
+                if (centerAlong + radius <= 0f || centerAlong - radius >= firstAlong
+                    || (offset - direction * centerAlong).sqrMagnitude > radius * radius) continue;
                 Vector2 localDirection = view.DirectionFromUniverse(muzzle, direction);
-                var query = new SpaceCollision.RayQuery(candidate);
-                HashSet<Thing> passed = candidate == own && attacker.Anchor != null
-                    ? new HashSet<Thing> { attacker.Anchor } : null;
-                HashSet<IntVec3> passedCells = candidate == own
-                    ? new HashSet<IntVec3>(attacker.HullCells) : null;
-                if (!query.NextLocal(view.FromUniverse(muzzle), localDirection, length, null, 0f,
-                    passed, passedCells, _ => false, _ => false,
-                    out SpaceCollision.RayContact contact)) continue;
-                float along = OrbitSphere.ArcCells(muzzle, view.ToUniverse(contact.point));
-                if (along >= firstAlong) continue;
-                firstAlong = along;
-                firstObject = candidate;
-                firstContact = contact;
+                Vector2 from = view.FromUniverse(muzzle);
+                var query = new SpaceCollision.RayQuery(candidate, collectCover: false);
+                var ownDeck = candidate == own && attacker.Identity.kind == DriveSubjectKind.Foundation
+                    ? attacker.StructuralState?.Foundation : null;
+                HashSet<Thing> passed = null;
+                while (query.NextLocal(from, localDirection, length, null, 0f, passed, ownDeck,
+                    _ => false, _ => false, out SpaceCollision.RayContact contact))
+                {
+                    // A second ship can occupy even the same deck cell. Exclude only the
+                    // contacted building, then let the collision query resolve that cell again.
+                    if (candidate == own && contact.building is Thing building
+                        && (building == attacker.Anchor || ShipRegistry.ShipOf(building).Identity == attacker.Identity))
+                    {
+                        (passed ??= new HashSet<Thing>()).Add(building);
+                        continue;
+                    }
+                    float along = OrbitSphere.ArcCells(muzzle, view.ToUniverse(contact.point));
+                    if (along < firstAlong)
+                    {
+                        firstAlong = along;
+                        firstObject = candidate;
+                        firstContact = contact;
+                    }
+                    break;
+                }
             }
             if (firstObject == null) return true;
             Faction hitFaction = HitFaction(firstObject, firstContact);

@@ -73,6 +73,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 修复敌舰顶置炮瞄准无人机时被本舰建筑挡住而不开火的问题。开启「避免误射友方」时，顶置炮可以越过本舰甲板射击，仍会避让其他友舰。炮廓炮仍需本舰炮口净空。
+  Fixed enemy turrets holding fire on drones because their own deck buildings blocked the shot. With friendly-fire protection enabled, turrets can fire over their own ship and still hold fire for other friendly ships. Casemate guns still need a clear path through their own hull.
+
 - 改善舰载机接到集火目标后在射程外反复掉头的问题。主舰为直属从舰分配射位，从舰按持续锁定压力判断进退，逃不掉时优先争取开火。
   Improved carrier fighters repeatedly turning away outside firing range. Leaders now assign firing positions, and followers assess sustained targeting pressure and keep attacking when escape is unlikely.
 
