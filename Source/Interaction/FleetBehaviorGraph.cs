@@ -9,7 +9,7 @@ namespace DeltaV
     public enum FleetMovementMode : byte { Stay, FollowTarget, SeekNearestMatchingTarget }
     public enum FleetCollectionMode : byte { None, CollectMatchingCargo }
     public enum FleetHostileResponse : byte
-    { PursueIndependently, CoordinateWithLeader, Ignore, Flee, DockToTarget }
+    { CoordinateWithLeader = 1, Ignore, Flee, DockToTarget }
     public enum FleetDockingMode : byte { None, DockImmediately, FollowLeaderDocking }
     public enum FleetLaunchMode : byte { None, LaunchImmediately, FollowLeaderLaunch }
     public enum FleetCargoMetric : byte { StackCount, Mass, CapacityRatio }
@@ -46,6 +46,7 @@ namespace DeltaV
 
     public sealed class FleetBehaviorConfig : IExposable
     {
+        private const float DefaultHostileTargetDistance = 200f;
         public FleetMovementMode movement = FleetMovementMode.FollowTarget;
         public FleetTargetSelector movementTarget = new FleetTargetSelector();
         public float movementTargetDistance = 20f;
@@ -54,7 +55,7 @@ namespace DeltaV
         public float collectionTargetDistance = 20f;
         public FleetHostileResponse hostileResponse = FleetHostileResponse.Ignore;
         public FleetTargetSelector hostileTarget = new FleetTargetSelector();
-        public float hostileTargetDistance = 20f;
+        public float hostileTargetDistance = DefaultHostileTargetDistance;
         public FleetDockingMode docking;
         public FleetTargetSelector dockingTarget = new FleetTargetSelector();
         public FleetLaunchMode launch;
@@ -71,7 +72,7 @@ namespace DeltaV
             Scribe_Values.Look(ref collectionTargetDistance, "collectionTargetDistance", 20f);
             Scribe_Values.Look(ref hostileResponse, "hostileResponse", FleetHostileResponse.Ignore);
             Scribe_Deep.Look(ref hostileTarget, "hostileTarget");
-            Scribe_Values.Look(ref hostileTargetDistance, "hostileTargetDistance", 20f);
+            Scribe_Values.Look(ref hostileTargetDistance, "hostileTargetDistance", DefaultHostileTargetDistance);
             Scribe_Values.Look(ref docking, "docking", FleetDockingMode.None);
             Scribe_Deep.Look(ref dockingTarget, "dockingTarget");
             Scribe_Values.Look(ref launch, "launch", FleetLaunchMode.None);

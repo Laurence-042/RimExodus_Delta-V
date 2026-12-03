@@ -123,8 +123,8 @@ namespace DeltaV
             DrawBehaviorEnum(ref y, view.width, "DeltaV_FleetHostileResponse".Translate(),
                 state.config.hostileResponse, value => state.config.hostileResponse = value,
                 state.config.hostileTarget, state.config.hostileResponse
-                    is FleetHostileResponse.PursueIndependently or FleetHostileResponse.DockToTarget);
-            if (state.config.hostileResponse == FleetHostileResponse.PursueIndependently)
+                    is FleetHostileResponse.CoordinateWithLeader or FleetHostileResponse.DockToTarget);
+            if (state.config.hostileResponse == FleetHostileResponse.CoordinateWithLeader)
                 DrawDistance(ref y, view.width, "DeltaV_FleetHostileDistance".Translate(),
                     ref state.config.hostileTargetDistance);
             DrawBehaviorEnum(ref y, view.width, "DeltaV_FleetDocking".Translate(),

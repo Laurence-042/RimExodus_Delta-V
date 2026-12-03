@@ -32,6 +32,7 @@ namespace DeltaV
         private bool PlanTacticTrajectory(SpaceObject own, SpacePose target,
             float clearance, DriveInfo drive, out CombatTrajectoryIntent intent)
         {
+            if (fleetAttack?.Retired == true) { intent = default; return false; }
             var performance = universe.Performance;
             bool traceAi = DeltaVLog.Enabled(DeltaVLogModule.AI);
             if (!traceAi) lastAiDecisionState = null;
@@ -63,7 +64,8 @@ namespace DeltaV
                 if (tacticStructureVersion != (ship.StructuralState?.GeometryRevision ?? 0)) cause |= CombatReplanCause.Structure;
                 if (now >= nextPoseTick || decisionDue) cause |= CombatReplanCause.Periodic;
             }
-            if (changed || driveChanged || decisionDue || now >= nextTacticTick)
+            bool slotChanged = fleetAttack != null && appliedSlot != fleetAttack.Assigned;
+            if (changed || driveChanged || decisionDue || slotChanged || now >= nextTacticTick)
             {
                 long ruleStart = performance.Start();
                 var facts = control?.Facts(ship, own, changed || driveChanged || decisionDue) ?? new CombatStrategyFacts(universe, ship, own);
@@ -93,10 +95,14 @@ namespace DeltaV
                 bool freeReposition = settings.behavior == CombatTactic.Automatic && settings.bearing == CombatBearing.Free;
                 List<EngagementCandidate> engagementCandidates = null;
                 List<float> engagementPhases = null;
+                bool coordinated = fleetAttack != null;
                 if (poseReevaluated)
                 {
                     engagementCandidates = EngagementCandidates(ship, enemy.Ship, self, target, drive, rule, settings,
-                        settings.coordinateFlanking ? FlankingPhase(ship, target) : null);
+                        !coordinated && settings.coordinateFlanking ? FlankingPhase(ship, target) : null);
+                    if (coordinated)
+                        universe.FleetPlanner.Report(fleetAttack, engagementCandidates.Where(c => !float.IsNegativeInfinity(c.score))
+                            .OrderByDescending(c => c.score).ToList());
                     var selected = engagementCandidates.GroupBy(c => c.phase)
                         .Select(g => g.OrderByDescending(c => c.score).First()).ToList();
                     engagementPhases = selected.Select(c => c.phase).ToList();
@@ -130,7 +136,7 @@ namespace DeltaV
                 CombatRepositionStatus repositionStatus;
                 using (performance.Measure(PerformanceStage.CombatReposition))
                     repositionStatus = reposition.Update(self, target, attackPose, settings, drive, now,
-                        settings.coordinateFlanking && settings.bearing == CombatBearing.Free ? FlankingPhase(ship, target) : null,
+                        !coordinated && settings.coordinateFlanking && settings.bearing == CombatBearing.Free ? FlankingPhase(ship, target) : null,
                         repositionPreference, engagementPhases, rule.engagement.switchThreshold);
                 if (repositionStatus == CombatRepositionStatus.Selected)
                 {
@@ -140,8 +146,10 @@ namespace DeltaV
                     if (freeReposition)
                     {
                         engagementLocalBearing = SpaceTransform.WrapAngle(reposition.phase - target.angle);
-                        engagementResult = engagementCandidates?.Where(c => Mathf.Abs(SpaceTransform.WrapAngle(c.phase - reposition.phase)) < .001f)
-                            .OrderByDescending(c => c.score).FirstOrDefault()?.value;
+                        var winner = engagementCandidates?.Where(c => Mathf.Abs(SpaceTransform.WrapAngle(c.phase - reposition.phase)) < .001f)
+                            .OrderByDescending(c => c.score).FirstOrDefault();
+                        engagementResult = winner?.value;
+
                         if (engagementResult != null)
                         {
                             engagementResult.alternativeScore = engagementCandidates.Where(c => c.value != engagementResult)
@@ -152,6 +160,20 @@ namespace DeltaV
                         nextPoseTick = reposition.nextTick;
                     }
                 }
+                if (coordinated)
+                {
+                    appliedSlot = fleetAttack.Assigned;
+                    blockedPose = appliedSlot == null;
+                    engagementResult = appliedSlot?.value;
+                    if (appliedSlot != null)
+                    {
+                        attackPose = appliedSlot.pose;
+                        engagementLocalBearing = appliedSlot.localBearing;
+                        reposition.phase = SpaceTransform.WrapAngle(target.angle + engagementLocalBearing);
+                        reposition.basis = target.position;
+                    }
+                    ClearFixedAim();
+                }
                 if (freeReposition)
                 {
                     reposition.phase = SpaceTransform.WrapAngle(target.angle + engagementLocalBearing);
@@ -159,7 +181,7 @@ namespace DeltaV
                 }
                 if (!offenseEnabled || settings.facing != CombatFacing.Automatic)
                     ClearFixedAim();
-                else if (poseReevaluated)
+                else if (poseReevaluated || coordinated)
                 {
                     if (previousRule != rule) ClearFixedAim();
                     if (engagementResult?.fixedAimWeapon != null)
@@ -257,6 +279,7 @@ namespace DeltaV
             float time = (now - tacticIntent.startTick) / 60f;
             if (!RouteClearAt(ship, tacticIntent, time, out _, out _))
             {
+                if (fleetAttack?.Assigned != null) universe.FleetPlanner.Reject(fleetAttack);
                 Vector2 offset = OrbitSphere.Offset(target.position, self.position);
                 float phase = Mathf.Atan2(offset.y, offset.x);
                 int side = (ownerId.key & 1) == 0 ? 1 : -1;

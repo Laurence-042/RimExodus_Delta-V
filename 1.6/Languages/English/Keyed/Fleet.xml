@@ -54,7 +54,7 @@
   <DeltaV_FleetTargetDistance>Maximum distance from target</DeltaV_FleetTargetDistance>
   <DeltaV_FleetMovementDistance>Maximum target-search distance</DeltaV_FleetMovementDistance>
   <DeltaV_FleetCollectionDistance>Maximum cargo-collection distance</DeltaV_FleetCollectionDistance>
-  <DeltaV_FleetHostileDistance>Maximum independent-pursuit distance</DeltaV_FleetHostileDistance>
+  <DeltaV_FleetHostileDistance>Suggested engagement distance from reference</DeltaV_FleetHostileDistance>
   <DeltaV_FleetTransitions>Ordered transitions</DeltaV_FleetTransitions>
   <DeltaV_FleetAddTransition>Add transition</DeltaV_FleetAddTransition>
   <DeltaV_FleetTransitionIf>When (if)</DeltaV_FleetTransitionIf>
@@ -75,8 +75,7 @@
   <DeltaV_FleetEnum_SeekNearestMatchingTarget>Seek nearest matching target</DeltaV_FleetEnum_SeekNearestMatchingTarget>
   <DeltaV_FleetEnum_None>None</DeltaV_FleetEnum_None>
   <DeltaV_FleetEnum_CollectMatchingCargo>Collect matching cargo</DeltaV_FleetEnum_CollectMatchingCargo>
-  <DeltaV_FleetEnum_PursueIndependently>Pursue independently</DeltaV_FleetEnum_PursueIndependently>
-  <DeltaV_FleetEnum_CoordinateWithLeader>Coordinate attack with leader</DeltaV_FleetEnum_CoordinateWithLeader>
+  <DeltaV_FleetEnum_CoordinateWithLeader>Coordinated engagement</DeltaV_FleetEnum_CoordinateWithLeader>
   <DeltaV_FleetEnum_Ignore>Ignore</DeltaV_FleetEnum_Ignore>
   <DeltaV_FleetEnum_Flee>Flee</DeltaV_FleetEnum_Flee>
   <DeltaV_FleetEnum_DockToTarget>Dock to designated target</DeltaV_FleetEnum_DockToTarget>

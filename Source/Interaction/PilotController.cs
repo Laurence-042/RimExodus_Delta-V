@@ -213,6 +213,8 @@ internal readonly struct HeadingPanelAction
                 || !HasAuthority(PilotTarget.Of(ship))) return;
             if (ship.Combat?.weaponsArmed != true) return;
             if (ship.EffectiveFireControlMode == ShipFireControlMode.Disabled) return;
+            if (this is PlayerShipController && ship.EffectiveFireControlMode == ShipFireControlMode.Manual && !wantsVolley)
+                universe.FleetPlanner.ClearManualLeader(OwnerId);
             if (!wantsVolley && !universe.Weapons.HasPointDefenseWeapons(ship.Map,
                 true, hasScatterTargets)) return;
             long volleyStart = wantsVolley ? universe.Performance.Start() : 0L;
@@ -320,10 +322,6 @@ internal readonly struct HeadingPanelAction
         { target = default; resolvedTarget = default; hasResolvedTarget = false; localPoint = point;
             this.main = main; this.secondary = secondary; fireAll = predictIntercept = false;
             automatic = false; }
-        internal ShipVolleyIntent(Vector3 point, bool main, bool secondary, bool automatic)
-        { target = CombatTarget.At(point); resolvedTarget = default; hasResolvedTarget = false;
-            this.main = main; this.secondary = secondary; fireAll = predictIntercept = false; localPoint = null;
-            this.automatic = automatic; }
         internal ShipVolleyIntent(CombatTarget target, bool predictIntercept)
             : this(target, predictIntercept, default, false) { }
         internal ShipVolleyIntent(CombatTarget target, bool predictIntercept,
@@ -420,6 +418,7 @@ internal readonly struct HeadingPanelAction
             if (own == null || universe.MapStates.IsFrozen(ship.Map)) return;
             if (ship.Combat?.weaponsArmed != true)
             {
+                universe.FleetPlanner.ClearLeader(OwnerId);
                 FireControl.Clear();
                 AutoManeuver.Clear(ship);
                 return;
@@ -531,17 +530,7 @@ internal readonly struct HeadingPanelAction
 
         internal override bool GunnersEnabled =>
             ShipRegistry.ShipByIdentity(OwnerId).Combat?.weaponsArmed == true;
-        internal override bool WantsVolley
-        {
-            get
-            {
-                if (universe.FleetPlanner.TryGetFireCommand(OwnerId,
-                    out FleetFireCommand command)
-                    && command.Kind == FleetFireCommandKind.ManualAim)
-                    return true;
-                return combatReady && FireControl.Target.HasLock;
-            }
-        }
+        internal override bool WantsVolley => combatReady && FireControl.Target.HasLock;
         internal override bool UsesAutomaticVolley => true;
         internal override bool SuppressAutomaticSystems => AutoManeuver.Boarding;
 
@@ -579,17 +568,6 @@ internal readonly struct HeadingPanelAction
                 AutoManeuver.Boarding, out intent);
         }
 
-        protected override void TickAutomaticVolley(ShipBase ship, SpaceObject container)
-        {
-            if (universe.FleetPlanner.TryGetFireCommand(OwnerId,
-                    out FleetFireCommand command)
-                && command.Kind == FleetFireCommandKind.ManualAim)
-            {
-                FireControl.TickFleetCommandVolley(ship, container, command);
-                return;
-            }
-            base.TickAutomaticVolley(ship, container);
-        }
 
         protected internal override bool HasAuthority(PilotTarget target)
         {

@@ -504,6 +504,24 @@ internal static partial class Program
         Check(Read<CombatAttackPose>(a, "attackPose").behavior == CombatTactic.HoldRange
             && state.nextTick == 0 && Random(state) == randomBeforeRule,
             "a real rule change replaces intent without reseeding the controller");
+        hold.tactic.distance = 80f;
+        float Score((Vector3 center, float radius)? range)
+        {
+            var planner = new ShipAutoManeuverControl(universe, own.member.Identity);
+            Set(planner, "anchorTarget", CombatTarget.ForShip(target.member.Identity));
+            Set(planner, "preferredRange", range);
+            Plan(planner, deadline + 1);
+            Check(!Read<bool>(planner, "blockedPose"), "soft pursuit distance leaves a viable firing position selectable");
+            return Read<CombatReposition>(planner, "reposition").selectedScore;
+        }
+        Vector3 center = ShipRegistry.ShipPose(target.member).position;
+        float unrestricted = Score(null);
+        Check(Mathf.Abs(Score((center, 0f)) - unrestricted) < .01f
+            && Mathf.Abs(Score((center, 100f)) - unrestricted) < .01f,
+            "zero suggested distance and a position within range preserve normal combat scoring");
+        Check(Mathf.Abs(Score((center, 10f)) - unrestricted + 70f) < .1f
+            && Score((OrbitSphere.Move(center, Vector2.right * 300f), 10f)) < unrestricted - 100f,
+            "final scoring subtracts excess distance and follows the supplied center");
         strategy.maneuverRules.Remove(hold);
         Set(a, "nextTacticTick", 0); Plan(a, deadline + 2);
         Check(state.nextTick > deadline + 2 && Random(state) != initialRandom,

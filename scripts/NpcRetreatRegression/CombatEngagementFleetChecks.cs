@@ -16,6 +16,230 @@ using Verse;
 
 internal static partial class Program
 {
+    static void CheckFleetAssignmentBudget(UniverseManager universe)
+    {
+        var planner = universe.FleetPlanner;
+        var gunControl = new ShipFireControl(universe, new DriveSubject(0, 70000));
+        int tick = Find.TickManager.TicksGame;
+        foreach (int count in new[] { 4, 12, 20 })
+        {
+            var group = new FleetPlanner.AttackGroup { Leader = new FleetPlanner.FiringLane(
+                new Vector2(-120, 0), 4, new Vector2(-118, 0), Vector2.zero) };
+            var members = new List<FleetPlanner.AttackMember>();
+            DriveSubject Id(int i) => new DriveSubject(0, 70001 + i);
+            ShipAutoManeuverControl.EngagementCandidate Option(Vector2 position, bool attack = true) =>
+                new ShipAutoManeuverControl.EngagementCandidate { attack = attack, escapeSeconds = attack ? float.PositiveInfinity : 2f,
+                    firstShotSeconds = attack ? 1f : float.PositiveInfinity, outputRate = attack ? 4f : 0f, lane = new FleetPlanner.FiringLane(
+                    position, 1f, position, attack ? Vector2.zero : position) };
+            for (int i = 0; i < count; i++)
+            {
+                var member = planner.JoinAttack(Id(i), group, 100);
+                float angle = -.9f * Mathf.PI + i * 1.8f * Mathf.PI / count;
+                Vector2 direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                members.Add(member);
+                planner.Report(member, new List<ShipAutoManeuverControl.EngagementCandidate> {
+                    Option(new Vector2(-90, 0)), Option(80 * direction), Option(160 * direction, false) });
+            }
+            int Drain()
+            {
+                int total = 0, peak = 0;
+                for (int j = 0; j < count + 4; j++)
+                {
+                    Set(Find.TickManager, "ticksGameInt", ++tick);
+                    int work = planner.StepAssignments(tick);
+                    peak = Math.Max(peak, work); total += work;
+                    if (planner.StepAssignments(tick) != 0) throw new Exception("duplicate fleet tick");
+                }
+                Check(peak <= 64, $"fleet {count} bounds geometry comparisons per tick (peak {peak})");
+                return total;
+            }
+            Check(Drain() > 0 && members.All(m => m.Assigned?.attack == true)
+                && group.Reserved.Count == count, $"fleet {count} completes across ticks");
+            Check(members.All(m => !group.Leader.Conflicts(m.Assigned.lane)
+                && members.Where(o => o != m).All(o => !m.Assigned.lane.Conflicts(o.Assigned.lane))),
+                "reserved firing positions leave both friendly fire lines clear");
+            long searches = universe.Performance.engagementStarted;
+            for (int i = 0; i < count; i++) planner.JoinAttack(Id(i), group, 100);
+            Check(Drain() == 0 && searches == universe.Performance.engagementStarted,
+                "steady commands neither compare geometry nor start a tactical search");
+            void Aim(long gun, int i) => Call(gunControl, "SetObservedLock", gun, Id(i), 10f);
+            void Advance(int ticks)
+            {
+                for (int j = 0; j < ticks; j++)
+                {
+                    Set(Find.TickManager, "ticksGameInt", ++tick);
+                    if (j % 30 == 0 || j == ticks - 1)
+                        for (int i = 0; i < count; i++) planner.JoinAttack(Id(i), group, 100);
+                    planner.StepAssignments(tick);
+                }
+            }
+            for (int j = 0; j < 8; j++) { Aim(1, j % count); Advance(15); }
+            Check(members.All(m => !m.Withdraw && m.Assigned?.attack == true), "brief rotating locks leave approach orders intact");
+            Aim(1, 0);
+            Advance(180);
+            Check(members[0].Assigned?.attack == false && members.Skip(1).All(m => m.Assigned?.attack == true),
+                "only the focused member breaks off");
+            var untouched = members[2].Assigned;
+            Aim(1, 1); Aim(2, 0);
+            Advance(180);
+            Check(members[0].Withdraw && members[1].Withdraw && members[2].Assigned == untouched,
+                "two guns separately threaten two ships without reassigning a third");
+            Aim(2, 1);
+            Advance(250);
+            Check(members[0].Assigned?.attack == true && members[1].Assigned?.attack == false
+                && members[2].Assigned == untouched, "stable retargeting returns the released ship to attack");
+            var close = members[1].Options.Single(c => c.attack && c.lane.Center.x != -90f);
+            close.firstShotSeconds = 0; // Already has a firing line (including shield-only output).
+            var escape = members[1].Options.Single(c => !c.attack);
+            escape.escapeSeconds = 8; // Five seconds of life at the current combined rate.
+            var delayed = Option(close.lane.Center);
+            delayed.firstShotSeconds = 4; delayed.outputRate = 100;
+            members[1].Options.Add(delayed);
+            planner.Report(members[1], members[1].Options);
+            Advance(2);
+            Check(members[1].Assigned == close && !members[1].Withdraw,
+                "a doomed member keeps a productive firing line when escape takes longer than its life");
+            close.firstShotSeconds = 2;
+            planner.Report(members[1], members[1].Options);
+            Advance(2);
+            Check(members[1].Assigned == delayed, "a doomed ship approaching gun range maximizes output before destruction");
+            close.firstShotSeconds = 6; delayed.firstShotSeconds = 9;
+            planner.Report(members[1], members[1].Options);
+            Advance(2);
+            Check(members[1].Assigned == close, "when neither firing position is reachable in time, prefer the earliest shot");
+            escape.escapeSeconds = 2;
+            planner.Report(members[1], members[1].Options);
+            Advance(2);
+            Check(members[1].Withdraw && members[1].Assigned == escape, "a new survivable route restores withdrawal under fire");
+            planner.Report(members[2], new List<ShipAutoManeuverControl.EngagementCandidate> { Option(new Vector2(-90, 0)) });
+            Drain();
+            Check(members[2].Assigned == null && Drain() == 0, "an obstructed ship waits without polling for a slot");
+            gunControl.Clear();
+            planner.Reset();
+        }
+    }
+
+    static void CheckFleetShieldLocks(UniverseManager universe)
+    {
+        using var terrain = new EngagementFixturePatch(editTerrain: true);
+        var patch = new Harmony("DeltaV.Regression.FleetShieldLocks");
+        patch.Patch(typeof(CompProjectileInterceptor).TypeInitializer,
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        patch.Patch(AccessTools.PropertyGetter(typeof(StunHandler), nameof(StunHandler.Hypnotized)),
+            transpiler: new HarmonyMethod(typeof(Program), nameof(TractorDlcFixture)));
+        try
+        {
+            const int width = 31;
+            int id = 175000;
+            ManeuverMotionObject Ship(Faction faction, Vector2 offset)
+            {
+                var body = new ManeuverMotionObject(id++, TestMap(id++, width),
+                    new SpacePose(OrbitSphere.Move(Vector3.forward, offset), 0));
+                body.faction = faction;
+                var console = AddTestConsole(body.map, faction, id++);
+                MoveCombatFixture(console.parent, new IntVec3(15, 0, 15));
+                SetStaticFixtureHealth(console.parent, 300);
+                SetEngagementFoundation(body.map, new CellRect(2, 2, width - 4, width - 4), EngagementFoundation(), console.shipId);
+                body.member = console.Vessel;
+                body.member.Combat.weaponsArmed = true;
+                universe.RegisterObject(body); universe.Controls.For(body.member);
+                return body;
+            }
+            var defended = Ship(Faction.OfPlayer, Vector2.zero);
+            var shooter = Ship(FleetEnemy, new Vector2(0, 80));
+            AddStaticFleetShield(defended.map, Faction.OfPlayer, id++, width);
+            var projector = defended.map.listerThings.AllThings.OfType<ThingWithComps>()
+                .Single(t => t.GetComp<CompSpaceShield>() != null);
+            MoveCombatFixture(projector, new IntVec3(15, 0, 17));
+            var round = TestBuildingDef("fleetSplitLaser");
+            round.comps.Add(new CompProperties_SpaceProjectile { laserRange = 150, speed = 60, hasMap = false });
+            foreach (bool guard in new[] { false, true })
+                DefDatabase<SpaceImpactEffectDef>.Add(new SpaceImpactEffectDef { defName = "SplitLockEffect" + guard,
+                    projectileDefs = new List<ThingDef> { round }, targetThingDefs = guard ? new List<ThingDef> { projector.def } : null,
+                    defenderEffect = new ImpactOutcomePart { kind = guard ? ImpactEffectKind.ShieldDrain : ImpactEffectKind.DamageMap,
+                        damage = 8, incidenceMinFactor = 1f, speedExponent = 0 } });
+            SpaceImpactEffects.ResetCache();
+            CompSpaceWeapon Gun(int x)
+            {
+                var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon {
+                    range = 150, intrinsicAimSkill = 20, topTurret = true, projectileDef = round, cooldownTicks = 120 } };
+                var mount = AddTestBuilding(shooter.map, FleetEnemy, id++, TestBuildingDef("splitGun" + x), weapon);
+                MoveCombatFixture(mount, new IntVec3(x, 0, 15));
+                return weapon;
+            }
+            var first = Gun(12); var second = Gun(18);
+            var control = universe.Controls.For(shooter.member).FireControl;
+            var firstTarget = defended.member.Identity;
+            var otherTarget = new DriveSubject(0, 175999);
+            float Forecast()
+            {
+                var evaluator = new CombatEngagementEvaluation(universe, defended.member, shooter.member,
+                    ShipRegistry.ShipPose(shooter.member), new[] { shooter.member }, true, dualTable: true, coordinated: true);
+                var pose = new CombatAttackPose();
+                var estimate = evaluator.Evaluate(ShipRegistry.ShipPose(defended.member), ref pose, null);
+                return estimate.contributions.Where(c => c.side == CombatEngagementSide.Incoming).Sum(c => c.guard);
+            }
+            Call(control, "SetObservedLock", first.Identity, firstTarget, 4f);
+            Call(control, "SetObservedLock", second.Identity, otherTarget, 4f);
+            float split = Forecast();
+            Call(control, "SetObservedLock", second.Identity, firstTarget, 4f);
+            float focus = Forecast();
+            Call(control, "SetObservedLock", second.Identity, default(DriveSubject), 0f);
+            float unlocked = Forecast();
+            Check(split > 0 && focus > split && Mathf.Abs(unlocked - split) < .001f,
+                $"shield prediction counts only guns locked on this hull (split {split}, focused {focus}, unlocked {unlocked})");
+
+            shooter.pose = new SpacePose(OrbitSphere.Move(Vector3.forward, new Vector2(0, 220)), 0);
+            var member = universe.FleetPlanner.JoinAttack(shooter.member.Identity, new FleetPlanner.AttackGroup {
+                Target = CombatTarget.ForShip(firstTarget),
+                Leader = new FleetPlanner.FiringLane(new Vector2(-240, 0), 4, new Vector2(-238, 0), Vector2.zero)
+            }, 300);
+            var maneuver = new ShipAutoManeuverControl(universe, shooter.member.Identity);
+            Set(maneuver, "anchorTarget", CombatTarget.ForShip(firstTarget));
+            Set(maneuver, "offenseEnabled", true);
+            Set(maneuver, "fleetAttack", member);
+            shooter.TryGetDrive(shooter.member.Identity, out var drive);
+            var plan = (FleetPlan)typeof(ShipAutoManeuverControl).GetMethod("PlanTacticTrajectory", Private)
+                .CreateDelegate(typeof(FleetPlan), maneuver);
+            var targetPose = ShipRegistry.ShipPose(defended.member);
+            long started = universe.Performance.engagementStarted, evaluations = universe.Performance.engagementCandidates;
+            Check(plan(shooter, targetPose, 8, drive, out _) && member.Options is { Count: > 0 and <= 6 }
+                && universe.Performance.engagementStarted == started + 1
+                && universe.Performance.engagementCandidates - evaluations <= 192 + 6,
+                "normal tactic produces route-checked fleet options within a single search budget");
+            int now = Find.TickManager.TicksGame + 1;
+            Set(Find.TickManager, "ticksGameInt", now);
+            universe.FleetPlanner.StepAssignments(now);
+            Check(member.Assigned?.attack == true && plan(shooter, targetPose, 8, drive, out _)
+                && maneuver.TryPosePreview(shooter.member, targetPose, out float distance, out _, out _)
+                && Mathf.Abs(distance - member.Assigned.pose.distance) < .01f
+                && universe.Performance.engagementStarted == started + 1,
+                "the flight planner consumes the real assigned attack pose without another search");
+            bool Sample(out SpacePose pose) { pose = ShipRegistry.ShipPose(defended.member); return true; }
+            universe.Autopilot.TrackOrbit(new DriveSubject(shooter.objectId, shooter.member.Identity.key),
+                Sample, 8, plan.Invoke);
+            var observer = ObserveFleetWeapons();
+            try
+            {
+                observedFleetCommands.Clear();
+                for (int step = 1; step <= 2400 && !observedFleetCommands.Any(p => p.command.Trigger); step++)
+                {
+                    Set(Find.TickManager, "ticksGameInt", ++now);
+                    if (step % 60 == 1) universe.FleetPlanner.ChangeLock(shooter.member.Identity, 15);
+                    if (step % 60 == 16) universe.FleetPlanner.ChangeLock(shooter.member.Identity, -15);
+                    universe.FleetPlanner.StepAssignments(now);
+                    RecoveryTick(universe.Autopilot, now);
+                    if (OrbitSphere.ArcCells(shooter.pose.position, targetPose.position) <= first.WeaponProps.range)
+                        control.TickAutoVolley(shooter.member, shooter, false);
+                }
+                Check(!member.Withdraw && observedFleetCommands.Any(p => p.command.Trigger && p.command.Target.Ship == firstTarget),
+                    "a ship starting outside range closes during rotating short locks and issues a real automatic trigger");
+            }
+            finally { observer.UnpatchAll(observer.Id); }
+        }
+        finally { patch.UnpatchAll(patch.Id); }
+    }
+
     static List<object> fleetCandidateScores;
     static BinaryWriter fleetRangeTrace;
     static long fleetRangeCalls, fleetInstantGates, fleetOtherGates, fleetRejectedGates;

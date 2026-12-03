@@ -254,7 +254,7 @@ internal static partial class Program
     {
         var (leader, hull) = FleetFlightPair(universe);
         ShipBase coordinated = hull.Vessel;
-        var (mainWeapon, secondaryWeapon) = FleetWeapons(hull);
+        FleetWeapons(hull);
         var followerSlot = ControlSlots(universe)[coordinated.Identity];
         NpcShipController follower = (NpcShipController)universe.Controls.For(coordinated);
         leader.Combat.weaponsArmed = true;
@@ -280,33 +280,41 @@ internal static partial class Program
             follower.TickCombat(ref interception, false);
         }
 
+        ShipBase Enemy(int id, Vector2 offset)
+        {
+            var frame = FleetMap(universe, id);
+            frame.pose.position = OrbitSphere.Move(ShipRegistry.ShipPose(leader).position, offset);
+            var enemy = AddTestConsole(frame.map, FleetEnemy, id + 100).Vessel;
+            ShipStructureChanges.Notify(frame.map);
+            return enemy;
+        }
+        ShipBase first = Enemy(49601, new Vector2(50f, 0f));
+        ShipBase second = Enemy(49602, new Vector2(0f, 60f));
+        Vector2 Aim(ShipBase enemy) => SpaceTransform.UniverseToMapPoint(universe.FrameOf(leader.Map),
+            leader.Map, ShipRegistry.ShipPose(enemy).position);
+        foreach (ShipBase enemy in new[] { first, second })
+        {
+            observedFleetCommands.Clear();
+            RunManualCoordination(new ShipVolleyIntent(Aim(enemy), false, false));
+            Check(universe.FleetPlanner.TryGetFireCommand(coordinated.Identity, out var designation)
+                && designation.Target.Ship == enemy.Identity, $"manual ray designates {enemy.Identity} (resolved {designation.Target.Ship})");
+            Check(universe.Autopilot.IsCombatOrbit(coordinated.Identity)
+                && follower.FireControl.Target.Ship == enemy.Identity
+                && observedFleetCommands.Count > 0 && observedFleetCommands.All(pair =>
+                    pair.command.Target.Ship == enemy.Identity && pair.command.Trigger
+                    && pair.command.Source == WeaponControlSource.Automatic),
+                "the follower maneuvers and fires only at the enemy on the leader's ray without a manual trigger");
+        }
         observedFleetCommands.Clear();
-        RunManualCoordination(new ShipVolleyIntent(new Vector2(35f, 24f),
-            main: true, secondary: false));
-        Check(observedFleetCommands.Count == 2
-            && observedFleetCommands.Single(pair => pair.weapon == mainWeapon).command.Source
-                == WeaponControlSource.Automatic
-            && observedFleetCommands.Single(pair => pair.weapon == mainWeapon).command.Trigger
-            && !observedFleetCommands.Single(pair => pair.weapon == secondaryWeapon).command.Trigger,
-            "a coordinating automatic follower receives the leader's main trigger through the real weapon-command path");
-        Check(!universe.FleetPlanner.TryApplyManeuver(coordinated)
-            && ReferenceEquals(ordinaryFormationFlight,
-                ActiveAutopilotFlight(universe.Autopilot, coordinated.Identity)),
-            "manual leader fire control never creates an escort maneuver or replaces ordinary formation navigation");
-
-        observedFleetCommands.Clear();
-        RunManualCoordination(new ShipVolleyIntent(new Vector2(36f, 25f),
-            main: false, secondary: false));
-        Check(observedFleetCommands.Count == 2
-            && observedFleetCommands.All(pair => pair.command.Source == WeaponControlSource.Automatic
-                && !pair.command.Trigger),
-            "leader aim without a trigger still aims coordinating follower weapons as automatic fire control");
+        RunManualCoordination(new ShipVolleyIntent(leader.HullCenter - Vector2.one * 50f, true, true));
+        Check(!universe.Autopilot.IsCombatOrbit(coordinated.Identity) && !follower.FireControl.Target.HasLock
+            && observedFleetCommands.Count == 0, "aiming into empty space withdraws the target");
 
         coordinated.FleetCommand.behavior.State(coordinated.FleetCommand.activeStateId)
             .config.hostileResponse = FleetHostileResponse.Ignore;
         coordinated.FleetCommand.Touch();
         observedFleetCommands.Clear();
-        RunManualCoordination(new ShipVolleyIntent(new Vector2(37f, 26f),
+        RunManualCoordination(new ShipVolleyIntent(Aim(first),
             main: true, secondary: true));
         Check(observedFleetCommands.Count == 0,
             "follow-leader with ignore-enemies never receives the leader's manual fire control");
@@ -317,7 +325,7 @@ internal static partial class Program
         followerSlot.Player.ReplaceAutoTask(PlayerAutoTaskKind.Drift, activate: false);
         universe.Controls.For(coordinated);
         observedFleetCommands.Clear();
-        injectedVolleyIntent = new ShipVolleyIntent(new Vector2(38f, 27f),
+        injectedVolleyIntent = new ShipVolleyIntent(Aim(first),
             main: true, secondary: true);
         bool noInterception = false;
         leaderController.TickCombat(ref noInterception, false);
@@ -327,12 +335,9 @@ internal static partial class Program
         followerSlot.Player.ReplaceAutoTask(PlayerAutoTaskKind.Fleet, activate: false);
         follower = (NpcShipController)universe.Controls.For(coordinated);
         observedFleetCommands.Clear();
-        RunManualCoordination(new ShipVolleyIntent(new Vector2(39f, 28f),
-            main: false, secondary: true));
-        Check(observedFleetCommands.Count == 2
-            && !observedFleetCommands.Single(pair => pair.weapon == mainWeapon).command.Trigger
-            && observedFleetCommands.Single(pair => pair.weapon == secondaryWeapon).command.Trigger,
-            "a coordinating automatic follower preserves the leader's secondary-group trigger");
+        RunManualCoordination(new ShipVolleyIntent(Aim(first), false, true));
+        Check(follower.FireControl.Target.Ship == first.Identity && observedFleetCommands.Any(p => p.command.Trigger),
+            "restoring fleet automation reacquires the manually designated enemy");
         universe.FleetPlanner.ClearManualLeader(leader.Identity);
         observedFleetCommands.Clear();
         universe.Controls.DecideFleetFollower(follower, coordinated);
@@ -388,6 +393,29 @@ internal static partial class Program
         Check(observedFleetCommands.Count > 0
             && observedFleetCommands.All(pair => pair.command.Source == WeaponControlSource.Automatic),
             "a leader strategy target reaches coordinating follower weapons through automatic fire control");
+        var otherFrame = FleetMap(universe, 49691);
+        var other = AddTestConsole(otherFrame.map, FleetEnemy, 49692).Vessel;
+        ShipStructureChanges.Notify(other.Map);
+        foreach (ShipBase selected in new[] { other, hostile })
+        {
+            universe.FleetPlanner.PlanStrategy(leader, CombatTarget.ForShip(selected.Identity));
+            universe.Controls.DecideFleetFollower(follower, coordinated);
+            observedFleetCommands.Clear();
+            follower.TickCombat(ref strategyInterception, false);
+            Check(universe.Autopilot.IsCombatOrbit(coordinated.Identity)
+                && follower.FireControl.Target.Ship == selected.Identity && observedFleetCommands.Count > 0
+                && observedFleetCommands.All(pair => pair.command.Target.Ship == selected.Identity),
+                "automatic focus switches both the combat maneuver and every assigned gun to the designated ship");
+        }
+        leader.Combat.weaponsArmed = false;
+        universe.Controls.DecideFleetFollower(follower, coordinated);
+        Check(!universe.FleetPlanner.TryGetFireCommand(coordinated.Identity, out _)
+            && follower.FireControl.Target.HasLock && universe.Autopilot.IsCombatOrbit(coordinated.Identity),
+            "disarming the leader releases its designation and allows local pursuit");
+        leader.Combat.weaponsArmed = true;
+        universe.FleetPlanner.PlanStrategy(leader, CombatTarget.ForShip(other.Identity));
+        universe.Controls.DecideFleetFollower(follower, coordinated);
+        Check(follower.FireControl.Target.Ship == other.Identity, "rearming restores the leader's designation");
         leader.Combat.fireControlMode = ShipFireControlMode.Manual;
         Check(!universe.FleetPlanner.TryApplyManeuver(coordinated)
             && !universe.FleetPlanner.TryGetFireCommand(coordinated.Identity, out _),
@@ -419,14 +447,14 @@ internal static partial class Program
         ShipControlSlot nestedSlot = ControlSlots(universe)[nested.Identity];
         nestedSlot.Player.ReplaceAutoTask(PlayerAutoTaskKind.Fleet, activate: false);
         universe.Controls.For(nested);
-        var inheritedManual = new FleetFireCommand(leader.Identity,
-            CombatTarget.ForShip(hostile.Identity), FleetFireCommandKind.ManualAim,
-            fireMain: true, fireSecondary: false, issuedTick: Find.TickManager.TicksGame);
-        universe.FleetPlanner.Relay(coordinated, inheritedManual);
+        leader.Combat.weaponsArmed = coordinated.Combat.weaponsArmed = true;
+        leader.Combat.fireControlMode = ShipFireControlMode.Manual;
+        universe.FleetPlanner.PlanManualAim(leader, universe.FrameOf(leader.Map),
+            new ShipVolleyIntent(CombatTarget.ForShip(hostile.Identity), false));
+        universe.Controls.DecideFleetFollower((NpcShipController)universe.Controls.For(coordinated), coordinated);
         Check(!universe.FleetPlanner.TryApplyManeuver(nested)
-            && universe.FleetPlanner.TryGetFireCommand(nested.Identity,
-                out FleetFireCommand nestedFire)
-            && nestedFire.Kind == FleetFireCommandKind.ManualAim,
-            "nested relay forwards inherited manual fire without creating a lower-level escort maneuver");
+            && universe.FleetPlanner.TryGetFireCommand(nested.Identity, out var nestedFire)
+            && nestedFire.Target.Ship == hostile.Identity,
+            "the middle ship relays its inherited engagement target to its direct follower");
     }
 }

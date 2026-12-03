@@ -54,7 +54,7 @@
   <DeltaV_FleetTargetDistance>相对目标最大距离</DeltaV_FleetTargetDistance>
   <DeltaV_FleetMovementDistance>寻找目标最大距离</DeltaV_FleetMovementDistance>
   <DeltaV_FleetCollectionDistance>收集目标最大距离</DeltaV_FleetCollectionDistance>
-  <DeltaV_FleetHostileDistance>主动追击最大距离</DeltaV_FleetHostileDistance>
+  <DeltaV_FleetHostileDistance>距参考目标的建议交战距离</DeltaV_FleetHostileDistance>
   <DeltaV_FleetTransitions>有序转移边</DeltaV_FleetTransitions>
   <DeltaV_FleetAddTransition>添加转移边</DeltaV_FleetAddTransition>
   <DeltaV_FleetTransitionIf>当（if）</DeltaV_FleetTransitionIf>
@@ -75,8 +75,7 @@
   <DeltaV_FleetEnum_SeekNearestMatchingTarget>寻找最近符合条件目标</DeltaV_FleetEnum_SeekNearestMatchingTarget>
   <DeltaV_FleetEnum_None>无</DeltaV_FleetEnum_None>
   <DeltaV_FleetEnum_CollectMatchingCargo>收集符合条件货物</DeltaV_FleetEnum_CollectMatchingCargo>
-  <DeltaV_FleetEnum_PursueIndependently>自行主动追击</DeltaV_FleetEnum_PursueIndependently>
-  <DeltaV_FleetEnum_CoordinateWithLeader>协同主舰攻击</DeltaV_FleetEnum_CoordinateWithLeader>
+  <DeltaV_FleetEnum_CoordinateWithLeader>协同交战</DeltaV_FleetEnum_CoordinateWithLeader>
   <DeltaV_FleetEnum_Ignore>无视</DeltaV_FleetEnum_Ignore>
   <DeltaV_FleetEnum_Flee>逃跑</DeltaV_FleetEnum_Flee>
   <DeltaV_FleetEnum_DockToTarget>停靠到指定目标</DeltaV_FleetEnum_DockToTarget>

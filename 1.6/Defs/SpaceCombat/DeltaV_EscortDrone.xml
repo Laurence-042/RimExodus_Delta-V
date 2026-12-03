@@ -5,6 +5,8 @@
     <label>carrier escort drone</label>
     <description>An unmanned combat shuttle that launches from an open deck or moon pool. When built aboard a ship, it joins that ship's fleet and follows its orders. Use Release subcraft and Recall subcraft on the carrier to deploy and recover it. Load projectile heads and propellant directly into the hull to supply its built-in primary autocannon.</description>
     <thingClass>Building</thingClass><size>(2,3)</size><rotatable>true</rotatable>
+    <uiIconPath>Things/Building/Shuttle/EscortDrone</uiIconPath>
+    <uiIconAngle>90</uiIconAngle>
     <graphicData>
       <graphicClass>Graphic_Single</graphicClass><texPath>Things/Building/Shuttle/EscortDrone</texPath>
       <drawSize>(2,3)</drawSize><drawRotated>true</drawRotated>

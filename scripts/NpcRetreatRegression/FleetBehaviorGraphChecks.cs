@@ -26,6 +26,8 @@ internal static partial class Program
         var release = parked.transitions.Single();
         var flying = drone.State(release.targetStateId);
         var recall = flying.transitions.Single();
+        Check(new FleetBehaviorConfig().hostileTargetDistance == 200f && flying.config.hostileTargetDistance == 200f,
+            "new nodes and the bundled combat drone default to a 200-cell suggested engagement radius");
         Check(parked.config.docking == FleetDockingMode.DockImmediately
             && release.condition.kind == FleetConditionKind.TargetReleased
             && release.condition.target.kind == FleetTargetSelectorKind.Leader
@@ -150,9 +152,6 @@ internal static partial class Program
         personnelGraph.states[0].config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
         Check(personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
             "personnel may coordinate with its leader through the shared hostile-response mode");
-        personnelGraph.states[0].config.hostileResponse = FleetHostileResponse.PursueIndependently;
-        Check(personnelGraph.ValidateFor(DriveSubjectKind.Personnel).Accepted,
-            "personnel may independently pursue through the shared hostile-response mode");
         personnelGraph.states[0].config.movement = FleetMovementMode.SeekNearestMatchingTarget;
         Check(FleetBehaviorGraphFile.Paste(FleetBehaviorGraphFile.Copy(personnelGraph, "seek")).graph
             .ValidateFor(DriveSubjectKind.Personnel).Accepted, "parked personnel can load and apply a nearest-target graph");
@@ -175,6 +174,83 @@ internal static partial class Program
         FleetAutomaticExecution.Apply(universe, controller, dockingState, false, default, default);
         Check(universe.Autopilot.IsActive(ship.Identity) && !universe.HardDocking.IsActive(own),
             "when a fleet docking request fails the same decision still executes movement");
+        CheckIndependentPursuit(CreateMapWorld());
+        CheckFleetAssignmentBudget(CreateMapWorld());
+        CheckFleetShieldLocks(CreateMapWorld());
+    }
+
+    static void CheckIndependentPursuit(UniverseManager universe)
+    {
+        var (leader, hull) = FleetFlightPair(universe);
+        ShipBase follower = hull.Vessel;
+        var npc = (NpcShipController)universe.Controls.For(follower);
+        var config = follower.FleetCommand.behavior.State(follower.FleetCommand.activeStateId).config;
+        ShipBase enemy = AddTestConsole(leader.Map, FleetEnemy, 49972).Vessel;
+        ShipStructureChanges.Notify(leader.Map);
+        FleetWeapons(hull);
+        leader.Combat.fireControlMode = ShipFireControlMode.Disabled;
+        leader.Combat.weaponsArmed = true;
+        config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
+        config.hostileTarget.kind = FleetTargetSelectorKind.Self;
+        config.hostileTargetDistance = 1f;
+        follower.FleetCommand.Touch();
+        universe.Controls.DecideFleetFollower(npc, follower);
+        var target = CombatTarget.ForShip(enemy.Identity);
+        Check(universe.Autopilot.IsCombatOrbit(follower.Identity) && npc.FireControl.Target == target,
+            "independent follower acquires an enemy outside its suggested radius without a leader command");
+        ObserveFleetWeapons();
+        bool interception = false;
+        npc.TickCombat(ref interception, false);
+        Check(observedFleetCommands.Any(p => p.command.Source == WeaponControlSource.Automatic && p.command.Trigger),
+            "independent fleet pursuit issues an automatic trigger to its own weapons");
+        leader.Combat.fireControlMode = ShipFireControlMode.Automatic;
+        config.hostileTargetDistance = 200;
+        universe.FleetPlanner.PlanStrategy(leader, target);
+        universe.Controls.DecideFleetFollower(npc, follower);
+        var assignedMember = universe.FleetPlanner.AttackFor(follower.Identity);
+        Check(assignedMember != null && npc.FireControl.Target == target,
+            "the pursuit node binds the leader's automatic attack group");
+        for (int i = 0; i < 3; i++) universe.FleetPlanner.PlanStrategy(leader, target);
+        Check(assignedMember == universe.FleetPlanner.AttackFor(follower.Identity),
+            "repeated leader targets retain the member's attack state");
+        leader.Combat.fireControlMode = ShipFireControlMode.Disabled;
+        universe.Controls.DecideFleetFollower(npc, follower);
+        Check(npc.FireControl.Target == target && !universe.FleetPlanner.TryGetFireCommand(follower.Identity, out _)
+            && universe.FleetPlanner.AttackFor(follower.Identity) == null,
+            "disabling leader fire control releases the reservation and restores independent pursuit");
+        var otherFrame = FleetMap(universe, 49987);
+        ShipBase other = AddTestConsole(otherFrame.map, FleetEnemy, 49988).Vessel;
+        ShipStructureChanges.Notify(otherFrame.map);
+        universe.FleetEvents.Publish(FleetEventKind.HostileDetected, leader.Identity, other.Identity);
+        universe.FleetEvents.Publish(FleetEventKind.HostileDetected, follower.Identity, enemy.Identity);
+        universe.FleetEvents.Publish(FleetEventKind.DangerCleared, leader.Identity);
+        Check(npc.FireControl.Target == target, "clearing leader contact retains follower contact");
+        universe.FleetEvents.Publish(FleetEventKind.HostileDetected, leader.Identity, other.Identity);
+        universe.FleetEvents.Publish(FleetEventKind.DangerCleared, follower.Identity);
+        Check(npc.FireControl.Target == target,
+            "leader reports do not override the follower's own target while leader fire control is disabled");
+        config.hostileResponse = FleetHostileResponse.Ignore;
+        follower.FleetCommand.Touch();
+        universe.Controls.DecideFleetFollower(npc, follower);
+        Check(!universe.Autopilot.IsCombatOrbit(follower.Identity) && !npc.FireControl.Target.HasLock,
+            "leaving pursuit releases its targeting and restores ordinary movement");
+
+        // Start at the arrival phase; selecting a landing cell is outside this fleet fixture.
+        config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
+        var source = universe.FrameOf(follower.Map);
+        var docking = universe.HardDocking;
+        var operations = (System.Collections.IDictionary)typeof(HardDockingService)
+            .GetField("active", Private).GetValue(docking);
+        var operation = Activator.CreateInstance(operations.GetType().GetGenericArguments()[1], true);
+        Set(operation, "executor", follower.HardDockingExecutor);
+        Set(operation, "target", CombatTarget.ForContainer(universe.FrameOf(leader.Map)));
+        Check((bool)Call(docking, "EngageArrival", source, operation), "docking registers an arrival reference");
+        operations.Add(source.objectId, operation);
+        object arrival = ActiveAutopilotFlight(universe.Autopilot, follower.Identity);
+        universe.FleetEvents.Publish(FleetEventKind.HostileDetected, follower.Identity, enemy.Identity);
+        universe.Controls.DecideFleetFollower(npc, follower);
+        Check(ReferenceEquals(arrival, ActiveAutopilotFlight(universe.Autopilot, follower.Identity))
+            && !npc.FireControl.Target.HasLock, "active docking retains its arrival reference during pursuit decisions");
     }
 
     static void CheckFleetGraphClipboard()
@@ -204,6 +280,13 @@ internal static partial class Program
             && pasted.graph.states[0].config.objectFilter.types.SequenceEqual(new[] { "Natural" })
             && pasted.graph.states[0].config.cargoFilter != null,
             "copy and paste use the same full Scribe graph document for nested behavior configuration");
+        foreach (float radius in new[] { 20f, 0f })
+        {
+            copied.states[0].config.hostileTargetDistance = radius;
+            var restored = FleetBehaviorGraphFile.Paste(FleetBehaviorGraphFile.Copy(copied, "radius"));
+            Check(restored.graph.states[0].config.hostileTargetDistance == radius,
+                $"Scribe preserves an explicit engagement radius of {radius} cells");
+        }
     }
 
     static void CheckFleetGraphTargets(UniverseManager universe)

@@ -10,6 +10,9 @@ namespace DeltaV
         private readonly UniverseManager universe;
         private readonly DriveSubject ownerId;
         private CombatTarget anchorTarget;
+        private FleetPlanner.AttackMember fleetAttack;
+        private EngagementCandidate appliedSlot;
+        private (Vector3 center, float radius)? preferredRange;
         internal CompSpaceWeapon FixedAimWeapon { get; private set; }
         internal Thing FixedAimPart { get; private set; }
         private CombatTarget fixedAimTarget;
@@ -41,8 +44,16 @@ namespace DeltaV
         }
 
         internal void Decide(ShipBase ship, SpaceObject own, CombatTarget target,
-            bool allowBoarding, bool playerInitiated)
+            bool allowBoarding, bool playerInitiated, (Vector3 center, float radius)? preferredRange = null,
+            FleetPlanner.AttackMember fleetAttack = null)
         {
+            this.preferredRange = preferredRange;
+            if (this.fleetAttack != fleetAttack)
+            {
+                this.fleetAttack = fleetAttack;
+                appliedSlot = null;
+                hasTactic = false;
+            }
             if (ship?.IsValid != true || own == null) { Clear(ship); return; }
             if (!target.TryResolve(universe, out var resolved)
                 || !ShipFireControl.CandidateValid(ship, own, resolved.Container, resolved.Ship))
@@ -88,6 +99,8 @@ namespace DeltaV
             if (ship?.IsValid == true && universe.Autopilot.IsCombatOrbit(DriveSubject.Of(ship)))
                 universe.Autopilot.Detach(DriveSubject.Of(ship), "combat target lost");
             anchorTarget = default;
+            preferredRange = null;
+            fleetAttack = null; appliedSlot = null;
             nextTacticTick = nextPoseTick = 0;
             hasTactic = false;
             tacticIntent = default;

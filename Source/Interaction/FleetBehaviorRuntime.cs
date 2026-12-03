@@ -12,8 +12,7 @@ namespace DeltaV
         private FleetCommandState command;
         private int boundRevision = -1;
         private DriveSubject boundLeader;
-        private bool hostile;
-        private DriveSubject threat;
+        private DriveSubject? ownThreat, leaderThreat;
         private FleetEventEnvelope cause;
         private bool active;
         private FleetBehaviorGraph boundGraph;
@@ -46,6 +45,7 @@ namespace DeltaV
                 && boundLeader == leader) return;
             if (active && boundGraph != null && (boundGraph != next.behavior || boundLeader != leader))
                 CancelNodeActions(ship);
+            if (boundLeader != leader) leaderThreat = null;
             command = next;
             boundGraph = next.behavior;
             if (command.behavior == null)
@@ -96,8 +96,7 @@ namespace DeltaV
             foreach (IDisposable subscription in contextSubscriptions) subscription.Dispose();
             contextSubscriptions.Clear();
             signals.Bind(null);
-            hostile = false;
-            threat = default;
+            ownThreat = leaderThreat = null;
             cause = default;
             clearDangerPlan = false;
             universe.FleetMining.Release(subject);
@@ -150,9 +149,9 @@ namespace DeltaV
         private void OnHostile(FleetEventEnvelope evt)
         {
             if (evt.subject != Leader() && evt.subject != subject) return;
-            hostile = true;
+            if (evt.subject == subject) ownThreat = evt.target;
+            else leaderThreat = evt.target;
             clearDangerPlan = false;
-            threat = evt.target;
             cause = evt;
             ScheduleCurrent();
         }
@@ -160,9 +159,9 @@ namespace DeltaV
         private void OnDangerCleared(FleetEventEnvelope evt)
         {
             if (evt.subject != Leader() && evt.subject != subject) return;
-            hostile = false;
-            clearDangerPlan = true;
-            threat = default;
+            if (evt.subject == subject) ownThreat = null;
+            else leaderThreat = null;
+            clearDangerPlan = !ownThreat.HasValue && !leaderThreat.HasValue;
             cause = evt;
             ScheduleCurrent();
         }
@@ -183,9 +182,12 @@ namespace DeltaV
             if (clearDangerPlan)
             {
                 clearDangerPlan = false;
-                universe.FleetPlanner.Clear(subject);
+                if (state.config.hostileResponse != FleetHostileResponse.CoordinateWithLeader)
+                    universe.FleetPlanner.Clear(subject);
             }
-            universe.Controls.ForFleetCommand(ship)?.ApplyFleetState(state, hostile, threat, cause);
+            DriveSubject? threat = ownThreat is { key: > 0 } ? ownThreat : leaderThreat ?? ownThreat;
+            universe.Controls.ForFleetCommand(ship)?.ApplyFleetState(state, threat.HasValue,
+                threat.GetValueOrDefault(), cause);
         }
 
         private void OnLeaderAction(FleetEventEnvelope evt)

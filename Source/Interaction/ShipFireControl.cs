@@ -17,6 +17,55 @@ namespace DeltaV
         private readonly Dictionary<long, CombatTarget> automaticTargets = new Dictionary<long, CombatTarget>();
         private readonly Dictionary<long, int> automaticRetryAt = new Dictionary<long, int>();
         private int nextAutomaticAssignmentTick;
+        private readonly Dictionary<long, (DriveSubject target, float rate)> observedLocks = new();
+        private readonly HashSet<long> renewedLocks = new();
+        private CompSpaceWeapon primaryGun;
+        private float primaryRate;
+        private CompSpaceWeapon manualGun;
+        private (int geometry, int config, int groups) manualGunVersion = (-1, -1, -1);
+
+        internal CompSpaceWeapon ManualLaneGun(ShipBase ship)
+        {
+            var version = (ship.StructuralState.GeometryRevision, configurationVersion,
+                ship.Combat.weaponGroupsMain | (ship.Combat.weaponGroupsSecondary << 6));
+            if (version == manualGunVersion && (manualGun == null || manualGun.Armed && manualGun.GroupActive))
+                return manualGun;
+            manualGunVersion = version;
+            manualGun = ship.Weapons.Where(w => w.Armed && w.GroupActive && w.SpaceModeEnabled
+                && w.aimMode == SpaceWeaponAimMode.Volley).OrderBy(w => w.salvoSet != SpaceWeaponSalvoSet.Main)
+                .ThenBy(w => w.Identity).FirstOrDefault();
+            return manualGun;
+        }
+        internal CompSpaceWeapon PrimaryGunFor(DriveSubject victim) =>
+            primaryGun != null && LockFor(primaryGun.Identity) == victim ? primaryGun : null;
+
+        internal DriveSubject LockFor(long gun) => observedLocks.TryGetValue(gun, out var entry) ? entry.target : default;
+
+        private void SetObservedLock(long gun, DriveSubject victim, float rate)
+        {
+            observedLocks.TryGetValue(gun, out var old);
+            if (old.target == victim && old.rate == rate) return;
+            if (old.target == victim)
+                universe.FleetPlanner.ChangeLock(victim, rate - old.rate);
+            else
+            {
+                universe.FleetPlanner.ChangeLock(old.target, -old.rate);
+                universe.FleetPlanner.ChangeLock(victim, rate);
+            }
+            if (victim.key > 0) observedLocks[gun] = (victim, rate);
+            else observedLocks.Remove(gun);
+        }
+
+        internal bool TryGetAutomaticAim(CompSpaceWeapon gun, out CombatTarget handle) => automaticTargets.TryGetValue(gun.Identity, out handle);
+
+        private void ClearLocks()
+        {
+            foreach (var entry in observedLocks.Values) universe.FleetPlanner.ChangeLock(entry.target, -entry.rate);
+            primaryGun = manualGun = null;
+            manualGunVersion = (-1, -1, -1);
+            observedLocks.Clear();
+            automaticTargets.Clear();
+        }
         private CombatStrategy assignmentStrategy;
         private bool assignmentSuppressSystems;
         private readonly List<long> staleWeapons = new List<long>();
@@ -25,12 +74,16 @@ namespace DeltaV
         private readonly List<SpaceObject> interceptionCandidates = new List<SpaceObject>();
         private readonly Dictionary<int, float> pdReservedDamage = new Dictionary<int, float>();
         private struct PdLock { internal CombatTarget target; internal int retargetAt; }
+        private bool fleetFocus;
         internal CombatTarget Target => target;
         internal void AdoptFleetTarget(CombatTarget coordinatedTarget)
         {
+            bool focus = coordinatedTarget.Kind == CombatTargetKind.Ship;
+            if (fleetFocus == focus && target == coordinatedTarget) return;
+            fleetFocus = focus;
             target = coordinatedTarget;
             targetObserved = coordinatedTarget.HasLock;
-            automaticTargets.Clear();
+            ClearLocks();
             automaticRetryAt.Clear();
             nextAutomaticAssignmentTick = 0;
         }
@@ -39,8 +92,9 @@ namespace DeltaV
 
         internal void Clear()
         {
+            fleetFocus = false;
             target = default;
-            automaticTargets.Clear();
+            ClearLocks();
             automaticRetryAt.Clear();
             nextAutomaticAssignmentTick = 0;
             ClearStrategyState();
@@ -55,6 +109,7 @@ namespace DeltaV
         internal void ForgetWeapon(CompSpaceWeapon weapon)
         {
             long id = weapon.Identity;
+            SetObservedLock(id, default, 0);
             bool hadLock = automaticTargets.Remove(id);
             pointDefense.Remove(id); automaticRetryAt.Remove(id);
             foreach (var key in fireRuleState.Keys.Where(k => k.weapon == id).ToList()) fireRuleState.Remove(key);
@@ -65,7 +120,7 @@ namespace DeltaV
         internal void ForgetMap(Map map)
         {
             interceptionCandidates.Clear();
-            automaticTargets.Clear(); automaticRetryAt.Clear(); nextAutomaticAssignmentTick = 0;
+            ClearLocks(); automaticRetryAt.Clear(); nextAutomaticAssignmentTick = 0;
             observation = null; observedFrame = null; observedShip = null;
             threats.Clear(); threatFrame = null; threatTick = -100;
             if (!target.TryResolve(universe, out var resolved) || resolved.Container?.map == map) Clear();
@@ -139,6 +194,7 @@ namespace DeltaV
 
         internal void Decide(ShipBase ship, SpaceObject own)
         {
+            if (fleetFocus) Clear();
             DecideStrategyTarget(ship, own);
         }
 
@@ -146,6 +202,7 @@ namespace DeltaV
             CombatTarget handle, Thing part, out ResolvedCombatTarget resolved)
         {
             resolved = default;
+            if (fleetFocus && handle.Ship != target.Ship) return false;
             if (weapon == null || !WeaponBelongsHere(weapon, own) || !weapon.SpaceModeEnabled
                 || !weapon.Armed || !weapon.GroupActive || weapon.WeaponProps.manualOnly
                 || weapon.aimMode != SpaceWeaponAimMode.Volley
@@ -164,6 +221,8 @@ namespace DeltaV
         internal void TickAutoVolley(ShipBase ship, SpaceObject own, bool suppressSystems)
         {
             if (universe.MapStates.IsFrozen(ship.Map)) return;
+            if (fleetFocus && (!universe.FleetPlanner.TryGetFireCommand(ownerId, out var command)
+                || command.Target != target)) return;
             if (ship.IsPersonnel)
             {
                 if (TryGetIntent(ship, own, suppressSystems, out ShipVolleyIntent personnelIntent))
@@ -176,7 +235,13 @@ namespace DeltaV
             if (now >= nextAutomaticAssignmentTick || assignmentStrategy != Strategy(ship)
                 || assignmentSuppressSystems != suppressSystems || assignedFixedWeapon != fixedWeapon)
             {
+                renewedLocks.Clear();
+                primaryGun = null; primaryRate = 0;
                 AssignAutomaticTargets(ship, own, suppressSystems, fixedWeapon);
+                staleWeapons.Clear();
+                foreach (long gun in observedLocks.Keys)
+                    if (!renewedLocks.Contains(gun) && gun != fixedWeapon?.Identity) staleWeapons.Add(gun);
+                foreach (long gun in staleWeapons) SetObservedLock(gun, default, 0);
                 assignedFixedWeapon = fixedWeapon;
                 assignmentStrategy = Strategy(ship);
                 assignmentSuppressSystems = suppressSystems;
@@ -198,6 +263,11 @@ namespace DeltaV
                 bool fired;
                 if (weapon == fixedWeapon)
                 {
+                    var fixedTarget = maneuver.SharedFixedAim?.Target.Ship ?? default;
+                    if (LockFor(id) != fixedTarget)
+                        SetObservedLock(id, fixedTarget, fixedTarget.key <= 0 ? 0 :
+                            SpaceWeaponBallistics.ExpectedDamage(weapon, weapon.SelectMagazine()?.SelectedProjectileDef
+                                ?? weapon.WeaponProps.projectileDef) * 60f / Mathf.Max(1, weapon.ShotInterval));
                     if (!trigger || maneuver.SharedFixedAim is not FixedWeaponAim aim || aim.Tick != now
                         || !TryResolveFixedAim(ship, own, weapon, aim.Target, maneuver.FixedAimPart, out var resolved)) continue;
                     fired = universe.Weapons.ApplyControl(weapon, own, new WeaponControlCommand(aim, resolved));
@@ -219,23 +289,6 @@ namespace DeltaV
                 }
                 else automaticRetryAt.Remove(id);
             }
-        }
-
-        /// <summary>
-        /// A leader-triggered aim remains automatic fire for the follower. The command supplies only
-        /// the universe aim point and group triggers; the follower's own readiness and safety gates
-        /// retain final authority.
-        /// </summary>
-        internal void TickFleetCommandVolley(ShipBase ship, SpaceObject own,
-            FleetFireCommand command)
-        {
-            if (universe.MapStates.IsFrozen(ship.Map)
-                || command.Kind != FleetFireCommandKind.ManualAim
-                || !command.Target.TryResolve(universe, out ResolvedCombatTarget resolved)) return;
-            var intent = new ShipVolleyIntent(resolved.Pose.position,
-                command.FireMain, command.FireSecondary, automatic: true);
-            ship.HandleVolley(universe, own, intent);
-            TickVolley(ship, own, intent);
         }
 
         /// <summary>Fleet mining uses the normal weapon authority and impact chain; only its target selection is automatic.</summary>
@@ -273,8 +326,15 @@ namespace DeltaV
             automaticTargets.Clear();
             automaticRetryAt.Clear();
             var enemies = new List<ShipBase>();
-            foreach (SpaceObject container in universe.objects)
-                foreach (ShipBase member in Candidates(ship, own, container)) enemies.Add(member);
+            if (fleetFocus)
+            {
+                if (TryResolveAutomatic(ship, own, target, out var focused)) enemies.Add(focused.Ship);
+            }
+            else
+            {
+                foreach (SpaceObject container in universe.objects)
+                    foreach (ShipBase member in Candidates(ship, own, container)) enemies.Add(member);
+            }
             // Assignment only reads the world. Share current poses within this call, never across ticks.
             var enemyPoses = new Dictionary<DriveSubject, SpacePose>();
             foreach (var enemy in enemies) enemyPoses[enemy.Identity] = ShipRegistry.ShipPose(enemy);
@@ -363,6 +423,11 @@ namespace DeltaV
                     continue;
                 }
                 automaticTargets[weapon.Identity] = selectedAim;
+                renewedLocks.Add(weapon.Identity);
+                float assignedRate = damage * 60f / Mathf.Max(1, weapon.ShotInterval);
+                SetObservedLock(weapon.Identity, selected.Identity, assignedRate);
+                if (selected.Identity == target.Ship && assignedRate > primaryRate)
+                { primaryGun = weapon; primaryRate = assignedRate; }
                 reservedDamage.TryGetValue(selected.Identity, out float previous);
                 reservedDamage[selected.Identity] = previous + Mathf.Max(1f,
                     damage);
@@ -384,7 +449,7 @@ namespace DeltaV
             if (universe.MapStates.IsFrozen(ship.Map)) return false;
             if (!TryResolveAutomatic(ship, own, target, out var victim))
             {
-                if (!target.HasLock) return false;
+                if (fleetFocus || !target.HasLock) return false;
                 Clear();
                 Decide(ship, own);
                 if (!TryResolveAutomatic(ship, own, target, out victim)) return false;
@@ -415,7 +480,7 @@ namespace DeltaV
                 WeaponControlCommand command = intent.localPoint.HasValue
                     ? new WeaponControlCommand(intent.localPoint.Value, fire)
                     : new WeaponControlCommand(intent.target, resolved, intent.predictIntercept,
-                        intent.automatic || intent.fireAll
+                        intent.automatic
                             ? WeaponControlSource.Automatic : WeaponControlSource.Manual, fire);
                 universe.Weapons.ApplyControl(weapon, container, command);
             }
@@ -612,9 +677,24 @@ namespace DeltaV
         {
             SpaceObject container = TargetAlongRay(universe, source, origin, direction, faction);
             if (container == null) return default;
+            ShipBase selected = NearestShipOnRay(container.Ships, origin, direction, faction);
+            return selected != null ? CombatTarget.ForShip(selected.Identity) : CombatTarget.ForContainer(container);
+        }
+
+        internal static CombatTarget FleetTargetAlongRay(UniverseManager universe, ShipBase leader,
+            SpaceObject source, Vector3 origin, Vector2 direction)
+        {
+            var enemies = universe.objects.SelectMany(frame => Candidates(leader, source, frame));
+            ShipBase selected = NearestShipOnRay(enemies, origin, direction, leader.Faction);
+            return selected != null ? CombatTarget.ForShip(selected.Identity) : default;
+        }
+
+        private static ShipBase NearestShipOnRay(IEnumerable<ShipBase> ships, Vector3 origin,
+            Vector2 direction, Faction faction)
+        {
             ShipBase selected = null;
             float best = float.MaxValue;
-            foreach (ShipBase member in container.Ships)
+            foreach (ShipBase member in ships)
             {
                 if (!member.IsValid || member.Faction?.HostileTo(faction) != true) continue;
                 Vector2 offset = OrbitSphere.Offset(origin, ShipRegistry.ShipPose(member).position);
@@ -623,7 +703,7 @@ namespace DeltaV
                 if (along < best || along == best && CompareIdentity(member.Identity, selected.Identity) < 0)
                 { best = along; selected = member; }
             }
-            return selected != null ? CombatTarget.ForShip(selected.Identity) : CombatTarget.ForContainer(container);
+            return selected;
         }
 
         internal bool PdTargetValid(CompSpaceWeapon weapon, CombatTarget handle, Vector3 muzzle,

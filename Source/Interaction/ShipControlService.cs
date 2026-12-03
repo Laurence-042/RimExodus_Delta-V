@@ -107,15 +107,12 @@ namespace DeltaV
                 return;
             }
             slot.FleetBehavior?.Decide(ship);
-            if (universe.FleetPlanner.TryGetFireCommand(ship.Identity, out FleetFireCommand command))
+            if (universe.Autopilot.IsCombatOrbit(ship.Identity))
             {
-                if (command.Kind == FleetFireCommandKind.StrategyTarget)
-                    controller.FireControl.AdoptFleetTarget(command.Target);
-                else controller.FireControl.Clear();
-                controller.SetCombatReady(command.Target.Kind != CombatTargetKind.None);
-                universe.FleetPlanner.Relay(ship, command);
+                universe.FleetPlanner.PlanStrategy(ship, controller.FireControl.Target);
+                return;
             }
-            else if (universe.FleetMining.TryGetCollectionTarget(ship.Identity,
+            if (universe.FleetMining.TryGetCollectionTarget(ship.Identity,
                 out SpaceObject collectionTarget))
             {
                 controller.FireControl.AdoptFleetTarget(CombatTarget.ForContainer(collectionTarget));
@@ -268,6 +265,8 @@ namespace DeltaV
             universe.SoftDock.StopSteeringFor(ownerId);
             universe.Autopilot.Detach(ownerId, "ship controller released");
             WorldShipSectorOverlay.ForgetShip(ownerId);
+            universe.FleetPlanner.Clear(ownerId);
+            universe.FleetPlanner.ClearLeader(ownerId);
             slot.Dispose();
             controlSlots.Remove(ownerId);
 
@@ -332,6 +331,7 @@ namespace DeltaV
                 if (ship.IsValid && ship.HasActiveRepresentation) tickBuffer.Add(slot.Active);
             }
             int now = Find.TickManager.TicksGame;
+            universe.FleetPlanner.StepAssignments(now);
             int interval = UnityEngine.Mathf.Clamp(
                 DeltaVMod.CurrentSettings?.npcDecisionIntervalTicks ?? 60, 1, 600);
             stageStart = universe.Performance.Start();
@@ -354,6 +354,7 @@ namespace DeltaV
                 controller.TickCombat(ref hasInterceptionTargets, hasScatterTargets);
                 ShipBase ship = ShipRegistry.ShipByIdentity(controller.OwnerId);
                 if (controller is NpcShipController && IsFleetAutomatic(ship)
+                    && !universe.Autopilot.IsCombatOrbit(ship.Identity)
                     && universe.FleetMining.TryGetCollectionTarget(ship.Identity, out SpaceObject miningTarget))
                     controller.FireControl.TickFleetMining(ship, universe.FrameOf(ship.Map), miningTarget);
             }
@@ -542,6 +543,8 @@ namespace DeltaV
             if (ship?.IsValid != true || ship.Combat == null
                 || !ship.SupportsFireControlMode(mode)) return;
             player ??= ship.PlayerMayOperate ? PlayerFor(ship, debugTakeover: true) : null;
+            if (mode != ShipFireControlMode.Automatic && ship.Combat.fireControlMode == ShipFireControlMode.Automatic)
+                ExistingFor(ship)?.FireControl.Clear();
             ship.Combat.fireControlMode = mode;
             if (ship.Combat.fireControlMode == ShipFireControlMode.Disabled)
             {

@@ -68,7 +68,7 @@ namespace DeltaV
             internal CombatAttackWeapon gun;
             internal SpaceWeaponParameters shot;
             internal CombatWeaponFamily family;
-            internal bool outgoing;
+            internal bool outgoing, lockedOnReceiver;
             internal float rate;
             internal CombatPart priority;
         }
@@ -83,10 +83,37 @@ namespace DeltaV
         private float ownRadius, enemyRadius;
         private CombatDamageForecast ownShot, enemyShot;
         private readonly CombatWeaponOutputTable outputTable;
+        private List<Battery> unlockedThreats;
+        private List<Battery> coveringThreats;
+        private float coveringRate, lockedCoveringRate;
+
+        internal bool LeavesMainFire(SpacePose candidate)
+        {
+            if (coveringRate <= 0) return false;
+            float remaining = 0;
+            foreach (var battery in coveringThreats)
+                if ((lockedCoveringRate == 0 || battery.lockedOnReceiver)
+                    && Reachable(battery.gun, battery.pose, candidate, Vector2.zero))
+                    remaining += battery.gun.damageRate;
+            return remaining < (lockedCoveringRate > 0 ? lockedCoveringRate : coveringRate) * .5f;
+        }
+
+        private Result IncludePotentialFire(Result result, SpacePose candidate)
+        {
+            if (unlockedThreats == null) return result;
+            foreach (var battery in unlockedThreats)
+            {
+                if (!Reachable(battery.gun, battery.pose, candidate, Vector2.zero)) continue;
+                result.contributions.Add(new Contribution { side = CombatEngagementSide.Incoming,
+                    weapon = battery.gun.source, family = battery.family, uncertainty = battery.gun.damageRate });
+                result.uncertain = true;
+            }
+            return result;
+        }
 
         internal CombatEngagementEvaluation(UniverseManager universe, ShipBase own, ShipBase enemy,
             SpacePose targetPose, IEnumerable<ShipBase> enemies, bool offense, CombatWeaponFilter primary = null,
-            bool dualTable = false)
+            bool dualTable = false, bool coordinated = false)
         {
             using var timing = universe.Performance.Measure(PerformanceStage.EngagementObservation);
             this.universe = universe; this.targetPose = targetPose;
@@ -94,6 +121,7 @@ namespace DeltaV
             ownShip = own;
             enemyShip = enemy;
             ownCenter = own.HullCenter; enemyCenter = enemy.HullCenter;
+            var ownPose = coordinated ? ShipRegistry.ShipPose(own) : default;
             void Capture(ShipBase ship, ShipBase receiver, bool outgoing)
             {
                 int rangeGroup = batteries.Count;
@@ -111,14 +139,33 @@ namespace DeltaV
                     var family = CombatWeaponFilter.FamilyOf(weapon, shot.aim.Projectile);
                     if (outgoing && (primary == null || primary.Includes(weapon, family))) primaryWeapons.Add(gun);
                     if (outgoing && !offense && !dualTable) continue;
-                    batteries.Add(new Battery
+                    var battery = new Battery
                     {
                         pose = pose, rangeGroup = rangeGroup, shot = shot,
                         priority = boarding ? CombatPart.Weapons : rule?.part ?? CombatPart.Weapons,
                         outgoing = outgoing,
                         family = family,
                         gun = gun, rate = 60f / Mathf.Max(1, weapon.ShotInterval)
-                    });
+                    };
+                    if (!outgoing && coordinated)
+                    {
+                        var victim = control?.LockFor(weapon.Identity) ?? default;
+                        if ((victim.key <= 0 || victim == own.Identity)
+                            && Reachable(gun, pose, ownPose, Vector2.zero))
+                        {
+                            battery.lockedOnReceiver = victim == own.Identity;
+                            if (battery.lockedOnReceiver) lockedCoveringRate += gun.damageRate;
+                            (coveringThreats ??= new List<Battery>()).Add(battery);
+                            coveringRate += gun.damageRate;
+                        }
+                        if (victim.key <= 0)
+                        {
+                            (unlockedThreats ??= new List<Battery>()).Add(battery);
+                            continue;
+                        }
+                        if (victim != own.Identity) continue;
+                    }
+                    batteries.Add(battery);
                 }
             }
 
@@ -135,7 +182,7 @@ namespace DeltaV
             performance.engagementCandidates++;
             using var score = performance.Measure(PerformanceStage.EngagementScore);
             using var query = performance.Measure(PerformanceStage.EngagementTableQuery);
-            return outputTable.Evaluate(candidate, ref pose, curves);
+            return IncludePotentialFire(outputTable.Evaluate(candidate, ref pose, curves), candidate);
         }
 
         internal static SpacePose At(SpacePose pose, float time)
@@ -222,7 +269,7 @@ namespace DeltaV
 
         internal Result Refine(SpacePose candidate, Result estimate)
         {
-            Result result = Evaluate(candidate);
+            Result result = IncludePotentialFire(Evaluate(candidate), candidate);
             result.travel = estimate.travel;
             result.velocity = estimate.velocity;
             result.reverse = estimate.reverse;

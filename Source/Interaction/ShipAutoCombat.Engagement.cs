@@ -9,25 +9,32 @@ namespace DeltaV
     {
         private float engagementLocalBearing;
         private CombatEngagementEvaluation.Result engagementResult;
-        private sealed class EngagementCandidate
+        internal sealed class EngagementCandidate
         {
-            internal float phase, score, legacyScore;
+            internal float phase, score, legacyScore, localBearing;
+            internal bool attack;
+            internal float firstShotSeconds = float.PositiveInfinity, outputRate;
+            internal float escapeSeconds = float.PositiveInfinity;
+            internal FleetPlanner.FiringLane lane;
             internal SpacePose state;
             internal CombatAttackPose pose;
             internal CombatEngagementEvaluation.Result value;
         }
 
+
+
         private List<EngagementCandidate> EngagementCandidates(ShipBase ship, ShipBase enemy, SpacePose self,
             SpacePose target, DriveInfo drive, CombatStrategyRule rule, CombatTacticSettings settings,
             float? alliedPhase)
         {
+            bool coordinated = fleetAttack != null;
             universe.Performance.engagementStarted++;
             var enemies = universe.objects.SelectMany(frame => ShipFireControl.Candidates(ship,
                 universe.FrameOf(ship.Map), frame)).OrderBy(s => OrbitSphere.ArcCells(self.position,
                     ShipRegistry.ShipPose(s).position)).Take(64).ToList();
             var defender = target; defender.angle -= enemy.FrameAngle;
             var evaluator = new CombatEngagementEvaluation(universe, ship, enemy, defender, enemies,
-                offenseEnabled, settings.primaryWeapons, dualTable: true);
+                offenseEnabled, settings.primaryWeapons, dualTable: true, coordinated: coordinated);
             var weapons = evaluator.primaryWeapons;
             Vector2 offset = OrbitSphere.Offset(target.position, self.position);
             float current = Mathf.Atan2(offset.y, offset.x);
@@ -46,7 +53,9 @@ namespace DeltaV
                 if (reposition.initialized) Phase(target.angle + engagementLocalBearing);
                 Phase(current + tangent * 4 / radius);
                 if (alliedPhase.HasValue) Phase(alliedPhase.Value);
-                for (int i = 0; i < 12; i++) Phase(target.angle + i * Mathf.PI / 6);
+                // Stagger the existing twelve samples so identical fighters can offer distinct lanes.
+                float start = target.angle + (coordinated ? (ownerId.key * .61803399f % 1f) * Mathf.PI / 6f : 0f);
+                for (int i = 0; i < 12; i++) Phase(start + i * Mathf.PI / 6);
             }
             else if (settings.bearing != CombatBearing.Free)
             {
@@ -93,6 +102,13 @@ namespace DeltaV
                     if (distances.Count >= 3) distances.RemoveAt(distances.Count - 1);
                     Distance(preferred);
                 }
+            }
+            float escapeDistance = float.PositiveInfinity;
+            if (coordinated)
+            {
+                escapeDistance = Mathf.Max(radius, weapons.Select(w => w.range).DefaultIfEmpty(separation).Max()) + separation + 16f;
+                if (distances.Count >= 3) distances.RemoveAt(2);
+                Distance(escapeDistance);
             }
             float alpha = Mathf.Min(drive.PreviewAngular(1), drive.PreviewAngular(-1));
             var ownHalf = CombatWeaponThreat.HullHalfExtents(ship);
@@ -169,21 +185,40 @@ namespace DeltaV
                             new Vector2(-Mathf.Sin(current), Mathf.Cos(current)) * Mathf.Sign(tangent), target.position, self.position), self.angle))) : 0;
                     value.flank = alliedPhase.HasValue ? 1 - Mathf.Abs(SpaceTransform.WrapAngle(phase - alliedPhase.Value)) / Mathf.PI : 0;
                     float extra = LegacyScore(ref pose, state);
+                    float guardPenalty = preferredRange is { radius: > 0f } range
+                        ? Mathf.Max(0f, OrbitSphere.ArcCells(range.center, position) - range.radius) : 0f;
+                    extra -= guardPenalty;
                     candidates.Add(new EngagementCandidate { phase = phase, pose = pose, state = state,
-                        value = value, score = value.Score(rule.engagement) + extra, legacyScore = extra });
+                        value = value, score = value.Score(rule.engagement) + extra, legacyScore = extra,
+                        attack = coordinated && (value.outgoing > 0 || pose.fireHeading) && distance < escapeDistance - 1,
+                        localBearing = SpaceTransform.WrapAngle(phase - target.angle) });
                 }
             }
             // Check routes for leading attitude variants and both continuation candidates.
             // Two leading phases × two attitudes, plus current/continuation, is at most six.
-            var finalists = freeReposition
-                ? candidates.GroupBy(c => c.phase).OrderByDescending(g => g.Max(c => c.score)).Take(2)
-                    .SelectMany(g => g.OrderByDescending(c => c.score).Take(2)).ToList()
-                : candidates.OrderByDescending(c => c.score).Take(4).ToList();
-            foreach (float phase in phases.Take(freeReposition ? 2 : 0))
+            List<EngagementCandidate> finalists;
+            if (coordinated)
             {
-                var keep = candidates.Where(c => Mathf.Abs(SpaceTransform.WrapAngle(c.phase - phase)) < .001f)
-                    .OrderByDescending(c => c.score).FirstOrDefault();
-                if (keep != null && !finalists.Contains(keep)) finalists.Add(keep);
+                var attacks = candidates.Where(c => c.attack);
+                var firstShot = attacks.OrderBy(c => c.value.travel).FirstOrDefault();
+                var attack = attacks.GroupBy(c => c.phase)
+                    .Select(g => g.OrderByDescending(c => c.score).First()).OrderByDescending(c => c.score).Take(5);
+                if (firstShot != null) attack = new[] { firstShot }.Concat(attack.Where(c => c.phase != firstShot.phase)).Take(5);
+                var escape = candidates.Where(c => c.pose.distance >= escapeDistance - 1).OrderByDescending(c => c.score).Take(1);
+                finalists = attack.Concat(escape).ToList();
+            }
+            else
+            {
+                finalists = freeReposition
+                    ? candidates.GroupBy(c => c.phase).OrderByDescending(g => g.Max(c => c.score)).Take(2)
+                        .SelectMany(g => g.OrderByDescending(c => c.score).Take(2)).ToList()
+                    : candidates.OrderByDescending(c => c.score).Take(4).ToList();
+                foreach (float phase in phases.Take(freeReposition ? 2 : 0))
+                {
+                    var keep = candidates.Where(c => Mathf.Abs(SpaceTransform.WrapAngle(c.phase - phase)) < .001f)
+                        .OrderByDescending(c => c.score).FirstOrDefault();
+                    if (keep != null && !finalists.Contains(keep)) finalists.Add(keep);
+                }
             }
             foreach (var candidate in finalists)
             {
@@ -194,8 +229,34 @@ namespace DeltaV
                 {
                     candidate.value = evaluator.Refine(candidate.state, candidate.value);
                     candidate.score = candidate.value.Score(rule.engagement) + candidate.legacyScore;
+                    if (coordinated && !candidate.attack && evaluator.LeavesMainFire(candidate.state))
+                        candidate.escapeSeconds = candidate.value.travel;
+                    if (coordinated && candidate.attack)
+                    {
+                        foreach (var part in candidate.value.contributions)
+                        {
+                            if (part.side != CombatEngagementSide.Outgoing || part.damage + part.guard <= 0) continue;
+                            candidate.outputRate += part.damage + part.guard;
+                            candidate.firstShotSeconds = Mathf.Min(candidate.firstShotSeconds,
+                                Mathf.Max(candidate.value.travel, part.weapon.CooldownTicksLeft / 60f));
+                        }
+                    }
                 }
                 else candidate.score = float.NegativeInfinity;
+                if (coordinated)
+                {
+                    var center = SpaceTransform.UniverseToShipLocal(target, candidate.state.position);
+                    Vector2 muzzle = center, aim = Vector2.zero;
+                    if (candidate.attack && candidate.value.fixedAimWeapon is CompSpaceWeapon fixedGun)
+                    {
+                        var gun = weapons.FirstOrDefault(w => w.source == fixedGun);
+                        muzzle = SpaceTransform.UniverseToShipLocal(target, SpaceTransform.ShipLocalToUniverse(candidate.state, gun.muzzle));
+                        if (candidate.value.fixedAimPart is Verse.Thing part)
+                            aim = SpaceTransform.UniverseToShipLocal(target, SpaceTransform.MapPointToUniverse(universe.FrameOf(enemy.Map),
+                                enemy.Map, new Vector2(part.DrawPos.x, part.DrawPos.z)));
+                    }
+                    candidate.lane = new FleetPlanner.FiringLane(center, ownHalf.magnitude, muzzle, candidate.attack ? aim : center);
+                }
                 candidate.pose.preference = candidate.score;
             }
             var result = finalists.OrderBy(c => Mathf.Abs(SpaceTransform.WrapAngle(c.phase - current)) < .001f ? 0 : 1).ToList();
