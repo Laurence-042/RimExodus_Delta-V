@@ -18,7 +18,8 @@ namespace DeltaV
         LaunchRequested,
         DockingCompleted,
         ExecutionBlocked,
-        ExecutionCompleted
+        ExecutionCompleted,
+        WeaponStatusChanged
     }
 
     public readonly struct FleetEventEnvelope

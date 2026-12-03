@@ -21,6 +21,9 @@ namespace DeltaV
         private long lastEventId;
         private readonly Dictionary<FleetBehaviorTransition, FleetEventEnvelope> touched = new();
         private readonly List<FleetEventEnvelope> leaderSignals = new();
+        private readonly List<FleetBehaviorCondition> weaponConditions = new();
+        private int lastWeaponEventTick = int.MinValue;
+        private bool weaponEntryPending;
 
         internal FleetBehaviorSignalService(UniverseManager universe, FleetEventHub hub, DriveSubject subject,
             Func<DriveSubject> leader,
@@ -41,6 +44,7 @@ namespace DeltaV
         {
             Unbind();
             touched.Clear();
+            weaponConditions.Clear();
             leaderSignals.Clear();
             this.command = command;
             FleetBehaviorState state = command?.behavior?.State(command.activeStateId);
@@ -57,7 +61,12 @@ namespace DeltaV
                 {
                     if (leaf.EventKind is not FleetEventKind kind) continue;
                     leaf.Bind(currentFact);
-                    if (leaf.target?.kind == FleetTargetSelectorKind.SpecificSpaceObject
+                    if (leaf.kind == FleetConditionKind.WeaponStatus)
+                    {
+                        weaponConditions.Add(leaf);
+                        registrations.Add((kind, subject, 0));
+                    }
+                    else if (leaf.target?.kind == FleetTargetSelectorKind.SpecificSpaceObject
                         && universe.ObjectById(leaf.target.objectId) != null)
                         registrations.Add((kind, default, leaf.target.objectId));
                     else
@@ -70,6 +79,29 @@ namespace DeltaV
                 subscriptions.Add(registration.objectId > 0
                     ? hub.SubscribeObject(registration.kind, registration.objectId, Receive)
                     : hub.Subscribe(registration.kind, registration.source, Receive));
+            weaponEntryPending = weaponConditions.Exists(condition => condition.Current);
+            if (weaponEntryPending)
+                PublishWeaponStatus();
+        }
+
+        internal void RefreshWeaponStatus()
+        {
+            foreach (var condition in weaponConditions)
+                if (weaponEntryPending || currentFact(condition) != condition.Current)
+                {
+                    PublishWeaponStatus();
+                    return;
+                }
+        }
+
+        private void PublishWeaponStatus()
+        {
+            // A cycle of already satisfied state-entry conditions can advance again next tick.
+            int tick = Verse.Find.TickManager?.TicksGame ?? -1;
+            if (lastWeaponEventTick == tick) return;
+            weaponEntryPending = false;
+            lastWeaponEventTick = tick;
+            hub.Publish(FleetEventKind.WeaponStatusChanged, subject);
         }
 
         private void Receive(FleetEventEnvelope evt)
@@ -83,7 +115,9 @@ namespace DeltaV
             foreach (FleetBehaviorTransition edge in current.transitions)
                 foreach (FleetBehaviorCondition leaf in edge.condition.Traverse())
                 {
-                    if (!MatchesSource(leaf.target, evt) || !leaf.Receive(evt, currentFact)) continue;
+                    if (leaf.kind == FleetConditionKind.WeaponStatus ? evt.subject != subject
+                        : !MatchesSource(leaf.target, evt)) continue;
+                    if (!leaf.Receive(evt, currentFact)) continue;
                     touched[edge] = evt;
                     if (DeltaVLog.Enabled(DeltaVLogModule.Fleet))
                         DeltaVLog.Message(DeltaVLogModule.Fleet,

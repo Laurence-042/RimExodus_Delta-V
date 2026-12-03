@@ -17,8 +17,11 @@ namespace DeltaV
         CargoAbove,
         CargoBelow,
         TargetLaunchRequested,
-        TargetDocked
+        TargetDocked,
+        WeaponStatus
     }
+
+    public enum FleetRatioRule : byte { Unrestricted, AtLeast, LessThan }
 
     /// <summary>
     /// A condition owns its notification state. Composite nodes have no business-event
@@ -31,12 +34,25 @@ namespace DeltaV
         public FleetCargoMetric cargoMetric = FleetCargoMetric.CapacityRatio;
         public SpaceCargoFilter cargoFilter = new SpaceCargoFilter();
         public float threshold;
+        public SpaceWeaponSalvoSet weaponSet;
+        public int weaponGroup = 1, rounds = 1, reservePercent = 100, readyPercent = 100;
+        public FleetRatioRule reserveRule, readyRule;
+        public bool countUnable;
+
+        internal bool MatchesWeapons(int total, int supplied, int ready) => total > 0
+            && Matches(reserveRule, supplied, total, reservePercent)
+            && Matches(readyRule, countUnable ? total - ready : ready, total, readyPercent);
+
+        private static bool Matches(FleetRatioRule rule, int count, int total, int percent) =>
+            rule == FleetRatioRule.Unrestricted || (rule == FleetRatioRule.AtLeast
+                ? 100L * count >= (long)percent * total : 100L * count < (long)percent * total);
         public List<FleetBehaviorCondition> children = new List<FleetBehaviorCondition>();
 
         [NonSerialized] private bool current;
 
         internal bool Composite => kind == FleetConditionKind.All || kind == FleetConditionKind.Any;
-        internal bool Pulse => EventKind.HasValue && EventKind != FleetEventKind.CargoChanged;
+        internal bool Pulse => EventKind.HasValue && EventKind != FleetEventKind.CargoChanged
+            && kind != FleetConditionKind.WeaponStatus;
 
         internal IEnumerable<FleetBehaviorCondition> Traverse()
         {
@@ -63,6 +79,13 @@ namespace DeltaV
             {
                 var entry = stack.Pop();
                 if (entry.node == null) return "DeltaV_FleetConditionMissing".Translate();
+                var node = entry.node;
+                if (node.kind == FleetConditionKind.WeaponStatus && (node.weaponGroup is < 1 or > 6
+                    || node.rounds < 1 || node.reservePercent is < 0 or > 100 || node.readyPercent is < 0 or > 100
+                    || !Enum.IsDefined(typeof(SpaceWeaponSalvoSet), node.weaponSet)
+                    || !Enum.IsDefined(typeof(FleetRatioRule), node.reserveRule)
+                    || !Enum.IsDefined(typeof(FleetRatioRule), node.readyRule)))
+                    return "DeltaV_FleetInvalidWeaponStatus".Translate();
                 if (entry.exit)
                 {
                     visiting.Remove(entry.node); completed.Add(entry.node); continue;
@@ -87,6 +110,7 @@ namespace DeltaV
             FleetConditionKind.TargetDangerCleared => FleetEventKind.DangerCleared,
             FleetConditionKind.TargetLaunchRequested => FleetEventKind.LaunchRequested,
             FleetConditionKind.TargetDocked => FleetEventKind.DockingCompleted,
+            FleetConditionKind.WeaponStatus => FleetEventKind.WeaponStatusChanged,
             FleetConditionKind.CargoAbove or FleetConditionKind.CargoBelow => FleetEventKind.CargoChanged,
             _ => null
         };
@@ -172,6 +196,9 @@ namespace DeltaV
                 kind = source.kind,
                 cargoMetric = source.cargoMetric,
                 threshold = source.threshold,
+                weaponSet = source.weaponSet, weaponGroup = source.weaponGroup, rounds = source.rounds,
+                reserveRule = source.reserveRule, reservePercent = source.reservePercent,
+                readyRule = source.readyRule, readyPercent = source.readyPercent, countUnable = source.countUnable,
                 target = new FleetTargetSelector
                     { kind = source.target?.kind ?? FleetTargetSelectorKind.Leader,
                         objectId = source.target?.objectId ?? 0 },
@@ -185,6 +212,17 @@ namespace DeltaV
             Scribe_Values.Look(ref cargoMetric, "cargoMetric", FleetCargoMetric.CapacityRatio);
             Scribe_Deep.Look(ref cargoFilter, "cargoFilter");
             Scribe_Values.Look(ref threshold, "threshold");
+            if (kind == FleetConditionKind.WeaponStatus)
+            {
+                Scribe_Values.Look(ref weaponSet, "weaponSet", SpaceWeaponSalvoSet.Main);
+                Scribe_Values.Look(ref weaponGroup, "weaponGroup", 1);
+                Scribe_Values.Look(ref rounds, "rounds", 1);
+                Scribe_Values.Look(ref reserveRule, "reserveRule");
+                Scribe_Values.Look(ref reservePercent, "reservePercent", 100);
+                Scribe_Values.Look(ref readyRule, "readyRule");
+                Scribe_Values.Look(ref readyPercent, "readyPercent", 100);
+                Scribe_Values.Look(ref countUnable, "countUnable");
+            }
             Scribe_Collections.Look(ref children, "children", LookMode.Deep);
             target ??= new FleetTargetSelector();
             cargoFilter ??= new SpaceCargoFilter();

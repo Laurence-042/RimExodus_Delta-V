@@ -233,6 +233,8 @@ namespace DeltaV
                         condition.children.Add(new FleetBehaviorCondition
                             { kind = FleetConditionKind.TargetReleased });
                 }
+                else if (condition.kind == FleetConditionKind.WeaponStatus)
+                    DrawWeaponStatus(x, y, condition);
                 else if (condition.kind != FleetConditionKind.Never)
                 {
                     DrawTargetSelector(new Rect(x + 166f, y + 3f, 166f, 28f), condition.target);
@@ -288,7 +290,60 @@ namespace DeltaV
         }
 
         private static float ConditionRowHeight(ConditionRow row) =>
+            row.Node?.kind == FleetConditionKind.WeaponStatus ? 108f :
             row.Node?.kind is FleetConditionKind.CargoAbove or FleetConditionKind.CargoBelow ? 72f : 36f;
+
+        private void DrawWeaponStatus(float x, float y, FleetBehaviorCondition condition)
+        {
+            string GroupLabel(SpaceWeaponSalvoSet set, int group) =>
+                "DeltaV_WeaponGroupEntry".Translate(("DeltaV_WeaponSet" + set).Translate(), group.ToString());
+            if (Widgets.ButtonText(new Rect(x + 166f, y + 3f, 150f, 28f),
+                GroupLabel(condition.weaponSet, condition.weaponGroup)))
+            {
+                var options = new List<FloatMenuOption>();
+                foreach (SpaceWeaponSalvoSet set in Enum.GetValues(typeof(SpaceWeaponSalvoSet)))
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        int group = i;
+                        options.Add(new FloatMenuOption(GroupLabel(set, group), () =>
+                        {
+                            condition.weaponSet = set;
+                            condition.weaponGroup = group;
+                        }));
+                    }
+                Find.WindowStack.Add(new FloatMenu(options));
+            }
+            float row = y + 37f;
+            Widgets.Label(new Rect(x, row, 110f, 28f), "DeltaV_FleetReservePrefix".Translate());
+            DrawInteger(new Rect(x + 110f, row, 54f, 28f), ref condition.rounds, 1, int.MaxValue);
+            Widgets.Label(new Rect(x + 170f, row, 115f, 28f), "DeltaV_FleetReserveSuffix".Translate());
+            DrawRatio(x + 288f, row, condition.reserveRule, rule => condition.reserveRule = rule,
+                ref condition.reservePercent);
+            row += 34f;
+            string ready = "DeltaV_FleetCanShoot", unable = "DeltaV_FleetCannotShoot";
+            if (Widgets.ButtonText(new Rect(x, row, 282f, 28f), (condition.countUnable ? unable : ready).Translate()))
+                Find.WindowStack.Add(new FloatMenu(new List<FloatMenuOption>
+                {
+                    new FloatMenuOption(ready.Translate(), () => condition.countUnable = false),
+                    new FloatMenuOption(unable.Translate(), () => condition.countUnable = true)
+                }));
+            DrawRatio(x + 288f, row, condition.readyRule, rule => condition.readyRule = rule,
+                ref condition.readyPercent);
+        }
+
+        private void DrawRatio(float x, float y, FleetRatioRule rule, Action<FleetRatioRule> set, ref int percent)
+        {
+            DrawEnumButton(new Rect(x, y, 112f, 28f), rule, set);
+            if (rule == FleetRatioRule.Unrestricted) return;
+            DrawInteger(new Rect(x + 118f, y, 54f, 28f), ref percent, 0, 100);
+            Widgets.Label(new Rect(x + 176f, y, 24f, 28f), "%");
+        }
+
+        private static void DrawInteger(Rect rect, ref int value, int min, int max)
+        {
+            string buffer = value.ToString();
+            Widgets.TextFieldNumeric(rect, ref value, ref buffer, min, max);
+        }
 
         private static void ShowConditionKindMenu(FleetBehaviorCondition condition)
         {

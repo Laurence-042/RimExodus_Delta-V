@@ -158,4 +158,13 @@
   <DeltaV_FleetGraphCopyFailed>Failed to copy behavior graph: {0}</DeltaV_FleetGraphCopyFailed>
   <DeltaV_FleetGraphPasteFailed>Failed to paste behavior graph: {0}</DeltaV_FleetGraphPasteFailed>
   <DeltaV_FleetGraphReferencesRepaired>{0} missing specific-object reference(s) fell back to the leader.</DeltaV_FleetGraphReferencesRepaired>
+  <DeltaV_FleetEnum_WeaponStatus>Weapon status</DeltaV_FleetEnum_WeaponStatus>
+  <DeltaV_FleetEnum_Unrestricted>Any proportion</DeltaV_FleetEnum_Unrestricted>
+  <DeltaV_FleetEnum_AtLeast>At least</DeltaV_FleetEnum_AtLeast>
+  <DeltaV_FleetEnum_LessThan>Less than</DeltaV_FleetEnum_LessThan>
+  <DeltaV_FleetReservePrefix>Weapons with</DeltaV_FleetReservePrefix>
+  <DeltaV_FleetReserveSuffix>rounds in reserve</DeltaV_FleetReserveSuffix>
+  <DeltaV_FleetCanShoot>Weapons currently able to fire</DeltaV_FleetCanShoot>
+  <DeltaV_FleetCannotShoot>Weapons currently unable to fire</DeltaV_FleetCannotShoot>
+  <DeltaV_FleetInvalidWeaponStatus>Invalid weapon group, round count or percentage.</DeltaV_FleetInvalidWeaponStatus>
 </LanguageData>

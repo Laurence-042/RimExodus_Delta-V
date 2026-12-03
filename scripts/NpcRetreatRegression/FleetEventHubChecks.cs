@@ -7,6 +7,13 @@ internal static partial class Program
     static void CheckFleetEventHub()
     {
         var hub = new FleetEventHub();
+        var group = new FleetBehaviorCondition
+        {
+            kind = FleetConditionKind.WeaponStatus, reserveRule = FleetRatioRule.AtLeast, reservePercent = 50,
+            readyRule = FleetRatioRule.LessThan, readyPercent = 50, rounds = 3, countUnable = true
+        }.Clone();
+        Check(group.rounds == 3 && group.MatchesWeapons(4, 2, 3) && !group.MatchesWeapons(4, 2, 2)
+            && !group.MatchesWeapons(4, 1, 4), "group reserve and unable-to-fire thresholds retain exact boundaries");
         var a = new DriveSubject(41, 101, DriveSubjectKind.Foundation);
         var b = new DriveSubject(42, 102, DriveSubjectKind.Shuttle);
         var seen = new List<string>();

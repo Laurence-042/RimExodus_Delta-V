@@ -180,6 +180,23 @@ namespace DeltaV
         public bool HasPropellant(int count) => count <= 0 || PropellantCount >= count;
         internal bool HasLoad(CompSpaceWeapon weapon) => HasHeads(RequiredHeads(weapon))
             && HasPropellant(weapon.RequiredPropellant);
+        internal long AvailableShots(CompSpaceWeapon weapon)
+        {
+            long shots;
+            if (Supply(GunSupplyKind.Heads) != null)
+                shots = HeadCount / Mathf.Max(1, RequiredHeads(weapon));
+            else if (ChangeableProjectile is { } chamber)
+            {
+                shots = HasShot ? chamber.loadedCount : 0;
+                foreach (var stock in CompatibleReserve())
+                    shots += stock.magazine.CountOf(stock.shell);
+            }
+            else
+                shots = Refuelable == null ? 0 : MagazineProps.ammoPerShot <= 0 ? int.MaxValue
+                    : Mathf.FloorToInt((Refuelable.Fuel + 0.0001f) / MagazineProps.ammoPerShot);
+            return weapon.RequiredPropellant > 0
+                ? System.Math.Min(shots, PropellantCount / weapon.RequiredPropellant) : shots;
+        }
         internal void NotifySupplyChanged() => HostWeapon?.NotifyParametersChanged();
         internal void ConsumeLoad(int heads, int charge)
         {

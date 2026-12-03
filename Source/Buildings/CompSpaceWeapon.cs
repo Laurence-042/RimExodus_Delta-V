@@ -577,6 +577,20 @@ namespace DeltaV
 
         internal int RequiredPropellant => Tuning?.Settings.chemical == true ? Tuning.charge : 0;
 
+        internal bool HasReserveFor(int rounds)
+        {
+            if (MagazineAvailable(null)) return true;
+            long remaining = rounds;
+            foreach (var magazine in Layout.magazines)
+            {
+                if (magazine.parent != parent && magazine.parent.TryGetComp<CompSpaceWeaponAttachment>()
+                    is { Enabled: false }) continue;
+                remaining -= magazine.AvailableShots(this);
+                if (remaining <= 0) return true;
+            }
+            return false;
+        }
+
         public CompSpaceWeaponMagazine SelectMagazine()
         {
             var perf = Universe?.Performance;

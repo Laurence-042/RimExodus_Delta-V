@@ -14,7 +14,13 @@
         <li>
           <id>engage</id><label>DeltaV_FleetPresetEngage</label>
           <config><movement>FollowTarget</movement><hostileResponse>CoordinateWithLeader</hostileResponse><launch>LaunchImmediately</launch></config>
-          <transitions><li><targetStateId>docked</targetStateId><condition><kind>TargetRecalled</kind></condition></li></transitions>
+          <transitions>
+            <li><targetStateId>docked</targetStateId><condition><kind>TargetRecalled</kind></condition></li>
+            <li><targetStateId>docked</targetStateId><condition>
+              <kind>WeaponStatus</kind><weaponSet>Main</weaponSet><weaponGroup>1</weaponGroup>
+              <rounds>1</rounds><reserveRule>LessThan</reserveRule><reservePercent>100</reservePercent>
+            </condition></li>
+          </transitions>
         </li>
       </states>
     </graph>

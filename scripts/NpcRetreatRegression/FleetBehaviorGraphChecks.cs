@@ -25,7 +25,14 @@ internal static partial class Program
         var parked = drone.State(drone.InitialStateId);
         var release = parked.transitions.Single();
         var flying = drone.State(release.targetStateId);
-        var recall = flying.transitions.Single();
+        var recall = flying.transitions[0];
+        var reserve = flying.transitions[1].condition;
+        Check(flying.transitions.Count == 2 && flying.transitions[1].targetStateId == parked.id
+            && reserve.kind == FleetConditionKind.WeaponStatus && reserve.weaponSet == SpaceWeaponSalvoSet.Main
+            && reserve.weaponGroup == 1 && reserve.rounds == 1 && reserve.reserveRule == FleetRatioRule.LessThan
+            && reserve.reservePercent == 100 && reserve.readyRule == FleetRatioRule.Unrestricted
+            && !reserve.MatchesWeapons(1, 1, 0) && reserve.MatchesWeapons(1, 0, 0)
+            && !reserve.MatchesWeapons(0, 0, 0), "combat drone returns on a missing round, including during cooldown");
         Check(new FleetBehaviorConfig().hostileTargetDistance == 200f && flying.config.hostileTargetDistance == 200f,
             "new nodes and the bundled combat drone default to a 200-cell suggested engagement radius");
         Check(parked.config.docking == FleetDockingMode.DockImmediately
@@ -37,7 +44,7 @@ internal static partial class Program
             && recall.condition.kind == FleetConditionKind.TargetRecalled
             && recall.condition.target.kind == FleetTargetSelectorKind.Leader
             && recall.targetStateId == parked.id,
-            "combat drone's only deployment and recovery edges listen to its leader's buttons");
+            "combat drone preserves its leader's release and recall edges");
         CreateRegressionGame();
         var leader = new DriveSubject(80, 81, DriveSubjectKind.Foundation);
         var child = new DriveSubject(82, 83, DriveSubjectKind.Shuttle);
@@ -53,12 +60,81 @@ internal static partial class Program
         hub.Publish(FleetEventKind.HostileDetected, leader);
         hub.Publish(FleetEventKind.RecallRequested, leader);
         Check(command.activeStateId == parked.id, "recall recovers a drone during contact");
+        bool depleted = false;
+        using var reserveHub = new FleetEventHub();
+        using var watcher = new FleetBehaviorSignalService(null, reserveHub, child, () => leader,
+            leaf => leaf.kind == FleetConditionKind.WeaponStatus && depleted, null);
+        watcher.Bind(command);
+        reserveHub.Publish(FleetEventKind.ReleaseRequested, leader);
+        depleted = true;
+        watcher.RefreshWeaponStatus();
+        Check(command.activeStateId == parked.id, "firing the last round triggers the active recovery edge");
+        using var emptyHub = new FleetEventHub();
+        using var emptyWatcher = new FleetBehaviorSignalService(null, emptyHub, child, () => leader,
+            leaf => leaf.kind == FleetConditionKind.WeaponStatus, null);
+        emptyWatcher.Bind(command);
+        emptyHub.Publish(FleetEventKind.ReleaseRequested, leader);
+        Check(command.activeStateId == parked.id, "entering engagement empty triggers recovery");
+        CheckFleetWeaponReserves();
         string damageOverride = System.Xml.Linq.XDocument
             .Load("1.6/Defs/Misc/DeltaV_FleetJobs.xml")
             .Root?.Element("JobDef")?.Element("checkOverrideOnDamage")?.Value;
         Check(Enum.TryParse(damageOverride, out Verse.CheckJobOverrideOnDamageMode parsedOverride)
             && parsedOverride == Verse.CheckJobOverrideOnDamageMode.Always,
             "fleet personnel exit JobDef uses the current damage-override enum contract");
+    }
+
+    private sealed class WeaponGroupFixture : FoundationShip
+    {
+        private readonly CompSpaceWeapon[] weapons;
+        internal WeaponGroupFixture(Ship ship, params CompSpaceWeapon[] weapons) : base(ship) =>
+            this.weapons = weapons;
+        protected override IEnumerable<CompSpaceWeapon> CollectWeapons() => weapons;
+    }
+
+    static void CheckFleetWeaponReserves()
+    {
+        CreateMapWorld();
+        var player = RimWorld.Faction.OfPlayer;
+        var map = TestMap(159292);
+        var hull = AddTestHull(map, player, 159293);
+        var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() };
+        var magazine = new CompSpaceWeaponMagazine { props = new CompProperties_SpaceWeaponMagazine() };
+        var tuning = new CompWeaponTuning { props = new CompProperties_WeaponTuning { chemical = true } };
+        var heads = new CompGunSupply { props = new CompProperties_GunSupply { kind = GunSupplyKind.Heads, fuelCapacity = 20 } };
+        var charge = new CompGunSupply { props = new CompProperties_GunSupply { kind = GunSupplyKind.Propellant, fuelCapacity = 20 } };
+        AddFixtureComponents(hull.parent, weapon, magazine, tuning, heads, charge);
+        heads.Refuel(5);
+        charge.Refuel(1);
+        Check(weapon.HasReserveFor(1) && !weapon.HasReserveFor(2) && magazine.AvailableShots(weapon) == 1,
+            "five heads and one charge support exactly one complete shot");
+        var other = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon(), groupNumber = 2 };
+        AddTestBuilding(map, player, 159295, TestBuildingDef("fleetOtherWeapon"), other);
+        var foundation = new WeaponGroupFixture(AddTestConsole(map, player, 159296).Ship, weapon, other);
+        var low = new FleetBehaviorCondition { kind = FleetConditionKind.WeaponStatus,
+            weaponGroup = 1, reserveRule = FleetRatioRule.LessThan };
+        Check(!FleetBehaviorRuntime.WeaponStatus(foundation, low), "foundation weapon group has a complete round");
+        charge.ConsumeFuel(1);
+        Check(FleetBehaviorRuntime.WeaponStatus(foundation, low), "foundation group detects its own empty store");
+        low.weaponGroup = 2;
+        Check(!FleetBehaviorRuntime.WeaponStatus(foundation, low), "another group's empty store does not affect group two");
+
+        var store = new CompMissileMagazineFacility { props = new CompProperties_MissileMagazineFacility() };
+        var building = AddTestBuilding(map, player, 159294, TestBuildingDef("fleetStock"), store);
+        var shell = TestBuildingDef("fleetShell");
+        shell.virtualDefs = new List<ThingDef>();
+        Set(store, "contents", new Dictionary<ThingDef, int> { [shell] = 1 });
+        var chambers = new[] { new RimWorld.CompChangeableProjectile(), new RimWorld.CompChangeableProjectile() };
+        foreach (var chamber in chambers)
+        {
+            chamber.allowedShellsSettings = new RimWorld.StorageSettings();
+            chamber.allowedShellsSettings.filter.SetAllow(shell, true);
+            var stock = CompSpaceWeaponMagazine.CompatibleReserve(new[] { building }, chamber, player);
+            Check(stock.Sum(entry => entry.magazine.CountOf(entry.shell)) == 1,
+                "each compatible chamber independently observes the shared round");
+            chamber.allowedShellsSettings.filter.SetAllow(shell, false);
+            Check(!stock.Any() && store.StoredCount == 1, "disallowed rounds are excluded and observation preserves inventory");
+        }
     }
 
     static void CheckFleetGraphValidation()
@@ -265,8 +341,22 @@ internal static partial class Program
         copied.states[0].config.hostileTarget.objectId = 99;
         copied.states[0].config.dockingTarget.kind = FleetTargetSelectorKind.Self;
         copied.states[0].config.objectFilter.types.Add("Natural");
+        copied.states[0].transitions.Add(new FleetBehaviorTransition
+        {
+            targetStateId = copied.InitialStateId, condition = new FleetBehaviorCondition
+            {
+                kind = FleetConditionKind.WeaponStatus, weaponSet = SpaceWeaponSalvoSet.Secondary,
+                weaponGroup = 6, rounds = 3, reserveRule = FleetRatioRule.LessThan, reservePercent = 42,
+                readyRule = FleetRatioRule.AtLeast, readyPercent = 71, countUnable = true
+            }
+        });
         string clipboard = FleetBehaviorGraphFile.Copy(copied, "clipboard roundtrip");
         FleetBehaviorGraphDocument pasted = FleetBehaviorGraphFile.Paste(clipboard);
+        var weaponStatus = pasted.graph.states[0].transitions.Last().condition;
+        Check(weaponStatus.weaponSet == SpaceWeaponSalvoSet.Secondary && weaponStatus.weaponGroup == 6
+            && weaponStatus.rounds == 3 && weaponStatus.reserveRule == FleetRatioRule.LessThan
+            && weaponStatus.reservePercent == 42 && weaponStatus.readyRule == FleetRatioRule.AtLeast
+            && weaponStatus.readyPercent == 71 && weaponStatus.countUnable, "weapon group parameters survive graph export and import");
         Check(pasted.graph.Validate().Accepted
             && pasted.graph.states[0].config.movementTargetDistance == 123f
             && pasted.graph.states[0].config.collectionTargetDistance == 234f

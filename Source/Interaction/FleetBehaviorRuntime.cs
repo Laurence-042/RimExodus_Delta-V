@@ -79,6 +79,7 @@ namespace DeltaV
         {
             Bind(ship);
             if (!Automatic || !ship.IsValid) return;
+            signals.RefreshWeaponStatus();
             ScheduleCurrent();
         }
 
@@ -134,6 +135,8 @@ namespace DeltaV
 
         private bool CurrentFact(FleetBehaviorCondition condition)
         {
+            if (condition.kind == FleetConditionKind.WeaponStatus)
+                return WeaponStatus(ShipRegistry.ShipByIdentity(subject), condition);
             if (condition.kind is not (FleetConditionKind.CargoAbove or FleetConditionKind.CargoBelow))
                 return false;
             DriveSubject leader = Leader();
@@ -144,6 +147,22 @@ namespace DeltaV
             float value = FleetCargoFacts.Measure(target, condition.cargoMetric, condition.cargoFilter);
             return condition.kind == FleetConditionKind.CargoAbove
                 ? value >= condition.threshold : value <= condition.threshold;
+        }
+
+        internal static bool WeaponStatus(ShipBase ship, FleetBehaviorCondition condition)
+        {
+            if (ship?.IsValid != true) return false;
+            int total = 0, supplied = 0, ready = 0;
+            foreach (var weapon in ship.Weapons)
+            {
+                if (weapon.salvoSet != condition.weaponSet || weapon.groupNumber != condition.weaponGroup) continue;
+                total++;
+                if (condition.reserveRule != FleetRatioRule.Unrestricted && weapon.HasReserveFor(condition.rounds))
+                    supplied++;
+                if (condition.readyRule != FleetRatioRule.Unrestricted && CombatStrategyFacts.WeaponReady(weapon))
+                    ready++;
+            }
+            return condition.MatchesWeapons(total, supplied, ready);
         }
 
         private void OnHostile(FleetEventEnvelope evt)

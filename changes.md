@@ -109,6 +109,10 @@ This file records player-visible changes in released versions and the near-term 
 
 
 #### 自发常规机制打磨 / General refinements
+
+- 舰队行为图可按武器组的备弹轮数和能／不能射击的武器比例转移。战斗无人机打空后自动返航停靠。
+  Fleet behaviors can transition based on ammunition reserves and the proportion of weapons ready or unable to fire in a group. Combat drones return to dock when they run out of ammunition.
+
 - 原版世界地图不再绘制或点击逐舰剪影。玩家舰船改为按真实 worldtile 显示星区外轮廓；选中 POI 或空星区后，底部以逐舰动态剪影 Gizmo 显示舰名和身份编号，并可聚焦对应舰船。POI 现在保持原版真实选择，检查面板、原版命令和永久删除入口均可正常使用。
   The vanilla world map no longer draws or clicks individual ship silhouettes. Player ships now mark their real worldtile with a sector outline; selecting a POI or empty sector adds one dynamic-silhouette gizmo per ship with its name and identity, which can focus that vessel. POIs retain native selection, so their inspect pane, vanilla commands, and permanent-delete action remain available.
 

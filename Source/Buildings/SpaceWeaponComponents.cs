@@ -265,19 +265,35 @@ namespace DeltaV
             CompPowerTrader power = parent.TryGetComp<CompPowerTrader>();
             if (power != null && !power.PowerOn) return;
 
-            int ownerId = SpaceWeaponGeometry.OwnerIdOf(parent);
-            if (ownerId <= 0) return;
-            if (HostWeapon is not CompSpaceWeapon weapon) return;
-            foreach (ThingWithComps plugin in weapon.AttachedThings())
+            foreach (var stock in CompatibleReserve())
+            {
+                if (!stock.magazine.TryTake(stock.shell)) continue;
+                chamber.LoadShell(stock.shell, 1);
+                return;
+            }
+        }
+
+        private IEnumerable<(CompMissileMagazineFacility magazine, ThingDef shell)> CompatibleReserve()
+        {
+            var chamber = ChangeableProjectile;
+            if (!IsMissileChamber || chamber == null || !parent.Spawned
+                || SpaceWeaponGeometry.OwnerIdOf(parent) <= 0 || HostWeapon is not CompSpaceWeapon weapon)
+                yield break;
+            foreach (var stock in CompatibleReserve(weapon.AttachedThings(), chamber, parent.Faction))
+                yield return stock;
+        }
+
+        internal static IEnumerable<(CompMissileMagazineFacility magazine, ThingDef shell)> CompatibleReserve(
+            IEnumerable<ThingWithComps> attachments, CompChangeableProjectile chamber, Faction faction)
+        {
+            foreach (ThingWithComps plugin in attachments)
             {
                 if (plugin.TryGetComp<CompMissileMagazineFacility>() is not CompMissileMagazineFacility magazine
-                    || !plugin.Spawned || plugin.Faction != parent.Faction) continue;
+                    || !plugin.Spawned || plugin.Faction != faction) continue;
                 foreach (ThingDef shell in magazine.StoredMissiles.ToList())
                 {
-                    if (!chamber.allowedShellsSettings.AllowedToAccept(shell)
-                        || !magazine.TryTake(shell)) continue;
-                    chamber.LoadShell(shell, 1);
-                    return;
+                    if (chamber.allowedShellsSettings.AllowedToAccept(shell))
+                        yield return (magazine, shell);
                 }
             }
         }
@@ -346,9 +362,7 @@ namespace DeltaV
             string load = "DeltaV_MagazineHead".Translate(heads.SelectedHead.LabelCap);
             var weapon = HostWeapon;
             if (weapon == null) return load;
-            int shots = HeadCount / Mathf.Max(1, RequiredHeads(weapon));
-            if (weapon.RequiredPropellant > 0)
-                shots = Mathf.Min(shots, PropellantCount / weapon.RequiredPropellant);
+            long shots = AvailableShots(weapon);
             return load + "\n" + "DeltaV_MagazineShotsLeft".Translate(shots);
         }
 

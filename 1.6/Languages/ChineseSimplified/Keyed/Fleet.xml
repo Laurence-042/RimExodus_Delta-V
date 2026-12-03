@@ -158,4 +158,13 @@
   <DeltaV_FleetGraphCopyFailed>复制逻辑图失败：{0}</DeltaV_FleetGraphCopyFailed>
   <DeltaV_FleetGraphPasteFailed>粘贴逻辑图失败：{0}</DeltaV_FleetGraphPasteFailed>
   <DeltaV_FleetGraphReferencesRepaired>有 {0} 个已失效的具体对象引用自动回退为主舰。</DeltaV_FleetGraphReferencesRepaired>
+  <DeltaV_FleetEnum_WeaponStatus>武器状态</DeltaV_FleetEnum_WeaponStatus>
+  <DeltaV_FleetEnum_Unrestricted>比例不限</DeltaV_FleetEnum_Unrestricted>
+  <DeltaV_FleetEnum_AtLeast>至少占</DeltaV_FleetEnum_AtLeast>
+  <DeltaV_FleetEnum_LessThan>少于</DeltaV_FleetEnum_LessThan>
+  <DeltaV_FleetReservePrefix>能再射击</DeltaV_FleetReservePrefix>
+  <DeltaV_FleetReserveSuffix>轮的武器</DeltaV_FleetReserveSuffix>
+  <DeltaV_FleetCanShoot>当前能射击的武器</DeltaV_FleetCanShoot>
+  <DeltaV_FleetCannotShoot>当前不能射击的武器</DeltaV_FleetCannotShoot>
+  <DeltaV_FleetInvalidWeaponStatus>请检查武器组、射击轮数和比例。</DeltaV_FleetInvalidWeaponStatus>
 </LanguageData>
