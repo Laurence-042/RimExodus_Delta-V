@@ -73,6 +73,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 修复 prefab 重建后丢失主从关系和「服从主舰」任务的问题。重复导入同一模板时，每份副本都保留自己的编队，包括舱内人员。
+  Rebuilding a prefab now restores its fleet hierarchy and follow orders. Each copy retains its own members, including crew aboard shuttles.
+
 - 修复舰上新造的护航无人机无法响应母舰首次放飞的问题。一体式飞船建成时先编入所在母舰，再按机体配置选择是否服从主舰。
   Newly built escort drones now respond to their carrier’s first release order. Craft built aboard a ship join its fleet before applying their configured follow order.
 

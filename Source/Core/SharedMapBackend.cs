@@ -55,7 +55,7 @@ namespace DeltaV
                     || typeof(CompDeltaVPilotConsole).IsAssignableFrom(c.compClass)
                     || c.compClass == typeof(CompPawnFleetCommand)) != true) continue;
                 foreach (XmlNode node in thing.SelectNodes(
-                    "control/task|control/navigationTarget|control/syncTarget|control/softDockTarget"
+                    "control/task[. != 'Fleet']|control/navigationTarget|control/syncTarget|control/softDockTarget"
                     + "|combat/orderedTarget|combat/orderedParts|fleetCommand/activeStateId|fleetCommand/nodeFacts"))
                     node.ParentNode.RemoveChild(node);
             }
@@ -100,6 +100,7 @@ namespace DeltaV
             long finalizeElapsed = 0;
             IDisposable changes = null;
             bool success = false;
+            var fleet = new PrefabFleet();
 
             void FinishChanges()
             {
@@ -111,6 +112,7 @@ namespace DeltaV
             var options = new PrefabPlacement
             {
                 Faction = faction, OmitSpace = blankSpace,
+                ThingReidentified = fleet.Capture,
                 FoundationsPlaced = (target, first) =>
                 {
                     FinishChanges();
@@ -165,6 +167,12 @@ namespace DeltaV
                     try
                     {
                         MapContentSpawner.RelinkGravshipComponents(target);
+                        if (runtime != null && fleet.Restore((leader, member) =>
+                            leader.Map == target && member.Map == target
+                            && (leader is not FoundationShip || leader.Anchor.TryGetComp<CompDeltaVPilotConsole>().isMain)
+                            && (member is not FoundationShip || member.Anchor.TryGetComp<CompDeltaVPilotConsole>().isMain)
+                            && runtime.Fleets.Attach(leader.Faction, leader.Identity, member.Identity).Accepted))
+                            runtime.Fleets.RebuildAndValidate();
                         if (expandMarkers)
                         {
                             var context = new PrefabSpawnContext(target, faction, ownerId, root, rotation, runtime);
@@ -202,6 +210,49 @@ namespace DeltaV
             }
         }
 
+        private sealed class PrefabFleet
+        {
+            private readonly Dictionary<DriveSubject, (ShipBase ship, List<FleetMemberLink> members, bool follow)> anchors = new();
+
+            internal void Capture(int sourceId, Thing clone)
+            {
+                ShipBase ship;
+                if (clone.TryGetComp<CompDeltaVPilotConsole>() is { isMain: true } console)
+                {
+                    ship = console.AnchoredVessel;
+                    sourceId = console.shipId;
+                }
+                else if (clone.TryGetComp<CompSpaceShuttle>() is { } shuttle) ship = shuttle.Vessel;
+                else if (clone.TryGetComp<CompPawnFleetCommand>() is { } pawn) ship = pawn.Vessel;
+                else return;
+
+                var command = ship.FleetCommand;
+                var members = command.members;
+                command.members = null;
+                bool follow = ship.Control.End(PlayerAutoTaskKind.Fleet);
+                if (sourceId > 0)
+                    anchors.Add(new DriveSubject(0, sourceId, ship.Identity.kind), (ship, members, follow));
+            }
+
+            internal bool Restore(Func<ShipBase, ShipBase, bool> attach)
+            {
+                var followers = new List<ShipBase>();
+                foreach (var leader in anchors.Values)
+                {
+                    if (leader.members == null) continue;
+                    foreach (var link in leader.members)
+                    {
+                        if (link != null && anchors.TryGetValue(link.Subject, out var member)
+                            && attach(leader.ship, member.ship) && member.follow)
+                            followers.Add(member.ship);
+                    }
+                }
+                foreach (var follower in followers)
+                    follower.Control.Select(PlayerAutoTaskKind.Fleet);
+                return followers.Count > 0;
+            }
+        }
+
         private static void ClearPrefabOrders(ShipBase ship)
         {
             var control = ship.Control;
@@ -212,7 +263,6 @@ namespace DeltaV
             ship.Combat.orderedParts.Clear();
             var command = ship.FleetCommand;
             if (command == null) return;
-            command.members?.Clear();
             foreach (FleetBehaviorState state in command.behavior?.states
                 ?? Enumerable.Empty<FleetBehaviorState>())
             {

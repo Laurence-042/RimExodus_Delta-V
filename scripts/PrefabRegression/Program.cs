@@ -127,6 +127,7 @@ internal static class Program
         var pack = (ModContentPack)RuntimeHelpers.GetUninitializedObject(typeof(ModContentPack));
         pack.assemblies = new ModAssemblyHandler(pack);
         pack.assemblies.loadedAssemblies.Add(typeof(CompShipCombatAI).Assembly);
+        pack.assemblies.loadedAssemblies.Add(typeof(PrefabRegressionPassenger).Assembly);
         LoadedModManager.RunningModsListForReading.Add(pack);
     }
 
@@ -203,7 +204,7 @@ internal static class Program
         var importChanges = typeof(MapPrefabDocument).GetField("ImportChanges", BindingFlags.Instance | BindingFlags.NonPublic);
         List<ThingWithComps> Decode(MapPrefabDocument doc)
             => ((List<Thing>)decoder.Invoke(null, new[] { (object)doc.thingEntries, doc.name, null, true, false,
-                true, importChanges.GetValue(doc) })).Cast<ThingWithComps>().ToList();
+                true, importChanges.GetValue(doc), null })).Cast<ThingWithComps>().ToList();
 
         bool strictRejected = false;
         try { Read(missing, null); }
@@ -457,7 +458,8 @@ internal static class Program
         strategyDef.category = ThingCategory.Item;
         strategyDef.thingClass = typeof(ThingWithComps);
         strategyDef.stackLimit = 1;
-        strategyDef.comps = new List<CompProperties> { new CompProperties_SpaceShuttle() };
+        strategyDef.comps = new List<CompProperties> { new CompProperties_SpaceShuttle(),
+            new CompProperties { compClass = typeof(CompPrefabRegressionCrew) } };
         CombatStrategy StrategyOf(ThingWithComps anchor) => (CombatStrategy)typeof(ShipCombatState)
             .GetField("strategy", BindingFlags.Instance | BindingFlags.NonPublic)
             .GetValue(anchor.GetComp<CompSpaceShuttle>().Vessel.Combat);
@@ -516,6 +518,16 @@ internal static class Program
         FieldInfo task = AccessTools.Field(typeof(ShipControlState), "task");
         task.SetValue(sourceShip.Control, Enum.Parse(task.FieldType, "Fleet"));
         var secondShip = b.GetComp<CompSpaceShuttle>().Vessel;
+        var pawnDef = new ThingDef { defName = "PrefabRegressionPassenger", category = ThingCategory.Pawn,
+            thingClass = typeof(PrefabRegressionPassenger), comps = new List<CompProperties> { new CompProperties_PawnFleetCommand() } };
+        DefDatabase<ThingDef>.Add(pawnDef);
+        var passenger = new PrefabRegressionPassenger { def = pawnDef, thingIDNumber = 2100232 };
+        passenger.InitializeComps();
+        a.GetComp<CompPrefabRegressionCrew>().passenger = passenger;
+        var crewId = passenger.GetComp<CompPawnFleetCommand>().Vessel.Identity;
+        sourceShip.FleetCommand.members = new List<FleetMemberLink> { new FleetMemberLink(crewId) };
+        secondShip.FleetCommand.members = new List<FleetMemberLink> { new FleetMemberLink(sourceShip.Identity),
+            new FleetMemberLink(new DriveSubject(0, 99999, true)) };
         FieldInfo navigation = AccessTools.Field(typeof(ShipControlState), "navigationTarget");
         var waypoint = Activator.CreateInstance(navigation.FieldType);
         FieldInfo reference = AccessTools.Field(navigation.FieldType, "ReferenceObjectId");
@@ -548,7 +560,8 @@ internal static class Program
         var exported = new System.Xml.XmlDocument();
         exported.LoadXml(twoShipEntries[0].stateXml);
         Check(exported.SelectSingleNode("/*/fleetCommand/behavior/initialStateId")?.InnerText == "waiting"
-            && exported.SelectSingleNode("/*/control/task|/*/fleetCommand/activeStateId|/*/fleetCommand/nodeFacts") == null
+            && exported.SelectSingleNode("/*/control/task")?.InnerText == "Fleet"
+            && exported.SelectSingleNode("/*/fleetCommand/activeStateId|/*/fleetCommand/nodeFacts") == null
             && sourceShip.FleetCommand.activeStateId == "boarding" && HasOriginalFacts(sourceShip)
             && task.GetValue(sourceShip.Control).ToString() == "Fleet",
             "prefab XML preserves the initial state and omits the running orders without mutating the source");
@@ -557,14 +570,71 @@ internal static class Program
             && ReferenceEquals(navigation.GetValue(secondShip.Control), waypoint)
             && task.GetValue(secondShip.Control).ToString() == "Navigate",
             "export omits the source waypoint while the original ship keeps navigating");
-        var pairOne = Instantiate(twoShipEntries).Cast<ThingWithComps>().ToList();
-        var pairTwo = Instantiate(twoShipEntries).Cast<ThingWithComps>().ToList();
+        List<ThingWithComps> CloneFleet(List<MapPrefabThingEntry> entries, int placedOwner = 0)
+        {
+            var type = exportBackend.GetNestedType("PrefabFleet", BindingFlags.NonPublic);
+            var batch = Activator.CreateInstance(type, true);
+            var capture = (Action<int, Thing>)AccessTools.Method(type, "Capture").CreateDelegate(typeof(Action<int, Thing>), batch);
+            var instantiate = state.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+                .Single(m => m.Name == "Instantiate" && m.GetParameters().Last().ParameterType == typeof(Action<int, Thing>));
+            var copies = ((List<Thing>)instantiate.Invoke(null, new object[] {entries, "fleet", null, true, false, false, null, capture}))
+                .Cast<ThingWithComps>().ToList();
+            foreach (var copy in copies)
+                if (copy.GetComp<CompDeltaVPilotConsole>() is { } console)
+                    console.shipId = placedOwner;
+            // This Scribe fixture has no live Map. Observe the exact identities handed to fleet attachment.
+            bool Attach(ShipBase leader, ShipBase member)
+            {
+                Check(task.GetValue(member.Control).ToString() == "Drift", "attachment precedes fleet task restoration");
+                (leader.FleetCommand.members ??= new List<FleetMemberLink>()).Add(new FleetMemberLink(member.Identity));
+                return true;
+            }
+            AccessTools.Method(type, "Restore").Invoke(batch, new object[] { (Func<ShipBase, ShipBase, bool>)Attach });
+            return copies;
+        }
+        var pairOne = CloneFleet(twoShipEntries);
+        var pairTwo = CloneFleet(twoShipEntries);
+        foreach (var pair in new[] {pairOne, pairTwo})
+        {
+            var escort = pair[0].GetComp<CompSpaceShuttle>().Vessel;
+            var leader = pair[1].GetComp<CompSpaceShuttle>().Vessel;
+            var crew = pair[0].GetComp<CompPrefabRegressionCrew>().passenger.GetComp<CompPawnFleetCommand>().Vessel;
+            Check(leader.FleetCommand.members.Single().Subject == escort.Identity
+                && escort.FleetCommand.members.Single().Subject == crew.Identity
+                && task.GetValue(crew.Control).ToString() == "Drift" && crew.Identity != crewId,
+                "carrier, escort and nested crew map only to this copy, preserving independent crew task");
+        }
+        var alone = CloneFleet(twoShipEntries.Take(1).ToList())[0].GetComp<CompSpaceShuttle>().Vessel;
+        Check(task.GetValue(alone.Control).ToString() == "Drift", "an escort without its source carrier is independent");
+        var consoleDef = new ThingDef { defName = "PrefabRegressionCarrierConsole", category = ThingCategory.Building,
+            thingClass = typeof(ThingWithComps), comps = new List<CompProperties> { new CompProperties_DeltaVPilotConsole() } };
+        DefDatabase<ThingDef>.Add(consoleDef);
+        var consoleAnchor = new ThingWithComps { def = consoleDef, thingIDNumber = 2100240 };
+        consoleAnchor.InitializeComps();
+        var sourceConsole = consoleAnchor.GetComp<CompDeltaVPilotConsole>();
+        sourceConsole.isMain = true;
+        sourceConsole.shipId = 200;
+        sourceConsole.fleetCommand.members = new List<FleetMemberLink> { new FleetMemberLink(sourceShip.Identity) };
+        var convoy = new List<MapPrefabThingEntry>(twoShipEntries) {
+            new MapPrefabThingEntry { def = consoleDef, stateXml = (string)Call("Capture", consoleAnchor) } };
+        secondShip.FleetCommand.members = new List<FleetMemberLink> { new FleetMemberLink(new DriveSubject(0, sourceConsole.shipId)) };
+        convoy[1] = new MapPrefabThingEntry { def = strategyDef, stateXml = (string)Call("Capture", b) };
+        AccessTools.Method(exportBackend, "OmitInstanceOrders").Invoke(null, new object[] { convoy[1] });
+        foreach (int placedOwner in new[] { 301, 302 })
+        {
+            var copies = CloneFleet(convoy, placedOwner);
+            var placed = copies[2].GetComp<CompDeltaVPilotConsole>();
+            Check(copies[1].GetComp<CompSpaceShuttle>().Vessel.FleetCommand.members.Single().Subject ==
+                new DriveSubject(0, placedOwner) && placed.fleetCommand.members.Single().Subject ==
+                copies[0].GetComp<CompSpaceShuttle>().Vessel.Identity,
+                "both edges of a foundation node use the placed structure identity");
+        }
         Check(new[] { pairOne[0], pairTwo[0] }.All(anchor =>
             CargoRulesPreserved(anchor.GetComp<CompSpaceShuttle>().Vessel)
             && factsField.GetValue(anchor.GetComp<CompSpaceShuttle>().Vessel.FleetCommand) == null
             && anchor.GetComp<CompSpaceShuttle>().Vessel.FleetCommand.activeStateId == "waiting"
-            && task.GetValue(anchor.GetComp<CompSpaceShuttle>().Vessel.Control).ToString() == "Drift"),
-            "two independent prefab instances begin at the graph initial state without a prior task");
+            && task.GetValue(anchor.GetComp<CompSpaceShuttle>().Vessel.Control).ToString() == "Fleet"),
+            "two independent prefab instances follow their own carrier from the graph initial state");
         Check(pairOne.Count == 2 && pairTwo.Count == 2
             && StrategyOf(pairOne[0]).name == "heavy cruiser"
             && StrategyOf(pairOne[1]).name == "interceptor"
@@ -625,6 +695,29 @@ public sealed class CompPrefabRegressionFilter : ThingComp
 {
     public ThingFilter filter = new ThingFilter();
     public override void PostExposeData() => Scribe_Deep.Look(ref filter, "fixtureFilter");
+}
+
+public sealed class CompPrefabRegressionCrew : ThingComp
+{
+    public PrefabRegressionPassenger passenger;
+    public override void PostExposeData() => Scribe_Deep.Look(ref passenger, "passenger");
+}
+
+// Exercise a deep Pawn identity and its real fleet comp without the unrelated pawn health/AI systems.
+public sealed class PrefabRegressionPassenger : Pawn
+{
+    public override void ExposeData()
+    {
+        Scribe_Defs.Look(ref def, "def");
+        string id = Scribe.mode == LoadSaveMode.Saving ? ThingID : null;
+        Scribe_Values.Look(ref id, "id");
+        if (Scribe.mode == LoadSaveMode.LoadingVars)
+        {
+            ThingID = id;
+            InitializeComps();
+        }
+        GetComp<CompPawnFleetCommand>().PostExposeData();
+    }
 }
 
 public sealed class CompPrefabRegressionReference : ThingComp
