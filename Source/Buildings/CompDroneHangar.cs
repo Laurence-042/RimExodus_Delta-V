@@ -11,6 +11,7 @@ namespace DeltaV
     {
         public int steelPerDrone = 160, buildTicks = 900, serviceTicks = 180;
         public float workingWatts = 800f;
+        public string behaviorPath = CompEscortDrone.BehaviorPath;
         public CompProperties_DroneHangar() => compClass = typeof(CompDroneHangar);
     }
 
@@ -112,7 +113,8 @@ namespace DeltaV
         {
             launchCount = 0;
             foreach (var berth in berths)
-                if (berth.state == HangarBerthState.Flying) berth.body?.GetComp<CompEscortDrone>()?.Recall();
+                if (berth.state == HangarBerthState.Flying && berth.body?.GetComp<CompEscortDrone>() is { } drone)
+                    Universe.FleetEvents.Publish(FleetEventKind.RecallRequested, Carrier.Identity, drone.Vessel.Identity);
         }
         public override void CompTick()
         {
@@ -214,6 +216,9 @@ namespace DeltaV
             if (powered && ++fabricationTicks >= Settings.buildTicks)
             {
                 var drone = (Building)ThingMaker.MakeThing(DefDatabase<ThingDef>.GetNamed("DeltaV_EscortDrone"));
+                // MakeThing already installs the directly built hull's default preset.
+                if (Settings.behaviorPath != CompEscortDrone.BehaviorPath)
+                    drone.GetComp<CompEscortDrone>().InstallBehavior(Settings.behaviorPath);
                 drone.SetFactionDirect(parent.Faction);
                 if (!stored.TryAdd(drone, false)) throw new InvalidOperationException("Failed to store fabricated heavy drone.");
                 vacancy.body = drone;

@@ -9,6 +9,7 @@ namespace DeltaV
     {
         private readonly UniverseManager universe;
         private readonly DriveSubject ownerId;
+        private ShipAttackPlanner attackPlanner;
         private CombatTarget anchorTarget;
         private FleetPlanner.AttackMember fleetAttack;
         private EngagementCandidate appliedSlot;
@@ -60,9 +61,14 @@ namespace DeltaV
             {
                 Clear(ship); return;
             }
+            bool bomber = ship.Anchor?.TryGetComp<CompEscortDrone>()?.Home != null;
+            if (attackPlanner == null || bomber != (attackPlanner is BomberAttackPlanner))
+                attackPlanner = bomber ? new BomberAttackPlanner(universe, ownerId)
+                    : new FoundationAttackPlanner(PlanTacticTrajectory);
 
             if (anchorTarget != target)
             {
+                attackPlanner.Reset();
                 nextTacticTick = 0;
                 hasTactic = false;
                 reposition.Reset();
@@ -84,10 +90,11 @@ namespace DeltaV
                     ? board.Any(c => c?.Matches(facts.Context(resolved.Ship)) == true)
                     : board.All(c => c?.Matches(facts.Context(resolved.Ship)) == true);
             }
-            float clearance = SpaceCollision.BoundsRadiusOf(own)
-                + SpaceCollision.BoundsRadiusOf(resolved.Container) + 8f;
+            float clearance = bomber
+                ? ShipFireControl.HullRadius(ship) + ShipFireControl.HullRadius(resolved.Ship) + 8f
+                : SpaceCollision.BoundsRadiusOf(own) + SpaceCollision.BoundsRadiusOf(resolved.Container) + 8f;
             universe.Autopilot.TrackOrbit(DriveSubject.Of(ship), SampleTarget,
-                clearance, PlanTacticTrajectory, playerInitiated);
+                clearance, attackPlanner.Plan, playerInitiated);
         }
 
         internal void Clear(ShipBase ship)
@@ -99,6 +106,7 @@ namespace DeltaV
             if (ship?.IsValid == true && universe.Autopilot.IsCombatOrbit(DriveSubject.Of(ship)))
                 universe.Autopilot.Detach(DriveSubject.Of(ship), "combat target lost");
             anchorTarget = default;
+            attackPlanner?.Reset();
             preferredRange = null;
             fleetAttack = null; appliedSlot = null;
             nextTacticTick = nextPoseTick = 0;

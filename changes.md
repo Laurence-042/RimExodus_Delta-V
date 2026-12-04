@@ -15,9 +15,6 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
-- 待 1.7 Dev 验收：每座机库支持三架重型无人机。重机会按速度和转向能力提前从侧翼切入，在首个安全窗口投出一枚高爆弹，反推脱离后返库整备。舰炮从实际炮口检查前方净空，射线遇到已失去所属舰船的基架格时也能正常判定友军。
-  Awaiting 1.7 Dev verification. Each hangar supports three heavy drones. Drones begin turning in from the flank according to their speed and turning ability, drop one high-explosive bomb at the first clear shot, then reverse thrust and return to rearm. Guns check clearance from the muzzle and can identify friendly remnants after the owning ship is gone.
-
 - 待 1.7 Dev 验收：普通材料仓与弹头、装药仓共用建筑时，搬运工会按各仓的补给设置送入对应物资。
   Awaiting 1.7 Dev verification. Haulers now refill material, projectile head, and propellant compartments on the same building according to each compartment’s settings.
 
@@ -29,6 +26,9 @@ This file records player-visible changes in released versions and the near-term 
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）
+
+- 开发测试反馈：重型无人机前半程快速接近，攻击阶段明显减速，容易成为靶子。待分析接近速度和转弯参考。
+  Development feedback: heavy drones approach quickly at first, then slow noticeably during the attack and become easy targets. Approach speed and turn references need investigation.
 
 @某光头的神棍先知（bilibili）：希望能兼容VGE，我要造10000格以上的超级大飞船去肘击敌人，最好把VGEC2的敌方飞船和战斗空间站也做成可以这样战斗[doge][doge][doge]
 - 考虑禁用VGEC2的飞船战斗机制，但是适配其武器，将其事件触发转接到DeltaV的类似袭击事件生成上——需要明确VGE的飞船推进器可能不足以承担DeltaV的战斗要求，可能会在转向能力限制下做出愚蠢的行为
@@ -80,6 +80,9 @@ This file records player-visible changes in released versions and the near-term 
   Members retain their own automatic fire control and vessel-wide Avoid Friendly Fire setting, while EVA personnel turn to face automatic targets. Manually launched non-foundation units enter manual flight and fire control, whereas automatic or follow-leader launch selects automatic flight and fire control. Active EVA personnel remain drafted, and map creation, transfer, or focus does not infer tasks or rewrite armament. Release and recall share one combat-row, fleet management is under More Flight Options, and a separate EventHub log records state-machine events and causality. Pending in-game verification on both versions.
 
 #### 用户反馈解决 / User feedback resolved
+
+- 开发测试反馈：重型无人机曾飞过敌舰后掉头约 180° 才投弹返航。重机现按行为图协同母舰交战，自主规划近侧机动，使用本机火控，并按缺弹或召回节点返回原库。机库整备保留机体与玩家编辑的行为图。
+  Development feedback: heavy drones used to pass the enemy and turn about 180 degrees before bombing and returning. Drones now coordinate through their behavior graph, plan their own near-side maneuvers, use onboard fire control, and return to the original hangar when their graph orders rearming or recall. Servicing preserves the craft and its edited behavior graph.
 
 @未知者-RX（bilibili）：无法识别敌我空间站
 

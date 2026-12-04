@@ -108,7 +108,8 @@ namespace DeltaV
 
         private void Receive(FleetEventEnvelope evt)
         {
-            if (evt.kind == FleetEventKind.ReleaseRequested && evt.target.key > 0 && evt.target != subject) return;
+            if (evt.kind is FleetEventKind.ReleaseRequested or FleetEventKind.RecallRequested
+                && evt.target.key > 0 && evt.target != subject) return;
             FleetBehaviorState current = command?.behavior?.State(command.activeStateId);
             if (current == null || lastEventId == evt.eventId) return;
             lastEventId = evt.eventId;

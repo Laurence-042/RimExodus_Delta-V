@@ -12,15 +12,34 @@ internal static partial class Program
 {
     static void CheckHeavyDroneSorties(UniverseManager universe, Faction player, Faction hostile, bool shielded)
     {
-        RunHeavyDroneSorties(universe, player, hostile, shielded, false);
-        if (shielded)
+        var patch = new Harmony("DeltaV.Regression.DroneRecoveryScene");
+        patch.Patch(AccessTools.Method(typeof(Building), nameof(Building.DeSpawn)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(DespawnHangarFixture)));
+        try
         {
-            var fresh = CreateMapWorld();
-            RunHeavyDroneSorties(fresh, Faction.OfPlayer, FleetEnemy, true, true);
+            RunHeavyDroneSorties(universe, player, hostile, shielded, false);
+            if (shielded)
+            {
+                var fresh = CreateMapWorld();
+                RunHeavyDroneSorties(fresh, Faction.OfPlayer, FleetEnemy, true, true);
+                fresh = CreateMapWorld();
+                RunHeavyDroneSorties(fresh, Faction.OfPlayer, FleetEnemy, true, false, recallOnly: true);
+            }
         }
+        finally { patch.UnpatchAll(patch.Id); }
     }
 
-    static void RunHeavyDroneSorties(UniverseManager universe, Faction player, Faction hostile, bool shielded, bool fast)
+    static bool DespawnHangarFixture(Building __instance)
+    {
+        var drone = __instance.GetComp<CompEscortDrone>();
+        if (drone == null) return true;
+        var map = __instance.Map;
+        RemoveFixtureBuilding(__instance, map, () => drone.PostDeSpawn(map));
+        return false;
+    }
+
+    static void RunHeavyDroneSorties(UniverseManager universe, Faction player, Faction hostile,
+        bool shielded, bool fast, bool recallOnly = false)
     {
         using var fixture = new EngagementFixturePatch(editTerrain: true);
         Set(hostile, "relations", new List<FactionRelation> { new FactionRelation { other = player, kind = FactionRelationKind.Hostile } });
@@ -69,6 +88,7 @@ internal static partial class Program
         }
         var secondPort = shielded ? AddTestBuilding(carrier.map, player, 165007, TestBuildingDef("secondHangar"),
             new CompDroneHangar { props = new CompProperties_DroneHangar() }) : (Building)console.parent;
+        if (shielded) MoveCombatFixture(secondPort, new IntVec3(6, 0, 7));
         for (int index = 0; index < (shielded ? 6 : 1); index++)
         {
             int id = 165021 + index * 11;
@@ -77,6 +97,7 @@ internal static partial class Program
             var drone = (CompEscortDrone)AddTestHull(hull.map, player, id + 1,
                 new CompEscortDrone { props = new CompProperties_EscortDrone() });
             MoveCombatFixture(drone.parent, hull.map.Center);
+            drone.parent.stackCount = 1;
             hull.member = drone.Vessel;
             var gun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon { projectileDef = shell,
                 range = 24, fireArcDeg = 360, topTurret = true, intrinsicAimSkill = 12 } };
@@ -93,140 +114,133 @@ internal static partial class Program
             drone.Vessel.FleetCommand.behavior = behavior;
             drone.Vessel.FleetCommand.activeStateId = behavior.InitialStateId;
             drone.Deploy(index < 3 ? (Building)console.parent : secondPort);
+            if (recallOnly) drone.Vessel.Combat.weaponsArmed = false;
+            ((List<HangarBerth>)drone.Home.Berths).Add(new HangarBerth {
+                body = (Building)drone.parent, state = HangarBerthState.Flying });
             Check(universe.Fleets.Attach(player, leader.Identity, drone.Vessel.Identity).Accepted, "released drone attaches to carrier");
             universe.Controls.For(drone.Vessel);
             universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, leader.Identity, drone.Vessel.Identity);
             drones.Add(drone);
         }
-        var initialApproach = SpaceTransform.UniverseToShipLocal(ShipRegistry.ShipPose(enemy.member), origin.position).normalized;
+        foreach (var drone in drones)
+            drone.Vessel.FleetCommand.behavior.State("engage").config.hostileResponse = FleetHostileResponse.Ignore;
         universe.FleetPlanner.PlanStrategy(leader, fire.Target);
-        Check(drones.All(d => d.Sortie.Phase == DroneSortiePhase.Flank), "all released drones receive carrier order");
+        foreach (var drone in drones)
+        {
+            universe.Fleets.BehaviorFor(drone.Vessel.Identity).Decide(drone.Vessel);
+            Check(!universe.FleetPlanner.TryGetFireCommand(drone.Vessel.Identity, out _)
+                && !universe.Autopilot.IsCombatOrbit(drone.Vessel.Identity),
+                "follow-only node does not start an attack when the carrier locks an enemy");
+            drone.Vessel.FleetCommand.behavior.State("engage").config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
+        }
+        universe.FleetPlanner.PlanStrategy(leader, fire.Target);
+        Check(drones.All(d => universe.FleetPlanner.TryGetFireCommand(d.Vessel.Identity, out var command)
+                && command.Target.Ship == enemy.member.Identity),
+            "only the active cooperative node receives the carrier target");
         if (shielded)
         {
             enemy.pose.velocity = new Vector2(1.5f, 1f);
             enemy.pose.angularVelocity = .035f;
         }
-        long searches = universe.Performance.engagementStarted;
-        var departed = new HashSet<CompEscortDrone>();
-        var returning = new HashSet<CompEscortDrone>();
-        var alignedSides = new HashSet<int>();
-        var blocked = new HashSet<CompEscortDrone>();
-        var earlyTurnSides = new HashSet<int>();
-        var routeField = AccessTools.Field(typeof(HeavyDroneSortie), "route");
-        Func<SpacePose, SpacePose> replacement = current => current;
-        bool counterfire = false, reloaded = false;
-        for (int i = 0; i < 9000 && returning.Count < drones.Count; i++)
+        var released = new HashSet<CompEscortDrone>();
+        var recovered = new HashSet<CompEscortDrone>();
+        var furthestSide = drones.ToDictionary(d => d, d => 0f);
+        bool reloaded = false, counterfire = false;
+        using var track = new System.IO.StreamWriter(System.IO.Path.Combine(
+            RegressionCaseRunner.DirectoryForCase, $"heavy-track-{shielded}-{fast}-{recallOnly}.csv"));
+        track.WriteLine("tick,ship,node,x,y,rounds");
+        for (int i = 0; i < 9000 && recovered.Count < drones.Count; i++)
         {
             Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+            if (recallOnly && i == 300)
+            {
+                hangar.Recall();
+                Check(drones.Take(3).All(d => d.Vessel.FleetCommand.activeStateId == "docked")
+                    && drones.Skip(3).All(d => d.Vessel.FleetCommand.activeStateId == "engage"),
+                    "one hangar recall reaches only its own three craft");
+            }
+            if (recallOnly && i == 360)
+            {
+                universe.FleetEvents.Publish(FleetEventKind.RecallRequested, leader.Identity);
+                Check(drones.All(d => d.Vessel.FleetCommand.activeStateId == "docked"),
+                    "carrier recall reaches both hangars without recursive redistribution");
+            }
+            if (shielded && !counterfire && i >= 240)
+            {
+                var craft = drones.FirstOrDefault(d => d.parent.Spawned);
+                if (craft != null)
+                {
+                    var counterTarget = CombatTarget.ForShip(craft.Vessel.Identity);
+                    if (counterTarget.TryResolve(universe, out var resolved))
+                        counterfire = universe.Weapons.ApplyControl(defender, enemy,
+                            new WeaponControlCommand(counterTarget, resolved, false, WeaponControlSource.Automatic));
+                }
+            }
             if (shielded) ShipPhysics.Integrate(enemy, enemy.layout, Vector2.zero, 0f, 1f / 60f, false, false, false);
+            universe.FleetPlanner.PlanStrategy(leader, CombatTarget.ForShip(enemy.member.Identity));
             foreach (var drone in drones)
             {
-                if (returning.Contains(drone)) continue;
-                var phase = drone.Sortie.Phase;
-                if (fast && i == 2 && drone == drones[1])
-                    universe.Autopilot.Intercept(drone.Vessel.Identity, replacement, () => true, () => {});
-                if (!reloaded && phase == DroneSortiePhase.Pass)
+                if (!drone.parent.Spawned)
                 {
-                    string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "heavy-sortie.xml");
-                    var restored = new HeavyDroneSortie();
+                    recovered.Add(drone);
+                    continue;
+                }
+                var ship = drone.Vessel;
+                var behavior = universe.Fleets.BehaviorFor(ship.Identity);
+                behavior.Decide(ship);
+                var frame = universe.FrameForShip(ship);
+                var targetPose = ShipRegistry.ShipPose(enemy.member);
+                var offset = OrbitSphere.Offset(targetPose.position, frame.pose.position);
+                var near = OrbitSphere.Offset(targetPose.position, ShipRegistry.ShipPose(leader).position).normalized;
+                float normal = Vector2.Dot(offset, near);
+                float lateral = Vector2.Dot(offset, new Vector2(-near.y, near.x));
+                furthestSide[drone] = Mathf.Max(furthestSide[drone], Mathf.Abs(lateral));
+                if (normal <= 0f) throw new Exception($"actual hull crossed enemy: {ship.Identity} tick={i} normal={normal}");
+                if (i % 30 == 0) track.WriteLine($"{i},{ship.Identity.key},{ship.FleetCommand.activeStateId},{normal},{lateral},{drone.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount}");
+                if (!reloaded && i == 150)
+                {
+                    var path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "heavy-policy.xml");
+                    string state = ship.FleetCommand.activeStateId;
+                    behavior.SetActive(ship, false);
                     try
                     {
-                        Scribe.saver.InitSaving(path, "sortie");
-                        drone.Sortie.ExposeData();
+                        Scribe.saver.InitSaving(path, "policy");
+                        ship.FleetCommand.ExposeData();
                         Scribe.saver.FinalizeSaving();
                         Scribe.loader.InitLoading(path);
-                        restored.ExposeData();
+                        ship.FleetCommand.ExposeData();
                         Scribe.loader.FinalizeLoading();
                     }
                     finally { Scribe.ForceStop(); }
-                    Check(restored.Phase == phase, "save/load preserves the active pass");
-                    universe.Autopilot.Detach(drone.Vessel.Identity);
-                    Set(drone, "sortie", restored);
+                    Check(ship.FleetCommand.activeStateId == state, "in-flight policy retains its active node through Scribe");
+                    behavior.SetActive(ship, true);
+                    var resumedControl = universe.Controls.ForFleetCommand(ship);
+                    Check(resumedControl != null, "loaded policy still resolves its controller");
+                    resumedControl.AutoManeuver.Clear(ship);
+                    behavior.Decide(ship);
                     reloaded = true;
                 }
-                if (shielded && !counterfire && phase == DroneSortiePhase.Pass)
-                {
-                    var target = CombatTarget.ForShip(drone.Vessel.Identity);
-                    if (target.TryResolve(universe,out var resolved)) counterfire = universe.Weapons.ApplyControl(defender,enemy,
-                        new WeaponControlCommand(target,resolved,false,WeaponControlSource.Automatic));
-                }
-                bool firstInside = false;
-                if (shielded && phase == DroneSortiePhase.Pass)
-                {
-                    var frame = universe.FrameForShip(drone.Vessel);
-                    var muzzle = SpaceWeaponService.TargetingMuzzle(drone.parent.GetComp<CompSpaceWeapon>(), frame);
-                    var from = SpaceCollision.TargetView.Of(enemy).UniverseToBackend(muzzle);
-                    float guardDistance = Vector2.Distance(from, SpaceWeaponGeometry.FootprintCenter(emitter));
-                    if (guardDistance >= emitter.GetComp<CompProjectileInterceptor>().Props.radius && guardDistance < 18f)
-                        blocked.Add(drone);
-                    firstInside = blocked.Contains(drone) && guardDistance < emitter.GetComp<CompProjectileInterceptor>().Props.radius - .1f;
-                    Vector2 toward = OrbitSphere.Offset(frame.pose.position, ShipRegistry.ShipPose(enemy.member).position);
-                    Vector2 nose = SpaceTransform.Rotate(Vector2.right, frame.pose.angle + drone.Vessel.FrameAngle);
-                    if (Vector2.Angle(nose, toward) < 15f)
-                        alignedSides.Add(drone.Vessel.Identity.key & 1);
-                }
-                var previousReference = fast && phase == DroneSortiePhase.Flank
-                    ? (Func<SpacePose, SpacePose>)routeField.GetValue(drone.Sortie) : null;
-                drone.Sortie.Tick(universe, drone);
-                if (fast && i == 2 && drone == drones[1])
-                    Check(!universe.Autopilot.IsFollowing(drone.Vessel.Identity, replacement)
-                        && universe.Autopilot.IsActive(drone.Vessel.Identity), "sortie reclaims replaced intercept");
-                if (fast && previousReference != null && drone.Sortie.Phase == DroneSortiePhase.Pass)
-                {
-                    Check(universe.Autopilot.IsFollowing(drone.Vessel.Identity, previousReference),
-                        "same live intercept reference through turn-in");
-                }
-                if (fast && drone.Sortie.Phase == DroneSortiePhase.Pass)
-                {
-                    var reference = (Func<SpacePose, SpacePose>)routeField.GetValue(drone.Sortie);
-                    var current = universe.FrameForShip(drone.Vessel).pose;
-                    var enemyPose = ShipRegistry.ShipPose(enemy.member);
-                    var lateral = new Vector2(-initialApproach.y, initialApproach.x);
-                    var local = SpaceTransform.UniverseToShipLocal(enemyPose, current.position);
-                    var commanded = SpaceTransform.UniverseToShipLocal(enemyPose, reference(current).position);
-                    if (Mathf.Abs(Vector2.Dot(local, lateral)) < 35f && Mathf.Abs(Vector2.Dot(commanded, lateral)) < 39f)
-                        earlyTurnSides.Add(drone.Vessel.Identity.key & 1);
-                }
-                if (firstInside)
-                {
-                    var frame = universe.FrameForShip(drone.Vessel);
-                    var muzzle = SpaceWeaponService.TargetingMuzzle(drone.parent.GetComp<CompSpaceWeapon>(), frame);
-                    var view = SpaceCollision.TargetView.Of(enemy);
-                    var from = view.UniverseToBackend(muzzle);
-                    var query = new SpaceCollision.RayQuery(enemy, enemy.member, collectCover: false);
-                    bool hit = query.Next(from, (enemy.member.HullCenter - from).normalized, 24f, shell,
-                        0f, null, null, null, null, out var contact);
-                    bool clear = hit && contact.guard == null && contact.line == null && ShipFireSafety.ClearAutomaticAllies(
-                        universe, drone.Vessel, muzzle, view.BackendToUniverse(contact.point));
-                    if (clear) Check(drone.Sortie.Phase == DroneSortiePhase.Depart,
-                        $"moving pass releases at first clear shield interior: tick={i} from={from} contact={contact.point}");
-                }
-                if (shielded && drone == drones[0] && i == 0)
-                    Check(drone.Sortie.Phase == DroneSortiePhase.Depart, "first legal shot during flank fires immediately");
-                if ((phase == DroneSortiePhase.Pass || phase == DroneSortiePhase.Flank) && drone.Sortie.Phase == DroneSortiePhase.Depart)
-                {
-                    departed.Add(drone);
-                    if (shielded)
-                    {
-                        var weapon = drone.parent.GetComp<CompSpaceWeapon>();
-                        var muzzle = SpaceWeaponService.TargetingMuzzle(weapon, universe.FrameForShip(drone.Vessel));
-                        var from = SpaceCollision.TargetView.Of(enemy).UniverseToBackend(muzzle);
-                        var interceptor = emitter.GetComp<CompProjectileInterceptor>();
-                        Check(interceptor.Active && Vector2.Distance(from, SpaceWeaponGeometry.FootprintCenter(emitter)) < interceptor.Props.radius,
-                            $"bomb release inside live shield: {from}, emitter={emitter.Position}");
-                    }
-                }
-                if (drone.Sortie.Phase == DroneSortiePhase.Return) returning.Add(drone);
+                var control = universe.Controls.ForFleetCommand(ship);
+                if (control == null) throw new Exception($"missing controller after reload: valid={ship.IsValid} task={ship.Control.task} state={ship.FleetCommand.activeStateId}");
+                bool interception = false;
+                control.TickCombat(ref interception, false);
+                if (drone.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount == 0)
+                    released.Add(drone);
             }
             universe.Autopilot.Tick();
+            Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
         }
-        Check(reloaded && departed.Count == drones.Count && returning.Count == drones.Count && (!shielded || counterfire)
-            && drones.All(d => d.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount == 0)
-            && universe.Projectiles.InFlightCount == drones.Count + (counterfire ? 1 : 0) && universe.Performance.engagementStarted == searches,
-            $"heavy sorties: departed {departed.Count}, returning {returning.Count}, counterfire={counterfire}, projectiles={universe.Projectiles.InFlightCount}");
-        if (fast) Check(earlyTurnSides.Count == 2, "both fast approaches start turning before the former flank threshold");
-        if (shielded) Check(alignedSides.Count == 2 && blocked.Count == drones.Count - 1,
-            $"both approach sides align their physical nose, all approaching drones encounter the shield: sides={alignedSides.Count} blocked={blocked.Count}");
+        Check(reloaded && released.Count == (recallOnly ? 0 : drones.Count) && recovered.Count == drones.Count,
+            $"full sorties: fired={released.Count} recovered={recovered.Count} count={drones.Count}");
+        Check(drones.All(d => d.Home.Berths.Any(b => b.body == d.parent && b.state == HangarBerthState.Servicing)),
+            "every original hull returns to its own berth");
+        Check(drones.All(d => d.Home.GetDirectlyHeldThings().Contains(d.parent)),
+            "recovery physically stores every hull");
+        Check(drones.All(d => d.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount == (recallOnly ? 1 : 0)),
+            "recovered ammunition matches actual fire or loaded recall");
+        if (shielded) Check(counterfire, "enemy can still engage the represented drones");
+        Check(drones.Where(d => !shielded || d != drones[0]).All(d => furthestSide[d] > 3f),
+            "actual flight develops a lateral approach");
         if (shielded) { shieldPatch.UnpatchAll(shieldPatch.Id); return; }
         foreach (int degrees in new[] { -6, 6, -15, 15 })
         {
@@ -295,6 +309,15 @@ internal static partial class Program
 
     static void CheckDroneHangarWorkshop(Faction player)
     {
+        var patch = new Harmony("DeltaV.Regression.WorkshopPresetDirectory");
+        var load = AccessTools.Method(typeof(FleetBehaviorGraphFile), nameof(FleetBehaviorGraphFile.LoadRelative));
+        patch.Patch(load, prefix: new HarmonyMethod(typeof(Program), nameof(LoadOfflinePreset)));
+        try { RunDroneHangarWorkshop(player); }
+        finally { patch.Unpatch(load, HarmonyPatchType.Prefix, patch.Id); }
+    }
+
+    static void RunDroneHangarWorkshop(Faction player)
+    {
         Current.Game.uniqueIDsManager ??= new UniqueIDsManager();
         var hull = AddTestHull(TestMap(159501), player, 159502).parent;
         ThingDef Stock(string name)
@@ -318,13 +341,14 @@ internal static partial class Program
         }
         var steel = Tank(new CompRefuelable(), new CompProperties_Refuelable(), ThingDefOf.Steel, 480);
         var shells = Tank(new CompGunSupply(), new CompProperties_GunSupply {kind = GunSupplyKind.Heads}, Stock("HeavyShell"), 6);
-        var hangar = new CompDroneHangar {parent = hull, props = new CompProperties_DroneHangar()};
+        var hangar = new CompDroneHangar {parent = hull, props = new CompProperties_DroneHangar { behaviorPath = "Basic/Parked.xml" }};
         AddFixtureComponents(hull, steel, shells, hangar);
         hangar.BindCompartments();
         Check(hangar.Berths.Count == 3 && hangar.Berths.All(b => b.state == HangarBerthState.Empty), "three empty berths");
         steel.Refuel(480); shells.Refuel(6);
         var def = TestBuildingDef("DeltaV_EscortDrone");
         def.thingClass = typeof(Building);
+        def.comps.Add(new CompProperties_EscortDrone());
         def.comps.Add(new CompProperties_GunSupply {kind = GunSupplyKind.Heads, fuelCapacity = 1, initialFuelPercent = 0,
             fuelFilter = shells.Props.fuelFilter});
         def.comps.Add(new CompProperties_SpaceWeaponMagazine { ammoPerShot = 1 });
@@ -337,6 +361,9 @@ internal static partial class Program
             && steel.Fuel == 0 && hangar.GetDirectlyHeldThings().Count == 3, "three real loaded hulls manufactured and held");
         var returning = hangar.Berths[0];
         var body = returning.body;
+        var policy = body.GetComp<CompEscortDrone>().Vessel.FleetCommand;
+        Check(policy.activeStateId == "parked", "fabrication applies the hangar preset");
+        policy.behavior.State("parked").label = "custom berth order";
         Set(typeof(Thing), body, "hitPointsInt", 422);
         body.GetComp<CompGunSupply>().ConsumeFuel(1);
         returning.state = HangarBerthState.Servicing;
@@ -344,6 +371,9 @@ internal static partial class Program
         for (int i = 0; i < 180; i++) hangar.AdvanceWorkshop(true);
         Check(returning.body == body && body.HitPoints == 422 && returning.Rounds == 1 && shells.Fuel == 2,
             "service loads one shell and preserves the damaged hull");
+        Check(policy.behavior.State("parked").label == "custom berth order" &&
+            hangar.Berths[1].body.GetComp<CompEscortDrone>().Vessel.FleetCommand.behavior.State("parked").label != "custom berth order",
+            "service keeps the hull's edits and sibling policies remain independent");
         returning.state = HangarBerthState.Servicing;
         hangar.AdvanceWorkshop(true);
         Check(shells.Fuel == 2 && returning.Rounds == 1, "recall with the bomb aboard costs no additional shell");

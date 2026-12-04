@@ -158,6 +158,7 @@ namespace DeltaV
             });
             universe.FleetEvents.Subscribe(FleetEventKind.RecallRequested, evt =>
             {
+                if (evt.target.key > 0) return;
                 foreach (var hangar in universe.FleetDrones.HangarsOf(evt.subject)) hangar.Recall();
             });
         }

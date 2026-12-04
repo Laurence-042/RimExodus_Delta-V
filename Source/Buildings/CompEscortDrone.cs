@@ -7,45 +7,76 @@ namespace DeltaV
         public CompProperties_EscortDrone() { compClass = typeof(CompEscortDrone); }
     }
 
-    public sealed class CompEscortDrone : CompSpaceShuttle, ISpaceWeaponFireGate
+    public sealed class CompEscortDrone : CompSpaceShuttle
     {
         internal const string BehaviorPath = "Drones/CombatDrone.xml";
         private Building home;
-        private HeavyDroneSortie sortie = new();
+        private System.Func<SpacePose, SpacePose> returnReference;
+        private bool recoveryQueued;
         internal CompDroneHangar Home => home?.GetComp<CompDroneHangar>();
-        internal HeavyDroneSortie Sortie => sortie;
         internal void Deploy(Building hangar)
         {
             home = hangar;
-            sortie = new HeavyDroneSortie();
             Vessel.Control.controlMode = ShipControlMode.Automatic;
             Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
             Vessel.Combat.fireControlMode = ShipFireControlMode.Automatic;
             Vessel.Combat.weaponsArmed = true;
             parent.GetComp<CompSpaceWeapon>().InitializeMountSettings();
         }
-        internal void Recall() => sortie.Recall();
-        public bool CanFire(SpaceWeaponShot shot) => sortie.Dropping;
-        public override void CompTick()
+        internal void CancelReturn(UniverseManager universe)
         {
-            base.CompTick();
-            if (home != null && parent.Spawned) sortie.Tick(Current.Game.GetComponent<UniverseManager>(), this);
+            if (returnReference != null) universe.Autopilot.DetachReference(Vessel.Identity, returnReference);
+            returnReference = null;
+        }
+
+        internal bool ReturnToHangar(UniverseManager universe)
+        {
+            var hangar = Home;
+            var own = universe.FrameForShip(Vessel);
+            if (own == null || hangar?.parent.Spawned != true
+                || universe.FrameForShip(hangar.Carrier) == null) return false;
+            if (recoveryQueued || returnReference != null
+                && universe.Autopilot.IsFollowing(Vessel.Identity, returnReference)) return true;
+            int representation = own.RepresentationVersion;
+            bool Valid() => parent.Spawned && Home == hangar && hangar.parent.Spawned
+                && universe.FrameForShip(Vessel) == own && own.RepresentationVersion == representation
+                && universe.FrameForShip(hangar.Carrier) != null
+                && ShipControlService.FleetSelected(Vessel)
+                && Vessel.FleetCommand.behavior?.State(Vessel.FleetCommand.activeStateId)?.config.docking
+                    == FleetDockingMode.DockImmediately;
+            SpacePose Reference(SpacePose current) => hangar.PortPose(universe.FrameForShip(hangar.Carrier));
+            void Arrived()
+            {
+                recoveryQueued = true;
+                universe.QueueMapTransition(() =>
+                {
+                    recoveryQueued = false;
+                    if (returnReference != Reference) return;
+                    returnReference = null;
+                    if (Valid() && OrbitSphere.ArcCells(own.pose.position, Reference(own.pose).position) < 3f)
+                        hangar.Recover((Building)parent);
+                });
+            }
+            returnReference = Reference;
+            universe.Autopilot.NavigateToReference(Vessel.Identity, Reference, Valid, Arrived,
+                _ => { if (returnReference == Reference) returnReference = null; });
+            return true;
         }
         public override void PostExposeData()
         {
             base.PostExposeData();
             Scribe_References.Look(ref home, "homeHangar");
-            Scribe_Deep.Look(ref sortie, "heavySortie");
-            if (Scribe.mode == LoadSaveMode.PostLoadInit) sortie ??= new HeavyDroneSortie();
         }
 
         // Make initializes a new hull. Spawning also happens during transfers and load.
         public override void PostPostMake()
         {
             base.PostPostMake();
-            var graph = FleetBehaviorGraphFile.LoadRelative(BehaviorPath).graph;
-            FleetCommandService.InstallPolicy(Vessel.FleetCommand, graph);
+            InstallBehavior(BehaviorPath);
             Vessel.Combat.weaponsArmed = true;
         }
+
+        internal void InstallBehavior(string path) =>
+            FleetCommandService.InstallPolicy(Vessel.FleetCommand, FleetBehaviorGraphFile.LoadRelative(path).graph);
     }
 }
