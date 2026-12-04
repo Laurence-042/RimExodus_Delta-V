@@ -1,5 +1,20 @@
 # 开发脚本索引
 
+[Codex 对话导出工具](../tools/export_codex_thread.py) 从本机活动或归档缓存读取指定聊天，按从旧到新的顺序输出完整问答。每轮保留用户原文、Agent 的可见进度和最终答复，跳过中断和进行中的轮次。`-n` 或 `--turns` 指定最近几轮，取正整数，默认为 6。可用轮数不足时全部输出。默认在终端显示 Markdown，`-o` 或 `--output` 可指定 UTF-8 输出文件。输入支持聊天链接和 UUID；缓存目录取自 `--codex-home`、`CODEX_HOME` 或用户目录下的 `.codex`（按优先级排列）。
+
+在仓库根目录用 Windows 批处理入口或直接用 Python 3.8 及以上版本运行：
+
+```bat
+.\tools\export_codex_thread.bat "codex://threads/01a23546-2fcf-7c63-b061-264cd973e206" -n 10 -o conversation.md
+python tools/export_codex_thread.py 01a23546-2fcf-7c63-b061-264cd973e206 --turns 3
+```
+
+`ExtractCodexThreadRequirements.ps1` 从本机 Codex 的 JSONL 会话记录中提取指定聊天的全部用户消息，按消息 ID 去重、按时间排序，并把修正／架构定案、需求候选、简短批准和上下文分别列入可追溯 Markdown。参数可使用 `codex://threads/<UUID>` 或 UUID；默认输出到忽略目录 `Source/obj/ThreadRequirements/<UUID>.md`。脚本不调用模型，也不自行裁决互相冲突的需求；正式计划仍须人工按时间与原文确认覆盖关系。本地会话可能包含敏感信息，输出不得在未经检查时提交或分享。
+
+```powershell
+& scripts/ExtractCodexThreadRequirements.ps1 'codex://threads/01a22245-bb87-7ef3-a668-5f39845fd575'
+```
+
 `NpcRetreatRegression -HullContactOnly` 新增 `CollisionTargetChecks.cs`：真实 Map／无图导弹的坐标、法线、射线及实际受伤契约；舰体撞静止导弹、相向／旋转接触、工作表顺序、战斗部单次后效、销毁门禁、来源损毁后的结构失效与后续弹体续算。`-ProjectileFullOnly` 的 `MaplessMissileChecks.cs` 同时核对实体命中点与视觉快照、同 tick 击毁跳过及下一 tick 爆炸伤害。`CollisionTargetChecks.cs` 另检查生产 DLL 接线和旧入口删除，`FireControlContractChecks.cs` 对照五束散射在地图／实体上的预测和真实命中；`MaplessMissileChecks.cs` 验证延迟伤害只执行一次、换表示后作废及击毁／移除后的剩余记录释放。爆炸仅观察 Unity 场景端点的参数与归因，直接伤害执行原版 `TakeDamage`；不替代游戏内新档验收。契约见[受击结构适配](../doc/太空战架构.md#受击结构适配2026-11-19)。
 
 `NpcRetreatRegression/run.ps1 -HullContactOnly -GameRoot <1.6 游戏目录> -HarmonyPath <Lib.Harmony net8.0 DLL>`：实际舰体对检测、一次性弹体后效请求及统一目标链，覆盖开关组合／反向来撞、双方同量损伤、旋转随动、增量破损／修复、战斗 MPC 避让和其他驾驶模式的门禁。场景仅隔离 Unity 视听／地图通知，不替代游戏内战损拆图、存读档或侵入落地；见[舰体接触](../doc/太空战架构.md#舰体主动撞击与碰撞规避2026-11-18)。
