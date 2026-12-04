@@ -81,6 +81,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 开发测试反馈：聚焦母舰时，人员和无人机飞入月池看起来像从船底钻入。独立飞行的人员、EVA、穿梭机和无人机现从甲板上方进出月池。
+  Development feedback: personnel and drones appeared to enter the moon pool from beneath the hull when the carrier was in focus. Personnel, EVA suits, shuttles, and drones in free flight now appear above the deck as they enter or leave the moon pool.
+
 - 开发测试反馈：机库钢铁库存误显示为“燃料”。检查面板与储备条现统一显示“钢铁储备”。
   Development feedback: the hangar's steel stock was labeled as fuel. Its inspection text and stock bar now both read "steel reserve".
 

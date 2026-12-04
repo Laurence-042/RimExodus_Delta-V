@@ -86,7 +86,7 @@ namespace DeltaV
         }
     }
 
-    /// <summary>背景层：所有非聚焦壳按 objectId 升序整组绘制，先于聚焦图渲染
+    /// <summary>背景层：普通非聚焦壳按 objectId 升序整组绘制，先于聚焦图渲染
     /// （BeforeForwardOpaque）——聚焦图自身内容随后无条件覆盖全部背景壳。</summary>
     internal sealed class ShellBackgroundLayer : ShellLayer
     {
@@ -102,7 +102,7 @@ namespace DeltaV
         }
     }
 
-    /// <summary>前台层：弹体与瞄准效果在聚焦图画完之后绘制，不承载对象壳。</summary>
+    /// <summary>前台层：聚焦图画完后先绘制独立飞行的一体式单位，再绘制战斗效果。</summary>
     internal sealed class ShellForegroundLayer : ShellLayer
     {
         protected override CameraEvent Event => CameraEvent.AfterForwardAlpha;

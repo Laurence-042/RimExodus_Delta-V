@@ -40,10 +40,9 @@ namespace DeltaV
 
             foreach (SpaceObject obj in universe.objects)
             {
-                // Personnel uses its dedicated universe draw even in original-map mode; do not
-                // also submit the one-cell carrier Map and draw the pawn twice.
+                // 独立飞行的一体式单位整壳走前景，宿主计划只绘制一次机体。
                 if (obj == frame || !obj.ParticipatesInOverlays || obj.Payload != null
-                    || obj.HasTag(SpaceObjectTag.Personnel)
+                    || obj.DrawsAboveHostMap
                     || !ShellRenderer.HasDrawableMap(universe, obj)
                     || !ShellRenderer.TryGetMapDisplayTransform(frame, host, obj,
                         out Matrix4x4 matrix, out _)) continue;

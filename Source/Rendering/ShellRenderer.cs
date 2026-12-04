@@ -11,7 +11,7 @@ namespace DeltaV
     /// </summary>
     public static class ShellRenderer
     {
-        // 所有非聚焦对象壳统一走背景层；前台层只承载弹体和瞄准效果。
+        // 独立飞行的一体式单位在前景整组提交，其他对象壳在背景提交。
         // 两层各自持有相机事件与收尾语义；绘制目的地经 (层, 槽位) 显式传入。
         private static readonly ShellBackgroundLayer backgroundLayer = new ShellBackgroundLayer();
         private static readonly ShellForegroundLayer foregroundLayer = new ShellForegroundLayer();
@@ -44,34 +44,31 @@ namespace DeltaV
                 LayerLogBuf.Length = 0;
                 LayerLogBuf.Append("frame=map#").Append(current.uniqueID).Append("/obj").Append(frame.objectId);
             }
-            // 整壳分层（2026-09-20 用户决策）：全部船壳同一条命令缓冲管线，按 objectId
-            // 升序自下而上整组绘制——命令顺序即层序，不依赖 3D 深度。负海拔高度带
-            // 方案已实测证伪（正交俯视相机下 Graphics.DrawMesh 透明队列按 bounds 距离
-            // 排序、x/z 分量压过海拔差），勿回退。机制 = RimExodus
-            // SeamlessTileRenderer 同款。
-            // 背景层：所有非聚焦壳 → 聚焦图随后无条件覆盖。
+            // 每层按 objectId 升序整组提交，避免透明材质排序拆散同一艘船。
             OrderShellsById(universe, frame, LayerOrderScratch);
             long gridStart = universe.Performance.Start();
             int motionSlots = SpaceCoordinateGrid.Emit(universe, frame, current, backgroundLayer, 0);
             universe.Performance.Record(PerformanceStage.Grid, gridStart);
             motionSlots = universe.Projectiles.EmitMotionVisuals(frame, current, backgroundLayer, motionSlots);
             long shellStart = universe.Performance.Start();
-            bool anyBuffered = motionSlots > 0;
+            bool backgroundDrawn = motionSlots > 0;
+            int nextSlot = 0;
             for (int i = 0; i < LayerOrderScratch.Count; i++)
             {
-                bool drew = universe.UseNativeMapShellRendering
-                    ? DrawNativeMapExtras(universe, LayerOrderScratch[i], frame, current,
-                        backgroundLayer.At(i + motionSlots))
-                    : DrawObjectShell(universe, LayerOrderScratch[i], frame, current,
-                        backgroundLayer.At(i + motionSlots));
-                anyBuffered |= drew;
-                if (logBeat) AppendLayerObj("b" + i + "/" + LayerOrderScratch.Count, LayerOrderScratch[i], drew);
+                SpaceObject obj = LayerOrderScratch[i];
+                bool foreground = obj.DrawsAboveHostMap;
+                ShellLayer.Slot slot = foreground ? foregroundLayer.At(nextSlot) : backgroundLayer.At(i + motionSlots);
+                bool drew = universe.UseNativeMapShellRendering && !foreground
+                    ? DrawNativeMapExtras(universe, obj, frame, current, slot)
+                    : DrawObjectShell(universe, obj, frame, current, slot);
+                if (foreground && drew) nextSlot++;
+                if (!foreground && drew) backgroundDrawn = true;
+                if (logBeat) AppendLayerObj((foreground ? "f" : "b") + slot.index, obj, drew);
             }
-            backgroundLayer.Finish(anyBuffered);
+            backgroundLayer.Finish(backgroundDrawn);
             universe.Performance.Record(PerformanceStage.Shells, shellStart);
-            // 前台层承载冷却烟、弹体、激光和瞄准标记，不改变对象壳的层级。
+            // 冷却烟、弹体、激光与瞄准标记接在最后一个前景单位之后。
             long foregroundStart = universe.Performance.Start();
-            int nextSlot = 0;
             nextSlot = universe.Projectiles.EmitGunCoolingVisuals(frame, current, foregroundLayer, nextSlot);
             // 在飞弹体 + 激光线段（太空战架构 §4.4：弹体 def 图形投影，同管线）。
             nextSlot = universe.Projectiles.TryEmitProjectiles(frame, current, foregroundLayer, nextSlot);
@@ -85,11 +82,12 @@ namespace DeltaV
 
         private static int CompareById(SpaceObject a, SpaceObject b)
         {
-            return a.objectId.CompareTo(b.objectId);
+            int layer = a.DrawsAboveHostMap.CompareTo(b.DrawsAboveHostMap);
+            return layer != 0 ? layer : a.objectId.CompareTo(b.objectId);
         }
 
         /// <summary>
-        /// 船壳绘制与拾取共用的背景层排序（objectId 升序 = 自下而上；拾取倒序遍历）。
+        /// 船壳绘制与拾取共用层序，层内 objectId 升序，拾取倒序遍历。
         /// 每容器一壳，任务状态不改变壳的层级。
         /// </summary>
         internal static void OrderShellsById(UniverseManager universe, SpaceObject frame, List<SpaceObject> results)
@@ -142,7 +140,7 @@ namespace DeltaV
             if (drew)
             {
                 // 火焰与壳内容同表同层：renderQueue 3201 排在本壳地形之上，
-                // 随本壳走背景。油门只由分配器
+                // 随本壳提交。油门只由分配器
                 // 写（无人出力的残骸/POI 恒为零，天然无火焰）。
                 ThrusterEffects.CollectShellFlames(obj, map, matrix, rotation);
                 target.layer.Emit(target, mapShell: true);
@@ -151,15 +149,12 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// REF 原样地图只替代有图对象的地图内容；载荷、人员和 Delta-V 推进器表现
-        /// 仍留在既有宇宙层。
+        /// 原样地图模式下，背景层另行补交载荷和推进器。
         /// </summary>
         private static bool DrawNativeMapExtras(UniverseManager universe, SpaceObject obj,
             SpaceObject frame, Map frameMap, ShellLayer.Slot target)
         {
             if (obj.Payload != null) return DrawObjectShell(universe, obj, frame, frameMap, target);
-            if (obj.HasTag(SpaceObjectTag.Personnel))
-                return DrawObjectShell(universe, obj, frame, frameMap, target);
             if (!HasDrawableMap(universe, obj)
                 || !TryGetMapDisplayTransform(frame, frameMap, obj, out Matrix4x4 matrix,
                     out Quaternion rotation)) return false;

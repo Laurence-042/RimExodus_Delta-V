@@ -218,6 +218,9 @@ namespace DeltaV
         /// <summary>容器内有一体式船正在独立飞行；停靠在宿主图内的艇保留类别，但不是来袭目标。</summary>
         protected virtual bool HasIndependentShuttle => false;
 
+        internal bool DrawsAboveHostMap => this is MapSpaceObject { PersonnelShip: not null }
+            || HasIndependentShuttle;
+
         internal SpaceObjectTag InterceptionTargetTag
         {
             get
