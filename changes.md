@@ -142,6 +142,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 自发常规机制打磨 / General refinements
 
+- 机库被击毁或用开发者工具 Destroy 移除时，本库出击和返航中的无人机会原地爆炸，像正常被击落一样在各自位置留下可回收的材料。普通拆除或搬运机库时，在外无人机会保留。
+  Destroying a hangar in combat or with the developer Destroy tool causes its deployed and returning drones to explode. Each leaves salvage where it was flying, just as a drone shot down in combat does. Drones in flight survive ordinary deconstruction or relocation of their hangar.
+
 - 舰队行为图可按武器组的备弹轮数和能／不能射击的武器比例转移。战斗无人机打空后自动返航停靠。
   Fleet behaviors can transition based on ammunition reserves and the proportion of weapons ready or unable to fire in a group. Combat drones return to dock when they run out of ammunition.
 

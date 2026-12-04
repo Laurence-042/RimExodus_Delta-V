@@ -668,8 +668,10 @@ internal static partial class Program
         var patch = new Harmony("DeltaV.Regression.WorkshopPresetDirectory");
         var load = AccessTools.Method(typeof(FleetBehaviorGraphFile), nameof(FleetBehaviorGraphFile.LoadRelative));
         patch.Patch(load, prefix: new HarmonyMethod(typeof(Program), nameof(LoadOfflinePreset)));
+        patch.Patch(AccessTools.PropertyGetter(typeof(MapInfo), nameof(MapInfo.Tile)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(SalvageFixtureTile)));
         try { RunDroneHangarWorkshop(player); }
-        finally { patch.Unpatch(load, HarmonyPatchType.Prefix, patch.Id); }
+        finally { patch.UnpatchAll(patch.Id); }
     }
 
     static void RunDroneHangarWorkshop(Faction player)
@@ -699,16 +701,19 @@ internal static partial class Program
         var shells = Tank(new CompGunSupply(), new CompProperties_GunSupply {kind = GunSupplyKind.Heads}, Stock("HeavyShell"), 6);
         var hangar = new CompDroneHangar {parent = hull, props = new CompProperties_DroneHangar { behaviorPath = "Basic/Parked.xml" }};
         AddFixtureComponents(hull, steel, shells, hangar);
-        hangar.BindCompartments();
-        Check(hangar.Berths.Count == 3 && hangar.Berths.All(b => b.state == HangarBerthState.Empty), "three empty berths");
-        steel.Refuel(480); shells.Refuel(6);
         var def = TestBuildingDef("DeltaV_EscortDrone");
+        var xml = XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_EscortDrone.xml").Root.Element("ThingDef");
+        def.costList = new List<ThingDefCountClass> { new(ThingDefOf.Steel, (int)xml.Element("costList").Element("Steel")) };
+        def.size = IntVec2.FromString((string)xml.Element("size"));
         def.thingClass = typeof(Building);
         def.comps.Add(new CompProperties_EscortDrone());
         def.comps.Add(new CompProperties_GunSupply {kind = GunSupplyKind.Heads, fuelCapacity = 1, initialFuelPercent = 0,
             fuelFilter = shells.Props.fuelFilter});
         def.comps.Add(new CompProperties_SpaceWeaponMagazine { ammoPerShot = 1 });
         DefDatabase<ThingDef>.Add(def);
+        hangar.BindCompartments();
+        Check(hangar.Berths.Count == 3 && hangar.Berths.All(b => b.state == HangarBerthState.Empty), "three empty berths");
+        steel.Refuel(480); shells.Refuel(6);
         for (int i = 0; i < 899; i++) hangar.AdvanceWorkshop(true);
         for (int i = 0; i < 300; i++) hangar.AdvanceWorkshop(false);
         Check(steel.Fuel == 480 && shells.Fuel == 6, "unpowered workshop preserves materials");
@@ -733,5 +738,152 @@ internal static partial class Program
         returning.state = HangarBerthState.Servicing;
         hangar.AdvanceWorkshop(true);
         Check(shells.Fuel == 2 && returning.Rounds == 1, "recall with the bomb aboard costs no additional shell");
+        CheckHangarDestruction(player, hull.Map, def);
+        WithSalvageFixture(FixtureUniverse, (patch, hit, part, material, target, source) =>
+        {
+            patch.Patch(AccessTools.Method(typeof(ThingMaker), nameof(ThingMaker.MakeThing)),
+                postfix: new HarmonyMethod(typeof(Program), nameof(AssignWreckageId)));
+            CheckDroneLeavings(FixtureUniverse, hangar, def, Stock("ChunkSlagSteel"));
+        });
+    }
+
+    static void AssignWreckageId(Thing __result) => __result.thingIDNumber = Find.UniqueIDsManager.GetNextThingID();
+
+    sealed class WreckedDrone : Building
+    {
+        public override void Kill(DamageInfo? info = null, Hediff culprit = null)
+        {
+            Map flight = Map;
+            Set(typeof(Thing), this, "mapIndexOrState", (sbyte)-2);
+            GenLeaving.DoLeavingsFor(this, flight, DestroyMode.KillFinalize);
+        }
+    }
+
+    static void CheckDroneLeavings(UniverseManager universe, CompDroneHangar home, ThingDef def, ThingDef slag)
+    {
+        var steel = ThingDefOf.Steel;
+        var defs = System.IO.Path.Combine(Environment.GetCommandLineArgs()[2], "Data/Core/Defs");
+        var coreBase = XDocument.Load(defs + "/ThingDefs_Buildings/Buildings_Base.xml").Root.Elements("ThingDef")
+            .Single(e => (string)e.Attribute("Name") == "BuildingBase");
+        def.leaveResourcesWhenKilled = (bool)coreBase.Element("leaveResourcesWhenKilled");
+        var slagXml = XDocument.Load(defs + "/ThingDefs_Misc/Various_Stone.xml").Root.Elements("ThingDef")
+            .Single(e => (string)e.Element("defName") == slag.defName);
+        int smeltYield = (int)slagXml.Element("smeltProducts").Element("Steel");
+        steel.slagDef = slag;
+        slag.smeltProducts = new List<ThingDefCountClass> { new(steel, smeltYield) };
+        slag.stackLimit = 1;
+        steel.stackLimit = 75;
+        var frames = new List<SpaceObject>();
+        var bodies = new List<WreckedDrone>();
+        for (int i = 0; i < 3; i++)
+        {
+            var map = TestMap(159950 + i, 9);
+            map.areaManager = new AreaManager(map);
+            var area = new Area_Home { areaManager = map.areaManager };
+            Set(typeof(Area), area, "innerGrid", new BoolGrid(map));
+            map.areaManager.AllAreas.Add(area);
+            var pose = new SpacePose(OrbitSphere.Move(Vector3.forward, new Vector2(60 * i, 0)), 0);
+            var frame = new MapSpaceObject(map.uniqueID, map, pose);
+            universe.objects.Add(frame);
+            frames.Add(frame);
+            var body = new WreckedDrone { def = def, thingIDNumber = 159960 + i };
+            Set(typeof(Thing), body, "positionInt", map.Center);
+            Set(typeof(Thing), body, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+            bodies.Add(body);
+        }
+        // One normal combat kill, then two sorties lost with the same hangar.
+        using (var scope = CombatLeavingsScope.Enter(bodies[0].Map))
+        {
+            Check(scope != null, "normal drone kill uses the flight map for salvage");
+            bodies[0].Kill();
+        }
+        var emptyHangar = new CompDroneHangar { parent = home.parent };
+        foreach (var body in bodies.Skip(1))
+            ((List<HangarBerth>)emptyHangar.Berths).Add(new HangarBerth { state = HangarBerthState.Flying, body = body });
+        emptyHangar.PostDestroy(DestroyMode.Vanish, home.parent.Map);
+        emptyHangar.PostDestroy(DestroyMode.Vanish, home.parent.Map);
+        Call(universe, "RunFrameActions");
+        var cargo = universe.Scatter.Candidates.ToList();
+        var yields = frames.Select(frame => cargo.Where(c => OrbitSphere.ArcCells(c.pose.position, frame.pose.position) < 4)
+            .Select(c => c.Payload.Entity).ToList()).ToList();
+        Check(yields.Sum(items => items.Count) == cargo.Count, "all wreckage is at the three flight locations");
+        foreach (var items in yields)
+        {
+            int chunks = items.Where(t => t.def == slag).Sum(t => t.stackCount);
+            int raw = items.Where(t => t.def == steel).Sum(t => t.stackCount);
+            Check(chunks > 0 && raw + chunks * smeltYield == 40
+                && items.All(t => t.def == steel || t.def == slag),
+                $"each drone leaves its native steel and slag once (steel={raw}, chunks={chunks}, smelt={smeltYield}, total objects={cargo.Count})");
+            Check(chunks == yields[0].Where(t => t.def == slag).Sum(t => t.stackCount),
+                "hangar loss matches normal combat slag and steel quantities");
+        }
+    }
+
+    // Replace Unity scene deregistration while retaining the native Destroy and comp dispatch.
+    sealed class HangarSceneBuilding : Building
+    {
+        public override void DeSpawn(DestroyMode mode = DestroyMode.Vanish)
+        {
+            Map map = Map;
+            RemoveFixtureBuilding(this, map, () => GetComp<CompDroneHangar>().PostDeSpawn(map, mode));
+        }
+    }
+
+    static void CheckHangarDestruction(Faction player, Map carrier, ThingDef droneDef)
+    {
+        int id = 159800;
+        CompDroneHangar Hangar()
+        {
+            var hangar = new CompDroneHangar { props = new CompProperties_DroneHangar() };
+            var def = TestBuildingDef("Hangar" + ++id);
+            def.destroyable = true;
+            AddTestBuilding(carrier, player, id, def, hangar, new HangarSceneBuilding());
+            return hangar;
+        }
+        CollisionEntity Sortie(CompDroneHangar home, string state)
+        {
+            var drone = new CompEscortDrone { props = new CompProperties_EscortDrone() };
+            var body = new CollisionEntity();
+            var map = TestMap(++id);
+            FixtureUniverse.objects.Add(new MapSpaceObject(id, map, new SpacePose(Vector3.forward, 0)));
+            AddTestBuilding(map, player, ++id, droneDef, drone, body);
+            AddFixtureComponents(body, new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() });
+            drone.InstallBehavior(CompEscortDrone.BehaviorPath);
+            drone.Deploy((Building)home.parent);
+            drone.Vessel.FleetCommand.activeStateId = state;
+            ((List<HangarBerth>)home.Berths).Add(new HangarBerth { state = HangarBerthState.Flying, body = body });
+            return body;
+        }
+        foreach (var mode in new[] { DestroyMode.KillFinalize, DestroyMode.KillFinalizeLeavingsOnly,
+                                     DestroyMode.Deconstruct, DestroyMode.Vanish })
+        {
+            var home = Hangar();
+            var attacking = Sortie(home, "engage");
+            var returning = Sortie(home, "docked");
+            var lost = Sortie(home, "engage");
+            var other = Sortie(Hangar(), "engage");
+            lost.Kill();
+            home.parent.DeSpawn();
+            Check(!attacking.Destroyed && !returning.Destroyed, "moving a hangar preserves its sorties");
+            PlaceFixtureBuilding((Building)home.parent, carrier, notify: false);
+            if (mode == DestroyMode.Vanish)
+            {
+                foreach (Map map in Find.Maps)
+                {
+                    map.lordManager ??= new Verse.AI.Group.LordManager(map);
+                    map.listerBuildings ??= new ListerBuildings();
+                    map.reservationManager ??= new Verse.AI.ReservationManager(map);
+                    map.physicalInteractionReservationManager ??= new PhysicalInteractionReservationManager();
+                    map.attackTargetReservationManager ??= new Verse.AI.AttackTargetReservationManager(map);
+                }
+                Current.Game.playSettings ??= new PlaySettings();
+                home.parent.Destroy();
+                Check(home.parent.Destroyed, "developer Destroy removed the hangar");
+            }
+            else home.PostDestroy(mode, carrier);
+            bool sortiesLost = mode != DestroyMode.Deconstruct;
+            Check(attacking.Destroyed == sortiesLost && returning.Destroyed == sortiesLost && !other.Destroyed
+                && lost.destroys == 1, "hangar destruction affects only its surviving sorties: " + mode);
+        }
     }
 }

@@ -9,7 +9,7 @@ namespace DeltaV
 {
     public sealed class CompProperties_DroneHangar : CompProperties
     {
-        public int steelPerDrone = 160, buildTicks = 900, serviceTicks = 180;
+        public int buildTicks = 900, serviceTicks = 180;
         public float workingWatts = 800f;
         public string behaviorPath = CompEscortDrone.BehaviorPath;
         public CompProperties_DroneHangar() => compClass = typeof(CompDroneHangar);
@@ -38,6 +38,8 @@ namespace DeltaV
         private CompRefuelable steel;
         private CompGunSupply bombs;
         private CompPowerTrader power;
+        private ThingDef droneDef;
+        private int steelPerDrone;
         private int fabricationTicks, launchCount, nextLaunchTick;
         private bool launchPending;
         private UniverseManager Universe => Current.Game?.GetComponent<UniverseManager>();
@@ -50,6 +52,8 @@ namespace DeltaV
 
         internal void BindCompartments()
         {
+            droneDef = DefDatabase<ThingDef>.GetNamed("DeltaV_EscortDrone");
+            steelPerDrone = droneDef.costList.Single(cost => cost.thingDef == ThingDefOf.Steel).count;
             steel = parent.AllComps.OfType<CompRefuelable>().Single(t => t.Props.fuelFilter.Allows(ThingDefOf.Steel));
             bombs = parent.GetComp<CompGunSupply>();
             power = parent.GetComp<CompPowerTrader>();
@@ -68,8 +72,26 @@ namespace DeltaV
         }
         public override void PostDestroy(DestroyMode mode, Map previousMap)
         {
+            if (mode != DestroyMode.Deconstruct)
+                foreach (var berth in berths)
+                    if (berth.state == HangarBerthState.Flying && berth.body is { Destroyed: false } body)
+                    {
+                        ShowDroneExplosion(body);
+                        using var leavings = CombatLeavingsScope.Enter(body.Map);
+                        body.Kill();
+                    }
             stored.ClearAndDestroyContents();
             base.PostDestroy(mode, previousMap);
+        }
+
+        private void ShowDroneExplosion(Building body)
+        {
+            Map view = Find.CurrentMap;
+            if (view == null || !body.Spawned || Universe?.FrameOf(body.Map) is not SpaceObject flight
+                || Universe.FrameOf(view) is not SpaceObject observer) return;
+            Vector3 position = SpaceTransform.MapPointToUniverse(flight, body.Map, SpaceWeaponGeometry.FootprintCenter(body));
+            Vector3 flash = SpaceTransform.FocusedDrawPosition(observer, view, position, 0f);
+            FleckMaker.Static(flash, view, FleckDefOf.ExplosionFlash, 6f);
         }
         public override void PostExposeData()
         {
@@ -212,10 +234,10 @@ namespace DeltaV
                 }
                 berth.state = HangarBerthState.Ready;
             }
-            if (vacancy == null || steel.Fuel < Settings.steelPerDrone) return working;
+            if (vacancy == null || steel.Fuel < steelPerDrone) return working;
             if (powered && ++fabricationTicks >= Settings.buildTicks)
             {
-                var drone = (Building)ThingMaker.MakeThing(DefDatabase<ThingDef>.GetNamed("DeltaV_EscortDrone"));
+                var drone = (Building)ThingMaker.MakeThing(droneDef);
                 // MakeThing already installs the directly built hull's default preset.
                 if (Settings.behaviorPath != CompEscortDrone.BehaviorPath)
                     drone.GetComp<CompEscortDrone>().InstallBehavior(Settings.behaviorPath);
@@ -225,7 +247,7 @@ namespace DeltaV
                 vacancy.state = HangarBerthState.Servicing;
                 vacancy.remainingTicks = 0;
                 fabricationTicks = 0;
-                steel.ConsumeFuel(Settings.steelPerDrone);
+                steel.ConsumeFuel(steelPerDrone);
             }
             return true;
         }
