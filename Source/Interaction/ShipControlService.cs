@@ -107,6 +107,12 @@ namespace DeltaV
                 return;
             }
             slot.FleetBehavior?.Decide(ship);
+            if (universe.FleetPlanner.TryGetFireCommand(ship.Identity, out var inherited)
+                && inherited.Kind == FleetFireCommandKind.ManualAim)
+            {
+                if (inherited.Synchronized) controller.SetCombatReady(false);
+                return;
+            }
             if (universe.Autopilot.IsCombatOrbit(ship.Identity))
             {
                 universe.FleetPlanner.PlanStrategy(ship, controller.FireControl.Target);
@@ -325,10 +331,13 @@ namespace DeltaV
             SyncManualAimSelection();
             universe.Performance.Record(PerformanceStage.ControlSelection, stageStart);
             tickBuffer.Clear();
+            ShipController manual = null;
             foreach (ShipControlSlot slot in controlSlots.Values)
             {
                 ShipBase ship = ShipRegistry.ShipByIdentity(slot.OwnerId);
-                if (ship.IsValid && ship.HasActiveRepresentation) tickBuffer.Add(slot.Active);
+                if (!ship.IsValid || !ship.HasActiveRepresentation) continue;
+                tickBuffer.Add(slot.Active);
+                if (slot.OwnerId == activeAimOwnerId && slot.Active is PlayerShipController) manual = slot.Active;
             }
             int now = Find.TickManager.TicksGame;
             universe.FleetPlanner.StepAssignments(now);
@@ -349,8 +358,11 @@ namespace DeltaV
             stageStart = universe.Performance.Start();
             bool hasScatterTargets = universe.Scatter.HasCandidates;
             bool hasInterceptionTargets = false;
+            // Publish the active player's sampled buttons before any automatic follower consumes them.
+            manual?.TickCombat(ref hasInterceptionTargets, hasScatterTargets);
             foreach (ShipController controller in tickBuffer)
             {
+                if (controller == manual) continue;
                 controller.TickCombat(ref hasInterceptionTargets, hasScatterTargets);
                 ShipBase ship = ShipRegistry.ShipByIdentity(controller.OwnerId);
                 if (controller is NpcShipController && IsFleetAutomatic(ship)
@@ -543,6 +555,7 @@ namespace DeltaV
             if (ship?.IsValid != true || ship.Combat == null
                 || !ship.SupportsFireControlMode(mode)) return;
             player ??= ship.PlayerMayOperate ? PlayerFor(ship, debugTakeover: true) : null;
+            if (ship.Combat.fireControlMode != mode) universe.FleetPlanner.ClearManualLeader(ship.Identity);
             if (mode != ShipFireControlMode.Automatic && ship.Combat.fireControlMode == ShipFireControlMode.Automatic)
                 ExistingFor(ship)?.FireControl.Clear();
             ship.Combat.fireControlMode = mode;

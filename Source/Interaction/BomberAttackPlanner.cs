@@ -76,7 +76,9 @@ namespace DeltaV
         {
             intent = default;
             var ship = ShipRegistry.ShipByIdentity(subject);
-            var carrier = ship?.Anchor?.TryGetComp<CompEscortDrone>()?.Home?.Carrier;
+            var hasLeader = universe.Fleets.TryGetParent(subject, out var parent);
+            var carrier = hasLeader ? ShipRegistry.ShipByIdentity(parent)
+                : ship?.Anchor?.TryGetComp<CompEscortDrone>()?.Home?.Carrier;
             var weapon = ship?.Anchor?.TryGetComp<CompSpaceWeapon>();
             if (carrier?.IsValid != true || weapon == null || drive == null) return false;
             using var previews = drive.ReusePreviews();
@@ -157,11 +159,17 @@ namespace DeltaV
             var control = universe.Controls.ExistingFor(ship);
             var peers = BomberAttackTraffic.Read(universe, ship, control.FireControl.Target);
             float earliest = Mathf.Max(2f, OrbitSphere.ArcCells(own.pose.position, target.position) / (passSpeed * .85f));
+            int ordinal = 0;
+            if (hasLeader)
+            {
+                var siblings = universe.Fleets.Children(parent);
+                for (int n = 0; n < siblings.Count && siblings[n] != subject; n++) ordinal++;
+            }
             BomberFlightPath path = null;
             float arrival = 0f;
             for (int i = 0; i < 70; i++)
             {
-                int lane = i % 7;
+                int lane = (i + ordinal) % 7;
                 float bend = lane == 0 ? 0f : (lane + 1) / 2 * .22f * (lane % 2 == 0 ? -1 : 1);
                 Vector2 radial = SpaceTransform.Rotate(near, bend);
                 crossing = -side * new Vector2(-radial.y, radial.x);

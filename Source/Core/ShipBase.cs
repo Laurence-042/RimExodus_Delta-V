@@ -109,6 +109,7 @@ namespace DeltaV
             return HardDockingExecutor?.TryResolveTarget(target, point, out destination) == true;
         }
         public virtual bool IsPersonnel => false;
+        internal virtual bool SynchronizesFleetAim => true;
         public virtual bool RequiresHeadingAlignment => true;
         public virtual bool RequiresAngularVelocityMatch => true;
         public virtual bool MatchDockingPointVelocity => false;
@@ -243,6 +244,7 @@ namespace DeltaV
         private int driveVersion = -1;
         private bool independentHull;
         public ShuttleShip(CompSpaceShuttle hull) { Hull = hull; }
+        internal override bool SynchronizesFleetAim => Hull.SynchronizesFleetAim;
         public override bool IsValid => Hull.parent is Building && Hull.parent.Spawned
             && !Hull.parent.Destroyed && Map?.Disposed == false;
         public override Map Map => Hull.parent.Map;

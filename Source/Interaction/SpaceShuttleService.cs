@@ -97,6 +97,7 @@ namespace DeltaV
         }
         public virtual ShipBase Vessel => vessel ??= CreateVessel();
         protected virtual ShuttleShip CreateVessel() => new ShuttleShip(this);
+        internal virtual bool SynchronizesFleetAim => true;
         public override void PostPostMake()
         {
             base.PostPostMake();

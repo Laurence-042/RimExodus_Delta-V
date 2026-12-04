@@ -10,6 +10,7 @@ namespace DeltaV
     public sealed class CompEscortDrone : CompSpaceShuttle
     {
         internal const string BehaviorPath = "Drones/CombatDrone.xml";
+        internal override bool SynchronizesFleetAim => false;
         private Building home;
         private System.Func<SpacePose, SpacePose> returnReference;
         private bool recoveryQueued;

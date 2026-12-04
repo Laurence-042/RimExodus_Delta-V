@@ -16,6 +16,74 @@ using Verse;
 
 internal static partial class Program
 {
+    static void CheckFighterPursuitShot(UniverseManager universe)
+    {
+        using var terrain = new EngagementFixturePatch(editTerrain: true);
+        var player = Faction.OfPlayer;
+        var carrier = FleetMap(universe, 61801);
+        carrier.pose.position = OrbitSphere.Move(Vector3.forward, new Vector2(-25f, -50f));
+        var leader = AddTestConsole(carrier.map, player, 61802).Vessel;
+        var fighter = new ManeuverMotionObject(61803, TestMap(61803), new SpacePose(Vector3.forward, 0f));
+        var hull = AddTestHull(fighter.map, player, 61804);
+        MoveCombatFixture(hull.parent, fighter.map.Center);
+        fighter.member = hull.Vessel;
+        var round = TestBuildingDef("pursuitBallisticRound");
+        round.comps.Add(new CompProperties_SpaceProjectile { speed = 120, hasMap = false });
+        DefDatabase<SpaceImpactEffectDef>.Add(new SpaceImpactEffectDef { defName = "PursuitRoundDamage",
+            projectileDefs = new List<ThingDef> { round }, defenderEffect = new ImpactOutcomePart {
+                kind = ImpactEffectKind.DamageMap, damage = 40, incidenceMinFactor = 1f, speedExponent = 0 } });
+        SpaceImpactEffects.ResetCache();
+        var gun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon {
+            intrinsicAimSkill = 12, range = 60f, projectileDef = round, fireArcDeg = 6f,
+            defaultFireDeviationDeg = 3f } };
+        AddFixtureComponents(hull.parent, gun);
+        gun.InitializeMountSettings();
+        universe.RegisterObject(fighter);
+        var enemy = FleetMap(universe, 61805);
+        enemy.pose.position = OrbitSphere.Move(Vector3.forward, new Vector2(95f, 0f));
+        var target = AddTestConsole(enemy.map, FleetEnemy, 61806).Vessel;
+        MoveCombatFixture(target.Anchor, enemy.map.Center);
+        SetStaticFixtureHealth(target.Anchor, 300);
+        SetStaticFixtureHealth(hull.parent, 300);
+        SetEngagementFoundation(enemy.map, CellRect.SingleCell(enemy.map.Center), EngagementFoundation(), target.Identity.key);
+        leader.Combat.weaponsArmed = target.Combat.weaponsArmed = fighter.member.Combat.weaponsArmed = true;
+        hull.Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
+        hull.fleetCommand.EnsureBehavior();
+        hull.fleetCommand.behavior.State(hull.fleetCommand.activeStateId).config.hostileResponse =
+            FleetHostileResponse.CoordinateWithLeader;
+        leader.FleetCommand.members = new List<FleetMemberLink> { new FleetMemberLink(fighter.member.Identity) };
+        universe.Fleets.RebuildAndValidate();
+        var follower = (NpcShipController)universe.Controls.For(fighter.member);
+        var handle = CombatTarget.ForShip(target.Identity);
+        Check(OrbitSphere.ArcCells(fighter.pose.position, enemy.pose.position) > gun.EffectiveRange,
+            "ordinary fixed-gun shuttle begins outside firing range");
+        for (int tick = 1; tick <= 5400; tick++)
+        {
+            Set(Find.TickManager, "ticksGameInt", tick);
+            if (tick % 60 == 1)
+            {
+                universe.FleetPlanner.PlanStrategy(leader, handle);
+                universe.Controls.DecideFleetFollower(follower, fighter.member);
+            }
+            universe.FleetPlanner.StepAssignments(tick);
+            universe.Autopilot.Tick();
+            bool intercepted = false;
+            follower.TickCombat(ref intercepted, false);
+            var shot = universe.objects.FirstOrDefault(o => o.IsTransient);
+            if (shot == null) continue;
+            float distance = OrbitSphere.ArcCells(shot.pose.position, ShipRegistry.ShipPose(target).position);
+            Check(follower.FireControl.Target.Ship == target.Identity && distance <= gun.EffectiveRange + 1f
+                && Vector2.Angle(shot.pose.velocity - fighter.pose.velocity,
+                    OrbitSphere.Offset(shot.pose.position, enemy.pose.position)) < 8f,
+                $"fixed-gun shuttle closed and fired a projectile at the designated enemy at tick {tick}, range {distance:F1}");
+            return;
+        }
+        Check(false, $"shuttle never fired: distance={OrbitSphere.ArcCells(fighter.pose.position, enemy.pose.position):F1} "
+            + $"target={follower.FireControl.Target.Ship} ready={SpaceWeaponService.CheckReadiness(gun, out _)} "
+            + $"orbit={universe.Autopilot.IsCombatOrbit(fighter.member.Identity)} guns={fighter.member.Weapons.Count()} "
+            + $"options={universe.FleetPlanner.AttackFor(fighter.member.Identity)?.Options?.Count} "
+            + $"assignment={universe.FleetPlanner.AttackFor(fighter.member.Identity)?.Assigned?.score} group={gun.GroupActive}");
+    }
     static void CheckFleetAssignmentBudget(UniverseManager universe)
     {
         var planner = universe.FleetPlanner;

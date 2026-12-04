@@ -27,6 +27,9 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）
 
+- 开发测试反馈：Agent 手动开火时 Protein 没有跟射。协同人员、普通穿梭机与基架船同步主舰准星和主副组扳机；无人机接受点射标定，松键或瞄空后继续追击。自动火控下协同成员追击主舰指定的敌舰。待游戏内验收。
+  Development feedback: Protein did not fire alongside Agent. Coordinating personnel, ordinary shuttles and foundation ships now follow the leader’s manual aim and group triggers. Drones retain the enemy designated by a shot, and automatic fire control directs cooperating members to pursue the designated enemy. Awaiting in-game verification.
+
 - 开发测试反馈：重型无人机投弹前明显减速，密集机群还会互相挡射。已调整为保留本次穿越进度和速度，错开投弹通道与时间；错过窗口后继续脱离，独立规划返库。保持原行为图和本机火控，待 1.7 Dev 游戏内验收。
   Development feedback: heavy drones slow before bombing and dense groups block one another's shots. Bombers now retain progress and speed through each pass, separate firing lanes and timing, and continue out of a missed window before independently planning their return. The existing behavior graph and onboard fire control remain in use; awaiting in-game verification in 1.7 Dev.
 

@@ -250,6 +250,13 @@ namespace DeltaV
         internal void TickAutoVolley(ShipBase ship, SpaceObject own, bool suppressSystems)
         {
             if (universe.MapStates.IsFrozen(ship.Map)) return;
+            if (universe.FleetPlanner.TryGetFireCommand(ownerId, out var manual) && manual.Synchronized)
+            {
+                var intent = new ShipVolleyIntent(manual);
+                ship.HandleVolley(universe, own, intent);
+                TickVolley(ship, own, intent);
+                return;
+            }
             if (fleetFocus && (!universe.FleetPlanner.TryGetFireCommand(ownerId, out var command)
                 || command.Target != target)) return;
             if (ship.IsPersonnel)

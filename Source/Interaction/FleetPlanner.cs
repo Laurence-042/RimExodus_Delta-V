@@ -30,11 +30,18 @@ namespace DeltaV
         internal readonly DriveSubject Leader;
         internal readonly CombatTarget Target;
         internal readonly FleetFireCommandKind Kind;
-        internal FleetFireCommand(DriveSubject leader, CombatTarget target, FleetFireCommandKind kind)
+        internal readonly DriveSubject Origin;
+        internal readonly bool Main, Secondary;
+        internal bool Synchronized => Kind == FleetFireCommandKind.ManualAim && Target.Kind == CombatTargetKind.Point;
+        internal FleetFireCommand(DriveSubject leader, CombatTarget target, FleetFireCommandKind kind,
+            DriveSubject origin = default, bool main = false, bool secondary = false)
         {
             Leader = leader;
             Target = target;
             Kind = kind;
+            Origin = origin.key > 0 ? origin : leader;
+            Main = main;
+            Secondary = secondary;
         }
     }
 
@@ -334,32 +341,51 @@ namespace DeltaV
 
         internal void PlanManualAim(ShipBase leader, SpaceObject own, ShipVolleyIntent intent)
         {
-            if (own == null || !LeaderControlsFire(leader) || universe.Fleets.Children(leader.Identity).Count == 0) return;
-            CombatTarget target = intent.target;
-            Vector3? manualPoint = null;
-            if (intent.localPoint.HasValue || target.Kind == CombatTargetKind.Point)
+            if (own == null || !LeaderControlsFire(leader) || leader.EffectiveFireControlMode != ShipFireControlMode.Manual
+                || universe.Fleets.Children(leader.Identity).Count == 0) return;
+            Vector3 point;
+            if (intent.localPoint.HasValue)
+                point = SpaceTransform.MapPointToUniverse(own, leader.Map, intent.localPoint.Value);
+            else if (intent.target.TryResolve(universe, out var resolved)) point = resolved.Pose.position;
+            else return;
+            CombatTarget? designation = null;
+            DispatchManual(leader);
+
+            void DispatchManual(ShipBase parent)
             {
-                Vector3 point = intent.localPoint.HasValue
-                    ? SpaceTransform.MapPointToUniverse(own, leader.Map, intent.localPoint.Value) : target.Point;
-                manualPoint = point;
-                Vector3 origin = ShipRegistry.ShipPose(leader).position;
-                Vector2 direction = OrbitSphere.Offset(origin, point).normalized;
-                target = ShipFireControl.FleetTargetAlongRay(universe, leader, own, origin, direction);
+                if (!LeaderControlsFire(parent)) return;
+                var drones = new List<ShipBase>();
+                var active = new HashSet<DriveSubject>();
+                foreach (var child in universe.Fleets.Children(parent.Identity))
+                {
+                    if (!TryGetAutomaticMember(child, parent.Identity, out var member)
+                        || !CoordinatesFire(member) || universe.HardDocking.IsActive(universe.FrameForShip(member))) continue;
+                    active.Add(child);
+                    if (member.SynchronizesFleetAim)
+                    {
+                        ForgetAttack(child);
+                        fireCommands[child] = new FleetFireCommand(parent.Identity, CombatTarget.At(point),
+                            FleetFireCommandKind.ManualAim, leader.Identity, intent.main, intent.secondary);
+                    }
+                    else
+                    {
+                        if (fireCommands.TryGetValue(child, out var old) && (old.Kind != FleetFireCommandKind.ManualAim
+                            || old.Origin != leader.Identity || old.Leader != parent.Identity)) RemoveFire(child);
+                        if (intent.main || intent.secondary)
+                        {
+                            Vector3 origin = ShipRegistry.ShipPose(leader).position;
+                            designation ??= ShipFireControl.FleetTargetAlongRay(universe, leader, own, origin,
+                                OrbitSphere.Offset(origin, point).normalized);
+                            if (designation.Value.Kind == CombatTargetKind.Ship) drones.Add(member);
+                        }
+                    }
+                    if (universe.Fleets.Children(child).Count != 0) DispatchManual(member);
+                }
+                ClearManeuversForLeader(parent.Identity);
+                ClearInactiveFireCommands(parent.Identity, active);
+                if (drones.Count != 0)
+                    PlanFire(parent, designation.Value, FleetFireCommandKind.ManualAim, drones, point, leader.Identity);
             }
-            if (target.Kind != CombatTargetKind.Ship)
-            {
-                ClearManualLeader(leader.Identity);
-                return;
-            }
-            var members = new List<ShipBase>();
-            foreach (DriveSubject child in universe.Fleets.Children(leader.Identity))
-                if (TryGetAutomaticMember(child, leader.Identity, out ShipBase member)
-                    && CoordinatesFire(member))
-                    members.Add(member);
-            ClearManeuversForLeader(leader.Identity);
-            ClearInactiveFireCommands(leader.Identity,
-                members.Select(member => member.Identity).ToHashSet());
-            PlanFire(leader, target, FleetFireCommandKind.ManualAim, members, manualPoint);
         }
 
         private void PlanManeuvers(ShipBase leader, CombatTarget target,
@@ -399,7 +425,7 @@ namespace DeltaV
 
         private void PlanFire(ShipBase leader, CombatTarget target,
             FleetFireCommandKind kind,
-            List<ShipBase> members, Vector3? manualPoint = null)
+            List<ShipBase> members, Vector3? manualPoint = null, DriveSubject origin = default)
         {
             if (members.Count == 0) return;
             if (target.Kind != CombatTargetKind.Ship || !target.TryResolve(universe, out var resolved))
@@ -450,7 +476,7 @@ namespace DeltaV
             foreach (ShipBase member in members)
             {
                 var command = new FleetFireCommand(leader.Identity, target,
-                    kind);
+                    kind, origin);
                 bool logEdge = !fireCommands.TryGetValue(member.Identity,
                         out FleetFireCommand previous)
                     || previous.Leader != command.Leader || previous.Kind != command.Kind
@@ -496,8 +522,8 @@ namespace DeltaV
             if (!TryGetAutomaticMember(member, command.Leader, out ShipBase current)
                 || !CoordinatesFire(current)
                 || !LeaderControlsFire(leader)
-                || leader.EffectiveFireControlMode != (command.Kind == FleetFireCommandKind.ManualAim
-                    ? ShipFireControlMode.Manual : ShipFireControlMode.Automatic)
+                || !CommandSourceValid(leader, command)
+                || universe.HardDocking.IsActive(universe.FrameForShip(current))
                 || command.Leader.Resolve(universe) == null)
             {
                 RemoveFire(member);
@@ -505,6 +531,22 @@ namespace DeltaV
                 return false;
             }
             return true;
+        }
+
+        private bool CommandSourceValid(ShipBase leader, FleetFireCommand command)
+        {
+            if (command.Kind == FleetFireCommandKind.StrategyTarget)
+                return leader.EffectiveFireControlMode == ShipFireControlMode.Automatic;
+            // A drone can relay a point to its own escort even before a shot designates its first enemy.
+            while (leader.Identity != command.Origin)
+            {
+                if (!universe.Controls.IsFleetAutomatic(leader) || !CoordinatesFire(leader)
+                    || universe.HardDocking.IsActive(universe.FrameForShip(leader))
+                    || !universe.Fleets.TryGetParent(leader.Identity, out var parent)) return false;
+                leader = ShipRegistry.ShipByIdentity(parent);
+                if (!LeaderControlsFire(leader)) return false;
+            }
+            return leader.EffectiveFireControlMode == ShipFireControlMode.Manual;
         }
 
         private bool TryGetAutomaticMember(DriveSubject memberId, DriveSubject leaderId,
@@ -557,12 +599,12 @@ namespace DeltaV
                 maneuvers.Remove(member);
         }
 
-        internal void ClearManualLeader(DriveSubject leader)
+        internal void ClearManualLeader(DriveSubject leader, bool aimOnly = false)
         {
             if (fireCommands.Count == 0) return;
             foreach (DriveSubject member in fireCommands
-                .Where(pair => pair.Value.Leader == leader
-                    && pair.Value.Kind == FleetFireCommandKind.ManualAim)
+                .Where(pair => pair.Value.Origin == leader
+                    && pair.Value.Kind == FleetFireCommandKind.ManualAim && (!aimOnly || pair.Value.Synchronized))
                 .Select(pair => pair.Key).ToList())
                 RemoveFire(member);
         }

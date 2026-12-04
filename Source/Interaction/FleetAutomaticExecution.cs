@@ -130,7 +130,9 @@ namespace DeltaV
             FleetPlanner.AttackMember attack = null;
             if (FleetPlanner.LeaderControlsFire(ShipRegistry.ShipByIdentity(leader)))
             {
-                if (!universe.FleetPlanner.TryGetFireCommand(ship.Identity, out var command)
+                bool issued = universe.FleetPlanner.TryGetFireCommand(ship.Identity, out var command);
+                if (issued && command.Synchronized) return false;
+                if (!issued
                     || !command.Target.TryResolve(universe, out var enemy)
                     || !ShipFireControl.CandidateValid(ship, own, enemy.Container, enemy.Ship))
                 {

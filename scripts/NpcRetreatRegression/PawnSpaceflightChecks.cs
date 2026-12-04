@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using DeltaV;
@@ -9,6 +10,209 @@ using Verse;
 
 internal static partial class Program
 {
+    static bool LiveFireDrawPosition(Pawn __instance, ref Vector3 __result)
+    { __result = __instance.Position.ToVector3Shifted(); return false; }
+    static bool RegisterLiveFireRound(Thing newThing, IntVec3 loc, Map map, ref Thing __result)
+    {
+        if (newThing is not Bullet) return true;
+        Set(typeof(Thing), newThing, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+        Set(typeof(Thing), newThing, "positionInt", loc);
+        map.listerThings.AllThings.Add(newThing);
+        __result = newThing;
+        return false;
+    }
+    static bool UnregisterLiveFireRound(Thing __instance)
+    {
+        if (__instance is not Bullet) return true;
+        __instance.Map.listerThings.AllThings.Remove(__instance);
+        Set(typeof(Thing), __instance, "mapIndexOrState", (sbyte)-1);
+        return false;
+    }
+    static void CheckPersonnelLiveFire(UniverseManager universe)
+    {
+        var scene = new Harmony("DeltaV.Regression.PersonnelLiveFire");
+        using var cleanup = new EngagementFixturePatch(editTerrain: true);
+        Set(Find.TickManager, "curTimeSpeed", TimeSpeed.Normal);
+        Current.Game.questManager = new QuestManager();
+        Current.Game.uniqueIDsManager = new UniqueIDsManager();
+        Current.Game.battleLog = new BattleLog();
+        RecordDefOf.ShotsFired = new RecordDef { defName = "ShotsFired" };
+        DefDatabase<RecordDef>.Add(RecordDefOf.ShotsFired);
+        scene.Patch(AccessTools.Method(typeof(GenSpawn), nameof(GenSpawn.Spawn), new[] { typeof(Thing),
+            typeof(IntVec3), typeof(Map), typeof(Rot4), typeof(WipeMode), typeof(bool), typeof(bool) }),
+            prefix: new HarmonyMethod(typeof(Program), nameof(RegisterLiveFireRound)));
+        scene.Patch(AccessTools.Method(typeof(ThingWithComps), nameof(Thing.DeSpawn)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(UnregisterLiveFireRound)));
+        scene.Patch(AccessTools.PropertyGetter(typeof(Pawn), nameof(Pawn.DrawPos)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(LiveFireDrawPosition)));
+        scene.Patch(AccessTools.PropertyGetter(typeof(TickManager), nameof(TickManager.ForcePaused)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        scene.Patch(AccessTools.Method(typeof(MapDrawer), nameof(MapDrawer.MapMeshDirty),
+            new[] { typeof(IntVec3), typeof(ulong) }), prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        MapMeshFlagDefOf.Things ??= new MapMeshFlagDef();
+        scene.Patch(AccessTools.Method(typeof(StatExtension), nameof(StatExtension.GetStatValue)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(HullBenchStat)));
+        scene.Patch(typeof(Projectile).TypeInitializer, prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        foreach (var type in new[] { typeof(Patch_PawnSpaceWeapon_CanHitTarget), typeof(Patch_PawnSpaceWeapon_WarmupTime),
+            typeof(Patch_PawnSpaceWeapon_ShootLine) })
+            scene.CreateClassProcessor(type).Patch();
+        scene.Patch(AccessTools.Method(typeof(Projectile), nameof(Projectile.Launch),
+            NativeSpaceProjectilePatchTargets.LaunchParameters),
+            postfix: new HarmonyMethod(typeof(Patch_NativeSpaceProjectile_Launch), "Postfix"));
+        scene.Patch(AccessTools.PropertyGetter(typeof(PlayerShipController), "WantsVolley"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(InjectPlayerWantsVolley)));
+        scene.Patch(AccessTools.Method(typeof(PlayerShipController), "TryGetVolleyIntent"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(InjectPlayerVolleyIntent)));
+        var xml = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(Environment.GetCommandLineArgs()[2],
+            "Data/Core/Defs/ThingDefs_Misc/Weapons/RangedIndustrial.xml"));
+        var rifle = xml.Root.Elements().Single(e => (string)e.Element("defName") == "Gun_AssaultRifle");
+        var properties = rifle.Element("verbs").Element("li");
+        var bulletName = (string)properties.Element("defaultProjectile");
+        var bullet = TestBuildingDef(bulletName);
+        bullet.thingClass = typeof(Bullet);
+        bullet.category = ThingCategory.Projectile;
+        bullet.projectile = new ProjectileProperties { speed = (float)xml.Root.Elements()
+            .Single(e => (string)e.Element("defName") == bulletName).Element("projectile").Element("speed") };
+        var proxy = TestBuildingDef("DeltaV_PawnNativeProjectileProxy");
+        proxy.comps.Add(new CompProperties_SpaceProjectile { hasMap = false, speed = 60 });
+        DefDatabase<ThingDef>.Add(proxy);
+
+        PawnSpaceflightShip Crew(string name, int id, Vector2 offset)
+        {
+            var map = TestMap(id);
+            map.mapDrawer = (MapDrawer)Raw(typeof(MapDrawer));
+            map.weatherManager = new WeatherManager(map) { curWeather = new WeatherDef() };
+            map.weatherManager.lastWeather = map.weatherManager.curWeather;
+            map.coverGrid = new CoverGrid(map);
+            map.roofGrid = new RoofGrid(map);
+            map.gasGrid = new GasGrid(map);
+            InitializeScalePocketTile(map);
+            var pawn = (Pawn)Raw(typeof(Pawn));
+            pawn.def = TestBuildingDef("crew" + name);
+            pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+            pawn.kindDef = new PawnKindDef { race = pawn.def };
+            pawn.def.race.lifeStageAges = new List<LifeStageAge> { new LifeStageAge { def = new LifeStageDef() } };
+            pawn.ageTracker = new Pawn_AgeTracker(pawn);
+            Set(pawn.ageTracker, "cachedLifeStageIndex", 0);
+            pawn.thingIDNumber = id;
+            pawn.Name = new NameSingle(name);
+            pawn.inventory = new Pawn_InventoryTracker(pawn);
+            pawn.equipment = new Pawn_EquipmentTracker(pawn);
+            pawn.health = new Pawn_HealthTracker(pawn);
+            pawn.stances = new Pawn_StanceTracker(pawn);
+            pawn.jobs = new Verse.AI.Pawn_JobTracker(pawn);
+            pawn.records = new Pawn_RecordsTracker(pawn);
+            pawn.mindState = new Verse.AI.Pawn_MindState(pawn);
+            var holder = new CompPawnFleetCommand { parent = pawn };
+            Set(typeof(ThingWithComps), pawn, "comps", new List<ThingComp> { holder });
+            Set(typeof(Thing), pawn, "factionInt", Faction.OfPlayer);
+            Set(typeof(Thing), pawn, "positionInt", map.Center);
+            Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+            var frame = new MapSpaceObject(id, map, new SpacePose(OrbitSphere.Move(Vector3.forward, offset), id % 2));
+            frame.SetPersonnel(pawn, new PawnSpaceflightSnapshot());
+            universe.RegisterObject(frame);
+            universe.Controls.NotifyRepresentationReady(frame);
+            var gun = new ThingWithComps { def = TestBuildingDef((string)rifle.Element("defName")) };
+            gun.def.equipmentType = EquipmentType.Primary;
+            gun.thingIDNumber = id + 100;
+            var equipment = new CompEquippable { parent = gun };
+            var tracker = equipment.verbTracker = new VerbTracker(equipment);
+            var verb = new Verb_Shoot { caster = pawn, verbTracker = tracker, verbProps = new VerbProperties {
+                verbClass = typeof(Verb_Shoot), isPrimary = true, defaultProjectile = bullet,
+                range = (float)properties.Element("range"), warmupTime = (float)properties.Element("warmupTime"),
+                burstShotCount = (int)properties.Element("burstShotCount"),
+                ticksBetweenBurstShots = (int)properties.Element("ticksBetweenBurstShots") } };
+            Set(tracker, "verbs", new List<Verb> { verb });
+            Set(typeof(ThingWithComps), gun, "comps", new List<ThingComp> { equipment });
+            pawn.equipment.AllEquipmentListForReading.Add(gun);
+            return holder.Vessel;
+        }
+        var agent = Crew("Agent", 61550, Vector2.zero);
+        var protein = Crew("Protein", 61551, new Vector2(0, 5));
+        agent.Control.Select(PlayerAutoTaskKind.Drift);
+        agent.Combat.fireControlMode = ShipFireControlMode.Manual;
+        protein.Control.Select(PlayerAutoTaskKind.Fleet);
+        protein.Combat.fireControlMode = ShipFireControlMode.Automatic;
+        protein.FleetCommand.EnsureBehavior();
+        protein.FleetCommand.behavior.State(protein.FleetCommand.activeStateId).config.hostileResponse =
+            FleetHostileResponse.CoordinateWithLeader;
+        agent.FleetCommand.members = new List<FleetMemberLink> { new FleetMemberLink(protein.Identity) };
+        universe.Fleets.RebuildAndValidate();
+        var player = universe.Controls.For(agent);
+        var follower = universe.Controls.For(protein);
+        injectedVolleyOwner = agent.Identity;
+        var crew = new[] { agent, protein };
+        Vector2 localAim = agent.HullCenter + Vector2.right * 18f;
+        Vector3 aim = SpaceTransform.MapPointToUniverse(agent.ActiveFrame, agent.Map, localAim);
+        List<SpaceObject> Rounds(PawnSpaceflightShip shooter) => ProjectileRecords(universe.Projectiles)
+            .Cast<object>().Where(f => ReferenceEquals(f.GetType().GetField("launcher").GetValue(f), shooter.pawn))
+            .Select(f => (SpaceObject)f.GetType().GetProperty("container").GetValue(f)).ToList();
+        void CaptureRounds(PawnSpaceflightShip member)
+        {
+            foreach (var round in member.Map.listerThings.AllThings.OfType<Projectile>().ToList())
+                Check(universe.Projectiles.TryCapturePendingNativeProjectile(round),
+                    member.pawn.Name + " native projectile captured after Launch");
+        }
+        foreach (var buttons in new[] { (false, false), (false, true), (true, false) })
+        {
+            int tick = Find.TickManager.TicksGame + 1;
+            Set(Find.TickManager, "ticksGameInt", tick);
+            injectedVolleyIntent = new ShipVolleyIntent(localAim, buttons.Item1, buttons.Item2);
+            bool intercepted = false;
+            player.TickCombat(ref intercepted, false);
+            follower.TickCombat(ref intercepted, false);
+            foreach (var member in crew)
+            {
+                var verb = member.pawn.equipment.PrimaryEq.PrimaryVerb;
+                Check(((int)AccessTools.Field(typeof(Verb), "lastShotTick").GetValue(verb) == tick) == buttons.Item1,
+                    member.pawn.Name + " rifle lastShotTick follows only the main trigger");
+                CaptureRounds(member);
+                var rounds = Rounds(member);
+                Check(rounds.Count == (buttons.Item1 ? 1 : 0),
+                    member.pawn.Name + " independently attributed rounds: " + rounds.Count);
+                if (buttons.Item1)
+                    Check(Vector2.Angle(rounds[0].pose.velocity, OrbitSphere.Offset(rounds[0].pose.position, aim)) < 5f,
+                        member.pawn.Name + " projectile travels toward the common universe point");
+            }
+        }
+        injectedVolleyIntent = new ShipVolleyIntent(localAim, false, false);
+        for (int i = 0; i < 150; i++)
+        {
+            Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+            foreach (var member in crew)
+            {
+                member.pawn.equipment.PrimaryEq.PrimaryVerb.VerbTick();
+                member.pawn.stances.curStance.StanceTick();
+                CaptureRounds(member);
+            }
+            bool intercepted = false;
+            player.TickCombat(ref intercepted, false);
+            follower.TickCombat(ref intercepted, false);
+        }
+        foreach (var member in crew)
+            Check(Rounds(member).Count == (int)properties.Element("burstShotCount")
+                && member.pawn.stances.curStance is not Stance_Busy,
+                member.pawn.Name + " completes exactly one rifle burst and remains idle after release");
+        var blockerMap = TestMap(61670, 5);
+        Vector3 proteinPosition = SpaceTransform.MapPointToUniverse(protein.ActiveFrame, protein.Map, protein.HullCenter);
+        var blocker = new MapSpaceObject(61670, blockerMap, new SpacePose(OrbitSphere.Move(proteinPosition,
+            OrbitSphere.Offset(proteinPosition, aim) * .35f), 0)) { faction = Faction.OfPlayer };
+        universe.RegisterObject(blocker);
+        SetEngagementFoundation(blockerMap, CellRect.SingleCell(blockerMap.Center), EngagementFoundation(), 61671);
+        injectedVolleyIntent = new ShipVolleyIntent(localAim, true, false);
+        bool danger = false;
+        player.TickCombat(ref danger, false);
+        follower.TickCombat(ref danger, false);
+        foreach (var member in crew) CaptureRounds(member);
+        Check(Rounds(agent).Count == 4 && Rounds(protein).Count == 3,
+            "Agent fires a second burst while the ally on only Protein's ray holds Protein's fire");
+        universe.UnregisterObject(blocker);
+        Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+        player.TickCombat(ref danger, false);
+        follower.TickCombat(ref danger, false);
+        CaptureRounds(protein);
+        Check(Rounds(protein).Count == 4, "Protein opens fire once its own lane clears");
+    }
     sealed class PersonnelHitFrame : MapSpaceObject
     {
         public override System.Collections.Generic.IEnumerable<ShipBase> Ships => Array.Empty<ShipBase>();

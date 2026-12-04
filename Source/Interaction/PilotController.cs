@@ -228,7 +228,7 @@ internal readonly struct HeadingPanelAction
                 if (hasIntent)
                     universe.FleetPlanner.PlanManualAim(ship, container, intent);
                 else
-                    universe.FleetPlanner.ClearManualLeader(OwnerId);
+                    universe.FleetPlanner.ClearManualLeader(OwnerId, aimOnly: true);
             }
             universe.Performance.Record(PerformanceStage.VolleyIntent, intentStart);
             if (automatic)
@@ -324,6 +324,12 @@ internal readonly struct HeadingPanelAction
             automatic = false; }
         internal ShipVolleyIntent(CombatTarget target, bool predictIntercept)
             : this(target, predictIntercept, default, false) { }
+        internal ShipVolleyIntent(FleetFireCommand command)
+        {
+            target = command.Target; resolvedTarget = default; localPoint = null;
+            automatic = true; main = command.Main; secondary = command.Secondary;
+            hasResolvedTarget = predictIntercept = fireAll = false;
+        }
         internal ShipVolleyIntent(CombatTarget target, bool predictIntercept,
             ResolvedCombatTarget resolvedTarget, bool hasResolvedTarget)
         { this.target = target; this.resolvedTarget = resolvedTarget; this.hasResolvedTarget = hasResolvedTarget;
@@ -440,7 +446,8 @@ internal readonly struct HeadingPanelAction
             else if (fleetHostilePublished)
             {
                 fleetHostilePublished = false;
-                universe.FleetPlanner.ClearLeader(OwnerId);
+                if (FireControlMode == ShipFireControlMode.Automatic)
+                    universe.FleetPlanner.ClearLeader(OwnerId);
                 universe.FleetEvents.Publish(FleetEventKind.DangerCleared, OwnerId);
             }
             else FireControl.Clear();
@@ -530,7 +537,8 @@ internal readonly struct HeadingPanelAction
 
         internal override bool GunnersEnabled =>
             ShipRegistry.ShipByIdentity(OwnerId).Combat?.weaponsArmed == true;
-        internal override bool WantsVolley => combatReady && FireControl.Target.HasLock;
+        internal override bool WantsVolley => combatReady && FireControl.Target.HasLock
+            || universe.FleetPlanner.TryGetFireCommand(OwnerId, out var command) && command.Synchronized;
         internal override bool UsesAutomaticVolley => true;
         internal override bool SuppressAutomaticSystems => AutoManeuver.Boarding;
 
