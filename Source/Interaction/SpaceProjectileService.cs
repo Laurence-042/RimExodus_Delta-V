@@ -339,8 +339,7 @@ namespace DeltaV
 
         public bool Launch(ThingDef def, SpaceObject source, Vector3 muzzle, Vector3 directionWorld,
             Faction faction, Thing launcher, CombatTarget missileTarget, SpaceProjectileLaunchSpec launchSpec,
-            Vector3? diagnosticAim = null, float barrelErrorDeg = 0f, float spreadDeg = 0f, CompSpaceWeapon weapon = null,
-            Vector3? launchSweepStart = null)
+            Vector3? diagnosticAim = null, float barrelErrorDeg = 0f, float spreadDeg = 0f, CompSpaceWeapon weapon = null)
         {
             var props = def?.GetCompProperties<CompProperties_SpaceProjectile>();
             if (props == null)
@@ -365,7 +364,7 @@ namespace DeltaV
             projectile.weapon = weapon;
             projectile.sourceContainer = source;
             projectile.selfFire = launchSpec.selfFire;
-            projectile.launchSweepStart = launchSweepStart;
+            projectile.launchSweepStart = null;
             projectile.reflectedByShield = false;
             projectile.target = missileTarget;
             projectile.cannonTrace = null;
@@ -1042,7 +1041,7 @@ namespace DeltaV
             body.projectileDef = p.def;
             body.attackerBuilding = p.building;
             body.excludeContainer = p.reflectedByShield ? null : p.sourceContainer;
-            body.selfFire = p.reflectedByShield ? default : p.selfFire;
+            body.selfFire = p.selfFire;
             body.requiredDefender = p.hardDockingActive ? targetContainer : null;
             body.ignoreNonHostileProjectiles = !p.reflectedByShield;
             body.launcher = p.launcher;

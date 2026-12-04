@@ -12,12 +12,13 @@ namespace DeltaV
             if (universe == null || !ship.IsValid || state?.config == null) return;
             if (!ShipControlService.FleetSelected(ship)) return;
             FleetBehaviorConfig config = state.config;
-            if (!ship.HasActiveRepresentation || !ship.CanDriveIn(universe.FrameOf(ship.Map)))
+            SpaceObject own = universe.FrameForShip(ship);
+            if (!ship.HasActiveRepresentation || !ship.CanDriveIn(own))
             {
                 if (config.launch == FleetLaunchMode.LaunchImmediately) controller.RequestFleetLaunch(cause);
                 return;
             }
-            SpaceObject own = universe.FrameOf(ship.Map);
+            if (ship.Anchor?.TryGetComp<CompEscortDrone>() is { Home: not null }) return;
             SpacePose? holdPose = null;
             if (config.movement == FleetMovementMode.Stay && own != null)
             {

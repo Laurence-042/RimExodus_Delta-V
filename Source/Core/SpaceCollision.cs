@@ -20,8 +20,7 @@ namespace DeltaV
     /// - 结算 = 联合效果注册表（SpaceImpactEffects）对称分发，每容器各自后效；
     ///   一切销毁经 SweptBody.onSelfDestruct 回调由服务在帧边界执行——本核心不在
     ///   扫掠循环内注销任何容器；
-    /// - tick 驱动、零事件分配（事件为复用实例）；己方排除（顶部炮塔）收口在
-    ///   SweptBody.excludeContainer 单参数。
+    /// - tick 驱动，命中事件实例复用；舰炮按发射舰身份过滤本舰接触。
     /// </summary>
     public static partial class SpaceCollision
     {
@@ -38,7 +37,7 @@ namespace DeltaV
             public ThingDef projectileDef;
             /// <summary>有图弹体的 building 实例（无图型为 null；注册表键一律用 def）。</summary>
             public Thing attackerBuilding;
-            /// <summary>己方容器排除（顶部炮塔语义：弹不撞发射容器；舰中武器传 null 允许自伤）。</summary>
+            /// <summary>发射容器。舰炮在该容器内按实际归属区分本舰和同图其他船。</summary>
             public SpaceObject excludeContainer;
             internal DriveSubject selfFire;
             /// <summary>指定撞击对象；侵入式 shuttle 只与已选目标结算，其他弹体为 null。</summary>
@@ -504,7 +503,9 @@ namespace DeltaV
             SweptBody body, ref Dictionary<SpaceObject, PassedContacts> passed, out SweepContact first)
         {
             if (body.dead) { first = default; return false; }
-            SpaceObject source = body.selfFire.key > 0 ? body.excludeContainer : null;
+            DriveSubject firingShip = body.damageSource.Attacker;
+            SpaceObject source = body.weapon != null && firingShip.key > 0
+                ? universe.ObjectById(firingShip.objectId) : null;
             bool hasTimedFuse = TryFindTimedFuseContact(universe, objects, body, out SweepContact timedFuse);
             while (true)
             {
@@ -515,9 +516,9 @@ namespace DeltaV
                     bool sourceStructure = d < 0;
                     SpaceObject defender = sourceStructure ? source : objects[d];
                     if (defender.IsScattered) continue;
-                    if (defender == body.attacker || !sourceStructure && defender == body.excludeContainer
+                    if (defender == body.attacker || !sourceStructure && (defender == body.excludeContainer || defender == source)
                         || (body.requiredDefender != null && defender != body.requiredDefender)) continue;
-                    if (body.ignoreNonHostileProjectiles && !body.didRedirect && defender.IsActiveCollider
+                    if (!sourceStructure && body.ignoreNonHostileProjectiles && !body.didRedirect && defender.IsActiveCollider
                         && !AreHostile(body.attacker.faction, defender.faction)) continue;
                     TargetView target = TargetView.Of(defender);
                     if (!target.Valid || universe.Projectiles.CollisionRetired(defender)) continue;
@@ -555,19 +556,24 @@ namespace DeltaV
                 }
 
                 RayContact ray = first.ray;
-                if (first.timedFuse || ray.kind == SpaceCellKind.Empty
-                    || SpaceImpactEffects.HitTest(body.projectileDef, ray.kind, ray.building, first.effect))
+                bool skipOwn = ray.line == null && ray.guard == null && first.defender == source && first.target.BelongsTo(firingShip, ray)
+                    && (body.selfFire.key == 0 || first.target.map != null
+                        && (ray.building == body.launcher || ray.kind == SpaceCellKind.Substructure));
+                if (!skipOwn && (first.timedFuse || ray.kind == SpaceCellKind.Empty
+                    || SpaceImpactEffects.HitTest(body.projectileDef, ray.kind, ray.building, first.effect)))
                 {
                     if (!first.timedFuse)
                     {
-                        first.ray = ConfirmedStructureContact(first.target.map, ray);
+                        PassedContacts previous = null;
+                        passed?.TryGetValue(first.defender, out previous);
+                        first.ray = ConfirmedStructureContact(first.target.map, ray, previous?.buildings);
                         if (first.ray.building != ray.building)
                             first.effect = SpaceImpactEffects.Resolve(body.projectileDef, first.ray.building.def);
                     }
                     return true;
                 }
 
-                if (first.props?.continuousBeam != true && DeltaVLog.Enabled(DeltaVLogModule.Combat))
+                if (!skipOwn && first.props?.continuousBeam != true && DeltaVLog.Enabled(DeltaVLogModule.Combat))
                     DeltaVLog.Message(DeltaVLogModule.Combat,
                         $"pass-through: {body.projectileDef?.defName} past " +
                         (ray.building?.def.defName ?? "substructure") + $" at {ray.cell} of '{first.defender.label}'");
@@ -605,7 +611,9 @@ namespace DeltaV
             for (int i = 0; i < objects.Count; i++)
             {
                 SpaceObject defender = objects[i];
-                if (defender == null || defender == body.attacker || defender == body.excludeContainer
+                bool firingFrame = body.weapon != null && body.damageSource.IsValid
+                    && defender?.objectId == body.damageSource.Attacker.objectId;
+                if (defender == null || defender == body.attacker || !firingFrame && defender == body.excludeContainer
                     || defender.IsScattered || universe.Projectiles.CollisionRetired(defender)
                     || defender.map == null || universe.Generation?.IsGenerating(defender.map) == true) continue;
                 TargetView target = TargetView.Of(defender);
@@ -613,6 +621,8 @@ namespace DeltaV
                     target = target.AtPose(pose);
                 if (!target.TryTimedTerrain(point, direction, out RayContact ray,
                     out Vector2 localDirection)) continue;
+                if (firingFrame && target.BelongsTo(body.damageSource.Attacker, ray)
+                    && (body.selfFire.key == 0 || ray.building == body.launcher)) continue;
                 if (found && defender.objectId >= contact.defender.objectId) continue;
                 found = true;
                 contact = new SweepContact
@@ -751,16 +761,20 @@ namespace DeltaV
             var projectileProps = body.projectileDef?.GetCompProperties<CompProperties_SpaceProjectile>();
             RayContact ray = default;
             Vector2 lineStart = default, lineEnd = default;
-            if (!sourceStructure && projectileProps?.ignoresShields != true)
+            if (projectileProps?.ignoresShields != true)
             {
                 if (TryFindLineHit(surface, fromLocal, dir, length, projectileProps,
                     out CompSpaceShield line, out Vector2 linePoint, out Vector2 lineNormal,
-                    out float lineAlong, out lineStart, out lineEnd))
+                    out float lineAlong, out lineStart, out lineEnd, sourceStructure
+                        ? shield => shield.State == SpaceShieldState.LineActive
+                            && ShipRegistry.ShipOf(shield.parent).Identity != body.damageSource.Attacker : null))
                 {
                     sampleLength = lineAlong;
                     ray = new RayContact(linePoint, lineNormal, IntVec3.Invalid, SpaceCellKind.Empty, line.parent, line: line);
                 }
-                if (TryFindArcHit(surface, fromLocal, dir, length, out ShieldArc arc, out Vector2 point, out float arcAlong)
+                if (TryFindArcHit(surface, fromLocal, dir, length, out ShieldArc arc, out Vector2 point, out float arcAlong,
+                    sourceStructure ? shield => CompSpaceShield.CanAbsorbGuard(shield.interceptor) && shield.interceptor.Active
+                        && ShipRegistry.ShipOf(shield.building).Identity != body.damageSource.Attacker : null)
                     && arcAlong < sampleLength)
                 {
                     sampleLength = arcAlong;
@@ -778,17 +792,9 @@ namespace DeltaV
                 footprintDirection = (SpaceTransform.UniverseToMapPoint(defender, defMap, nose)
                     - SpaceTransform.UniverseToMapPoint(defender, defMap, body.attacker.pose.position)).normalized;
             }
-            System.Predicate<IntVec3> scope = null;
-            if (sourceStructure)
-            {
-                var ownership = SubstructureOwnership.TryGet(defMap);
-                if (ownership == null || body.selfFire.objectId != defender.objectId) return false;
-                var muzzleFootprint = body.launcher?.Map == defMap ? body.launcher.OccupiedRect() : CellRect.Empty;
-                scope = cell => !muzzleFootprint.Contains(cell) && ownership.OwnerAt(cell) == body.selfFire.key;
-            }
             float near = Mathf.Max(0f, projection - surface.boundsRadius - body.sweepRadius - SampleStep);
             if (TryFindHullContact(body, defMap, surface, fromLocal, dir, footprintDirection,
-                near, sampleLength, missed?.buildings, missed?.foundations, scope, false, out RayContact hull))
+                near, sampleLength, missed?.buildings, missed?.foundations, null, false, out RayContact hull))
                 ray = hull;
             if (ray.kind == SpaceCellKind.Empty && ray.line == null && ray.guard == null) return false;
 
@@ -950,7 +956,9 @@ namespace DeltaV
                 {
                     // The building and the deck below it share one confirmed contact.
                     if (defenderPart?.kind == ImpactEffectKind.DamageMap && defenderPart.penetrates
-                        && TrySameCellContinuation(defMap, ray, out RayContact next))
+                        && TrySameCellContinuation(defMap, ray, out RayContact next)
+                        && !(body.weapon != null && body.damageSource.IsValid && body.selfFire.key == 0
+                            && target.BelongsTo(body.damageSource.Attacker, next)))
                     {
                         contact.ray = next;
                         contact.effect = SpaceImpactEffects.Resolve(body.projectileDef, next.building?.def);

@@ -52,37 +52,68 @@ internal static partial class Program
         var comps = System.Xml.Linq.XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_EscortDrone.xml")
             .Root.Element("ThingDef").Element("comps").Elements("li").ToList();
         var gun = comps.Single(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_SpaceWeapon");
-        Check((string)gun.Element("defaultSalvoSet") == "Main" && (int)gun.Element("defaultGroupNumber") == 1
-            && !comps.Any(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_VirtualWeapons"),
-            "the escort drone mounts exactly one primary weapon on the hull");
-        var hull = AddTestHull(TestMap(159290), player, 159291);
-        var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() };
-        var magazine = new CompSpaceWeaponMagazine { props = new CompProperties_SpaceWeaponMagazine() };
-        var tuning = new CompWeaponTuning { props = new CompProperties_WeaponTuning { chemical = true } };
-        var stocks = comps.Where(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_GunSupply")
-            .Select(x => new CompGunSupply { props = new CompProperties_GunSupply {
-                kind = Enum.Parse<GunSupplyKind>((string)x.Element("kind")),
-                fuelCapacity = (int)x.Element("fuelCapacity")
-            } }).ToArray();
-        AddFixtureComponents(hull.parent, weapon, magazine, tuning);
-        AddFixtureComponents(hull.parent, stocks);
-        var heads = magazine.Supply(GunSupplyKind.Heads);
-        var charge = magazine.Supply(GunSupplyKind.Propellant);
-        heads.Refuel(2);
-        Check(!weapon.MagazineAvailable(weapon.SelectMagazine()), "loaded heads alone cannot fire");
-        charge.Refuel(1);
-        Check(weapon.SelectMagazine() == magazine && hull.Vessel.Weapons.Single() == weapon,
-            "the hull gun selects the magazine directly refueled on the same craft");
-        magazine.ConsumeLoad(magazine.RequiredHeads(weapon), weapon.RequiredPropellant);
-        Check(magazine.HeadCount == 1 && magazine.PropellantCount == 0
-            && !weapon.MagazineAvailable(weapon.SelectMagazine()), "one shot debits both stores and stops on empty");
-        charge.Refuel(1);
-        Check(weapon.MagazineAvailable(weapon.SelectMagazine()), "replenishing the hull restores the shot");
+        Check(comps.Count(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_SpaceWeapon") == 1
+            && (float)gun.Element("fireArcDeg") == 360f && (string)gun.Element("projectileDef") == "DeltaV_Projectile_HeavyDroneBomb",
+            "one omnidirectional bomb mount on the heavy drone");
+        var stock = comps.Single(x => (string)x.Attribute("Class") == "DeltaV.CompProperties_GunSupply");
+        Check((int)stock.Element("fuelCapacity") == 1 && stock.Descendants("thingDefs").Single().Value == "Shell_HighExplosive",
+            "heavy drone accepts one high explosive shell");
+    }
+
+    static void CheckMixedRefuelableCompartments(Faction player)
+    {
+        DesignationDefOf.Flick ??= new DesignationDef { defName = "Flick", targetType = TargetType.Thing };
+        DesignationDefOf.Deconstruct ??= new DesignationDef { defName = "Deconstruct", targetType = TargetType.Thing };
+        var hull = AddTestHull(TestMap(159295), player, 159296).parent;
+        var items = new[] { "head", "charge", "steel", "alternate" }.Select(name =>
+        {
+            var def = (ThingDef)Raw(typeof(ThingDef));
+            def.defName = "FixtureSupply_" + name;
+            def.category = ThingCategory.Item;
+            def.virtualDefs = new List<ThingDef>();
+            def.shortHash = ++testDefHash;
+            return new Thing { def = def };
+        }).ToArray();
+        var tanks = new CompRefuelable[] { new CompGunSupply(), new CompGunSupply(), new CompRefuelable() };
+        for (int i = 0; i < tanks.Length; i++)
+        {
+            CompProperties_Refuelable props = i == 2 ? new CompProperties_Refuelable()
+                : new CompProperties_GunSupply { kind = (GunSupplyKind)i, alternateHead = i == 0 ? items[3].def : null };
+            props.fuelFilter = new ThingFilter();
+            props.fuelFilter.SetAllow(items[i].def, true);
+            props.fuelCapacity = props.initialConfigurableTargetFuelLevel = 10;
+            tanks[i].parent = hull;
+            tanks[i].Initialize(props);
+        }
+        AddFixtureComponents(hull, tanks);
+        Thing Choose(bool forced, out int index) => GunSupplyUtility.SelectSupply(hull, forced, false,
+            filter => items.FirstOrDefault(item => filter.Allows(item.def)), out index);
+        tanks[0].Refuel(10);
+        tanks[1].Refuel(10);
+        Check(Choose(false, out int steelIndex) == items[2]
+            && GunSupplyUtility.SelectedCompartment(hull, steelIndex, items[2].def) == tanks[2],
+            "automatic hauling selects the plain steel compartment when both ammo compartments are full");
+        tanks[2].allowAutoRefuel = false;
+        Check(Choose(false, out _) == null && Choose(true, out _) == items[2], "forced and automatic steel supply respect compartment settings");
+        tanks[2].Refuel(10);
+        tanks[0].ConsumeFuel(10);
+        Check(Choose(false, out int headIndex) == items[0], "full steel and propellant leave the head compartment eligible");
+        Check(((CompGunSupply)tanks[0]).TrySwitchHead(items[3].def)
+            && GunSupplyUtility.SelectedCompartment(hull, headIndex, items[0].def) == null
+            && Choose(false, out _) == items[3], "an in-flight job rejects its old material after a head switch");
+        tanks[0].Refuel(10);
+        tanks[1].ConsumeFuel(10);
+        Check(Choose(false, out int chargeIndex) == items[1]
+            && GunSupplyUtility.SelectedCompartment(hull, chargeIndex, items[1].def) == tanks[1], "propellant uses its own compartment");
     }
 
     static void CheckPerShipFireControl(UniverseManager universe, Faction player, Faction enemy, bool coDriftOnly = false)
     {
-        if (!coDriftOnly) CheckEscortDroneMagazine(player);
+        if (!coDriftOnly)
+        {
+            CheckEscortDroneMagazine(player);
+            CheckMixedRefuelableCompartments(player);
+        }
         Map ownMap = TestMap(1960), enemyMap = TestMap(1970);
         var hull = AddTestHull(ownMap, player, 1961);
         hull.combat.weaponsArmed = true;
@@ -347,6 +378,39 @@ internal static partial class Program
             new SpacePose(OrbitSphere.Move(own.pose.position, new Vector2(40f, 0f)), 0f));
         universe.objects.Add(friendly); universe.objects.Add(protectedTarget);
         hull.combat.avoidFriendlyFire = true;
+        using (new EngagementFixturePatch(editTerrain: true))
+        {
+            var remnantMap = TestMap(1984, 9);
+            var gunMap = TestMap(1986, 7);
+            var gunFrame = new MapSpaceObject(1986, gunMap,
+                new SpacePose(OrbitSphere.Move(own.pose.position, new Vector2(-100, 0)), 0));
+            var gunHull = AddTestHull(gunMap, player, 1987);
+            MoveCombatFixture(gunHull.parent, gunMap.Center);
+            universe.RegisterObject(gunFrame);
+            var remnant = new MapSpaceObject(1984, remnantMap,
+                new SpacePose(OrbitSphere.Move(gunFrame.pose.position, new Vector2(-14, 0)), 0));
+            universe.RegisterObject(remnant);
+            SetEngagementFoundation(remnantMap, new CellRect(3, 3, 3, 3), EngagementFoundation(), 1985);
+            Check(SubstructureOwnership.For(remnantMap).OwnerAt(remnantMap.Center) == 1985
+                && !ShipRegistry.AllShipsOnMap(remnantMap).Any(), "remnant has stamped deck but no registered ship");
+            var testGun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon {
+                projectileDef = projectileDef, intrinsicAimSkill = 12, topTurret = true, range = 60, fireArcDeg = 360 } };
+            AddFixtureComponents(gunHull.parent, testGun);
+            gunHull.combat.weaponsArmed = gunHull.combat.avoidFriendlyFire = true;
+            gunHull.combat.fireControlMode = ShipFireControlMode.Automatic;
+            var aim = CombatTarget.At(OrbitSphere.Move(gunFrame.pose.position, new Vector2(-30, 0)));
+            Check(aim.TryResolve(universe, out var resolved), "resolve firing point behind remnant");
+            var command = new WeaponControlCommand(aim, resolved, false, WeaponControlSource.Automatic);
+            remnant.faction = player;
+            int shots = universe.Projectiles.InFlightCount;
+            Check(!universe.Weapons.ApplyControl(testGun, gunFrame, command) && universe.Projectiles.InFlightCount == shots,
+                "automatic shot holds for friendly remnant");
+            remnant.faction = enemy;
+            Check(universe.Weapons.ApplyControl(testGun, gunFrame, command) && universe.Projectiles.InFlightCount == shots + 1,
+                "automatic shot fires through safety check for hostile remnant");
+            universe.UnregisterObject(remnant);
+            universe.UnregisterObject(gunFrame);
+        }
         hull.combat.fireControlMode = ShipFireControlMode.Automatic;
         Check(!ShipFireSafety.ClearAutomaticAllies(universe, hull.Vessel,
                 own.pose.position, protectedTarget.pose.position),

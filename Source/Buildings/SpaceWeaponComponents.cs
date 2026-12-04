@@ -29,18 +29,20 @@ namespace DeltaV
         }
 
         public static Vector2 MuzzleMapPoint(CompSpaceWeapon weapon)
-            => MuzzleMapPointAtAngle(weapon, null);
+            => !weapon.WeaponProps.acceleratorStarts.NullOrEmpty() && weapon.Layout.acceleration.muzzleMap is Vector2 exit
+                ? exit : MuzzleMapPointAtAngle(weapon, null);
 
         internal static Vector2 CasematePivotOffset(Thing thing)
-            => SpaceTransform.RotatePlacementOffset(thing.def.building.turretTopOffset, thing.Rotation);
+            => SpaceTransform.RotatePlacementOffset(thing.def.building?.turretTopOffset ?? Vector2.zero, thing.Rotation);
 
         internal static Vector2 MuzzleMapPointAtAngle(CompSpaceWeapon weapon, float? turretAngle)
         {
-            Vector2 center = FootprintCenter(weapon.parent) + SpaceTransform.RotatePlacementOffset(weapon.Mount.Offset, weapon.parent.Rotation);
-            if ((weapon.WeaponProps.topTurret || weapon.WeaponProps.casemate) && weapon.WeaponProps.turretMuzzleDistance > 0f
+            Vector2 center = FootprintCenter(weapon.parent)
+                + SpaceTransform.RotatePlacementOffset(weapon.Mount.Offset, weapon.parent.Rotation);
+            if (weapon.WeaponProps.turretMuzzleDistance > 0f
                 && weapon.Component<CompSpaceWeaponTraverse>() != null)
             {
-                if (weapon.WeaponProps.casemate) center += CasematePivotOffset(weapon.parent);
+                if (!weapon.WeaponProps.topTurret) center += CasematePivotOffset(weapon.parent);
                 return center + SpaceTransform.Rotate(Vector2.right, turretAngle ?? weapon.FacingAngle)
                     * weapon.WeaponProps.turretMuzzleDistance;
             }
@@ -91,10 +93,12 @@ namespace DeltaV
                 - ShipOrientation.AngleFromRot4(Rot4.North));
         }
 
+        internal void InitializeFacing() => currentAngle = ShipOrientation.AngleFromRot4(parent.Rotation);
+
         public override void PostSpawnSetup(bool respawningAfterLoad)
         {
             base.PostSpawnSetup(respawningAfterLoad);
-            if (!respawningAfterLoad) currentAngle = ShipOrientation.AngleFromRot4(parent.Rotation);
+            if (!respawningAfterLoad) InitializeFacing();
             ApplyToVanillaTop();
         }
 

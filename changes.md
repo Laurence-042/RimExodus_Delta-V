@@ -15,6 +15,14 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+- 待 1.7 Dev 验收：每座机库支持三架重型无人机。重机会按速度和转向能力提前从侧翼切入，在首个安全窗口投出一枚高爆弹，反推脱离后返库整备。舰炮从实际炮口检查前方净空，射线遇到已失去所属舰船的基架格时也能正常判定友军。
+  Awaiting 1.7 Dev verification. Each hangar supports three heavy drones. Drones begin turning in from the flank according to their speed and turning ability, drop one high-explosive bomb at the first clear shot, then reverse thrust and return to rearm. Guns check clearance from the muzzle and can identify friendly remnants after the owning ship is gone.
+
+- 待 1.7 Dev 验收：普通材料仓与弹头、装药仓共用建筑时，搬运工会按各仓的补给设置送入对应物资。
+  Awaiting 1.7 Dev verification. Haulers now refill material, projectile head, and propellant compartments on the same building according to each compartment’s settings.
+
+  Awaiting 1.7 Dev verification. The escort drone’s fixed gun now uses medium autocannon ballistics and firing rates, reaches 180 cells, and carries 75 rounds at full load.
+
 - 待 1.7 Dev 验收：执行「服从主舰」的从舰会按转移后的行为决定是否随主舰起降。舱外人员可以自主瞄准敌对舱外人员，人员队长阵亡后可选择接回直属队员。
   Awaiting 1.7 Dev verification. Followers use their resulting behavior state to decide whether to launch or dock with their leader. EVA personnel can target hostile EVA personnel, and players can reassign the direct followers of a fallen squad leader.
 

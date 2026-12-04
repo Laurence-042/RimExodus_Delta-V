@@ -35,7 +35,7 @@ namespace DeltaV
             ShipBase ship = Kind == CombatTargetKind.Ship ? ShipRegistry.ShipByIdentity(Ship) : null;
             if (Kind == CombatTargetKind.Ship
                 && (ship?.IsValid != true || !ship.HasActiveRepresentation)) return false;
-            SpaceObject container = Kind == CombatTargetKind.Ship ? universe.FrameOf(ship.Map)
+            SpaceObject container = Kind == CombatTargetKind.Ship ? universe.FrameForShip(ship)
                 : Kind == CombatTargetKind.Container ? universe.ObjectById(ObjectId) : null;
             if (container == null || container.map?.Disposed == true
                 || (ship != null || MapPoint.HasValue) && container.map == null) return false;
@@ -44,13 +44,13 @@ namespace DeltaV
             {
                 point = ship.HullCenter;
                 int systemId = SystemId;
-                Thing system = systemId == 0 ? null : universe.ShipStructure.For(ship.Map).Find(systemId);
+                Thing system = systemId == 0 || ship.Map == null ? null : universe.ShipStructure.For(ship.Map).Find(systemId);
                 if (system != null && (!system.Spawned || system.Destroyed || !ship.Contains(system))) system = null;
                 if (systemId != 0 && system == null) return false;
                 if (system != null) point = new Vector2(system.DrawPos.x, system.DrawPos.z);
             }
             SpacePose pose = point.HasValue ? SpaceTransform.RigidPointPose(container.pose,
-                SpaceTransform.MapToShipLocal(container.map, point.Value), ship?.FrameAngle ?? 0f) : container.pose;
+                SpaceCollision.TargetView.Of(container).ToLocal(point.Value), ship?.FrameAngle ?? 0f) : container.pose;
             result = new ResolvedCombatTarget(container, ship, pose);
             return true;
         }

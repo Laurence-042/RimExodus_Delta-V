@@ -75,29 +75,9 @@ namespace DeltaV
         /// <summary>非建筑船体的数值推进器布局；由共同结构缓存持有。</summary>
         internal virtual IEnumerable<ShipPhysics.Thruster> CreateVirtualThrusters() =>
             System.Array.Empty<ShipPhysics.Thruster>();
-        private Map weaponMap;
-        private int weaponVersion = -1;
-        private IReadOnlyList<CompSpaceWeapon> weapons = System.Array.Empty<CompSpaceWeapon>();
-        public IEnumerable<CompSpaceWeapon> Weapons
-        {
-            get
-            {
-                if (!IsValid) return System.Array.Empty<CompSpaceWeapon>();
-                if (GetType() == typeof(FoundationShip) && StructuralState is { } structure)
-                    return structure.InstalledWeapons;
-                if (GetType() == typeof(ShuttleShip)) return CompSpaceWeapon.On(((ShuttleShip)this).Hull.parent);
-                int revision = ShipStructureIndex.ReadRevision(Map, ShipStructureAspect.Membership
-                    | ShipStructureAspect.Footprint | ShipStructureAspect.Foundation | ShipStructureAspect.Primary
-                    | ShipStructureAspect.Ownership | ShipStructureAspect.Representation);
-                if (weaponMap != Map || weaponVersion != revision)
-                {
-                    weapons = CollectWeapons().Distinct().ToArray();
-                    weaponMap = Map;
-                    weaponVersion = revision;
-                }
-                return weapons;
-            }
-        }
+        private SpaceCollision.WeaponView weaponView;
+        public IEnumerable<CompSpaceWeapon> Weapons => weaponView.Read(this);
+        internal IEnumerable<CompSpaceWeapon> ReadProvidedWeapons() => CollectWeapons();
         protected abstract IEnumerable<CompSpaceWeapon> CollectWeapons();
         /// <summary>包含 Empty 格，以明确船体负责的区域；求交仍由 SpaceCollision 执行。</summary>
         public abstract IEnumerable<SpaceCollisionCell> CollisionCells { get; }

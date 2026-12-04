@@ -234,6 +234,9 @@ internal static partial class Program
         Map("drift-sync", "all", (u, p, e) => CheckDriftSync());
         Map("projectile-flight", "all projectile-only projectile-full-only", (u, p, e) => CheckProjectileFlight(u));
         Map("mapless-missile", "all projectile-full-only", (u, p, e) => CheckMaplessMissile(u));
+        Map("drone-hangar-workshop", "all", (u, p, e) => CheckDroneHangarWorkshop(p));
+        Map("heavy-drone-sortie", "all", (u,p,e) => CheckHeavyDroneSorties(u,p,e,false));
+        Map("heavy-drone-shield", "all", (u,p,e) => CheckHeavyDroneSorties(u,p,e,true));
         Map("boarding-breach", "all projectile-full-only", (u, p, e) => CheckBoardingBreach());
         Map("boarding-flight", "all projectile-full-only", (u, p, e) => CheckBoardingFlight(u, p));
         Map("feedback", "all drive-performance-only", (u, p, e) => CheckMotionFeedback(u));

@@ -2,8 +2,8 @@
 <Defs>
   <ThingDef ParentName="BuildingBase">
     <defName>DeltaV_EscortDrone</defName>
-    <label>carrier escort drone</label>
-    <description>An unmanned combat shuttle that launches from an open deck or moon pool. When built aboard a ship, it joins that ship's fleet and follows its orders. Use Release subcraft and Recall subcraft on the carrier to deploy and recover it. Load projectile heads and propellant directly into the hull to supply its built-in primary autocannon.</description>
+    <label>heavy strike drone</label>
+    <description>A hangar-built heavy drone. Carries one high-explosive bomb and returns to its berth to rearm.</description>
     <thingClass>Building</thingClass><size>(2,3)</size><rotatable>true</rotatable>
     <uiIconPath>Things/Building/Shuttle/EscortDrone</uiIconPath>
     <uiIconAngle>90</uiIconAngle>
@@ -16,12 +16,7 @@
     <passability>PassThroughOnly</passability><fillPercent>0.5</fillPercent>
     <terrainAffordanceNeeded>Light</terrainAffordanceNeeded><preventDroppingThingsOn>true</preventDroppingThingsOn>
     <hasInteractionCell>true</hasInteractionCell><interactionCellOffset>(0,0,-2)</interactionCellOffset>
-    <designationCategory>Odyssey</designationCategory><uiOrder>2603</uiOrder>
-    <statBases><MaxHitPoints>300</MaxHitPoints><Mass>80</Mass><Flammability>0.3</Flammability><WorkToBuild>24000</WorkToBuild></statBases>
-    <costList><Steel>160</Steel><Plasteel>45</Plasteel><ComponentIndustrial>5</ComponentIndustrial></costList>
-    <researchPrerequisites><li>OrbitalTech</li><li>Machining</li></researchPrerequisites>
-    <building><isInert>true</isInert><claimable>true</claimable></building>
-    <placeWorkers><li>PlaceWorker_NotUnderRoof</li></placeWorkers>
+    <statBases><MaxHitPoints>850</MaxHitPoints><Mass>80</Mass><Flammability>0.3</Flammability><WorkToBuild>24000</WorkToBuild></statBases>
     <comps>
       <li Class="DeltaV.CompProperties_LocalShuttle"/>
       <li Class="DeltaV.CompProperties_LocalLaunchable"><minFuelCost>0</minFuelCost><fuelPerTile>0</fuelPerTile><cooldownTicks>0</cooldownTicks></li>
@@ -40,25 +35,15 @@
       </li>
       <li Class="DeltaV.CompProperties_ShipCombatAI"/>
       <li Class="DeltaV.CompProperties_GunSupply">
-        <kind>Heads</kind><fuelCapacity>30</fuelCapacity><initialConfigurableTargetFuelLevel>30</initialConfigurableTargetFuelLevel>
-        <fuelFilter><thingDefs><li>DeltaV_SteelHead</li></thingDefs></fuelFilter><alternateHead>DeltaV_UraniumHead</alternateHead>
-      </li>
-      <li Class="DeltaV.CompProperties_GunSupply">
-        <kind>Propellant</kind><fuelCapacity>30</fuelCapacity><initialConfigurableTargetFuelLevel>30</initialConfigurableTargetFuelLevel>
-        <fuelFilter><thingDefs><li>DeltaV_Propellant</li></thingDefs></fuelFilter>
+        <kind>Heads</kind><fuelCapacity>1</fuelCapacity><initialFuelPercent>0</initialFuelPercent><initialConfigurableTargetFuelLevel>0</initialConfigurableTargetFuelLevel>
+        <fuelFilter><thingDefs><li>Shell_HighExplosive</li></thingDefs></fuelFilter>
       </li>
       <li Class="DeltaV.CompProperties_SpaceWeaponMagazine"><ammoPerShot>1</ammoPerShot><unitMass>1</unitMass></li>
       <li Class="DeltaV.CompProperties_SpaceWeapon">
         <defaultSalvoSet>Main</defaultSalvoSet><defaultGroupNumber>1</defaultGroupNumber>
-        <projectileDef>DeltaV_Projectile_Rapid</projectileDef>
-        <armorPiercingProjectileDef>DeltaV_Projectile_RapidUranium</armorPiercingProjectileDef>
-        <armorPiercingHeadDef>DeltaV_UraniumHead</armorPiercingHeadDef>
-        <armorPiercingUnitMass>1.5</armorPiercingUnitMass><armorPiercingPenetrationScale>1.5</armorPiercingPenetrationScale>
-        <topTurret>false</topTurret><fireArcDeg>20</fireArcDeg><muzzleOffset>(0,0.82)</muzzleOffset>
-        <range>100</range><baseSpreadDeg>2.2</baseSpreadDeg><cooldownTicks>12</cooldownTicks><muzzleFlashSize>0.45</muzzleFlashSize>
-      </li>
-      <li Class="DeltaV.CompProperties_WeaponTuning">
-        <chemical>true</chemical><coolingPerSecond>40</coolingPerSecond><heatCapacity>100</heatCapacity>
+        <projectileDef>DeltaV_Projectile_HeavyDroneBomb</projectileDef>
+        <topTurret>true</topTurret><fireArcDeg>360</fireArcDeg><intrinsicAimSkill>12</intrinsicAimSkill>
+        <range>24</range><baseSpreadDeg>0</baseSpreadDeg><muzzleOffset>(0,0)</muzzleOffset>
       </li>
     </comps>
   </ThingDef>

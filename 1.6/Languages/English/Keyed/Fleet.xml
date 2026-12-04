@@ -167,4 +167,11 @@
   <DeltaV_FleetCanShoot>Weapons currently able to fire</DeltaV_FleetCanShoot>
   <DeltaV_FleetCannotShoot>Weapons currently unable to fire</DeltaV_FleetCannotShoot>
   <DeltaV_FleetInvalidWeaponStatus>Invalid weapon group, round count or percentage.</DeltaV_FleetInvalidWeaponStatus>
+  <DeltaV_HangarBerths>Ready {0} / Deployed {1} / Servicing {2} / Vacant {3}</DeltaV_HangarBerths>
+  <DeltaV_HangarRelease>Launch hangar drones</DeltaV_HangarRelease>
+  <DeltaV_HangarRecall>Recall hangar drones</DeltaV_HangarRecall>
+  <DeltaV_HeavyDroneBerth>Berth {0} · {1} · Hull {2}/{3} · Bombs {4}</DeltaV_HeavyDroneBerth>
+  <DeltaV_DroneStateFlying>In flight</DeltaV_DroneStateFlying>
+  <DeltaV_DroneStateReady>Ready</DeltaV_DroneStateReady>
+  <DeltaV_DroneStateServicing>Servicing</DeltaV_DroneStateServicing>
 </LanguageData>

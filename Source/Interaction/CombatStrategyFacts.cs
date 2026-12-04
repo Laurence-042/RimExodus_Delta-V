@@ -89,7 +89,7 @@ namespace DeltaV
             CompSpaceWeapon weapon = null, SpacePose? ownPose = null, bool scoped = true)
         {
             SpacePose source = ownPose ?? SpaceTransform.RigidPointPose(own.pose,
-                SpaceTransform.MapToShipLocal(ship.Map, ship.HullCenter), 0f);
+                SpaceCollision.TargetView.Of(own).ToLocal(ship.HullCenter), 0f);
             Vector3 enemyPosition = default;
             float distance = float.NaN, enemyFire = float.NaN, firstImpact = float.NaN;
             if (enemy?.IsValid == true)
@@ -102,7 +102,7 @@ namespace DeltaV
                     enemyPosition = ShipRegistry.ShipPose(enemy).position;
                     distance = OrbitSphere.ArcCells(source.position, enemyPosition);
                     var threats = new List<CombatWeaponThreat>();
-                    CombatWeaponThreat.Capture(enemy, universe.FrameOf(enemy.Map), 3f, threats);
+                    CombatWeaponThreat.Capture(enemy, universe.FrameForShip(enemy), 3f, threats);
                     ownHalfExtents ??= CombatWeaponThreat.HullHalfExtents(ship);
                     foreach (CombatWeaponThreat threat in threats)
                     {
@@ -136,7 +136,7 @@ namespace DeltaV
             {
                 if (enemy?.IsValid != true) return false;
                 if (observedEnemy != enemy)
-                { observedEnemy = enemy; enemyObservation = new CombatStrategyFacts(universe, enemy, universe.FrameOf(enemy.Map)); }
+                { observedEnemy = enemy; enemyObservation = new CombatStrategyFacts(universe, enemy, universe.FrameForShip(enemy)); }
                 return criterion.Compare(enemyObservation.Context(scoped: false).Value(criterion.metric), retaining);
             }
             if (!equipment) return criterion.Compare(Context(enemy, weapon, pose, false).Value(criterion.metric), retaining);

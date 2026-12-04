@@ -246,13 +246,13 @@ namespace DeltaV
         }
 
         internal static bool HasBaseShotEnergy(CompSpaceWeapon weapon)
-            => weapon?.parent?.Spawned == true && weapon.QueryEnergy.Evaluate(weapon, false);
+            => weapon?.HasFlightMount == true && weapon.QueryEnergy.Evaluate(weapon, false);
 
         internal static bool TryPlanEnergy(CompSpaceWeapon weapon,
             out List<CompSpaceRailgun> active)
         {
             active = null;
-            if (weapon?.parent?.Spawned != true) return false;
+            if (weapon?.HasFlightMount != true) return false;
             bool ready = weapon.QueryEnergy.Evaluate(weapon);
             active = weapon.QueryEnergy.active;
             return ready;
@@ -295,12 +295,12 @@ namespace DeltaV
                 bool accelerated = layout.acceleration.segments.Count > 0;
                 if (forShot || accelerated) energy.Evaluate(weapon);
                 else energy.Clear();
-                Vector2 muzzle = layout.acceleration.muzzleMap ?? SpaceWeaponGeometry.MuzzleMapPoint(weapon);
+                Vector2 muzzle = SpaceWeaponGeometry.MuzzleMapPoint(weapon);
                 float mass = ProjectileMass(weapon, magazine);
                 float speed = AcceleratedSpeed(BaseSpeed(weapon, magazine, SpaceWeaponService.ProjectileSpeedOf(projectile)),
                     mass, energy.kineticEnergyBonus);
                 return new SpaceWeaponParameters(magazine,
-                    new WeaponAimInfo(SpaceTransform.MapPointToUniverse(container, weapon.parent.Map, muzzle),
+                    new WeaponAimInfo(SpaceCollision.TargetView.Of(container).BackendToUniverse(muzzle),
                         muzzle, projectile, speed, weapon.WeaponProps.minRange, weapon.EffectiveRange), energy, mass,
                     magazine?.RequiredHeads(weapon) ?? 0, weapon.RequiredPropellant, weapon.Tuning?.power ?? 1, weapon.Tuning?.ShotHeat ?? 0f,
                     weapon.Tuning?.CycleTicks ?? weapon.ShotInterval, magazine?.PenetrationScale(weapon) ?? 1f);
@@ -311,14 +311,31 @@ namespace DeltaV
         internal static SpaceWeaponParameters AtCurrentMuzzle(CompSpaceWeapon weapon, SpaceObject container,
             SpaceWeaponParameters parameters)
         {
-            if ((!weapon.WeaponProps.topTurret && !weapon.WeaponProps.casemate)
+            if (weapon.Component<CompSpaceWeaponTraverse>() == null
                 || weapon.WeaponProps.turretMuzzleDistance <= 0f
                 || weapon.Layout.acceleration.muzzleMap.HasValue) return parameters;
             Vector2 muzzle = SpaceWeaponGeometry.MuzzleMapPoint(weapon);
             WeaponAimInfo info = parameters.aim;
             return new SpaceWeaponParameters(parameters.magazine,
-                new WeaponAimInfo(SpaceTransform.MapPointToUniverse(container, weapon.parent.Map, muzzle),
+                new WeaponAimInfo(SpaceCollision.TargetView.Of(container).BackendToUniverse(muzzle),
                     muzzle, info.Projectile, info.Speed, info.MinRange, info.Range), parameters.energy, parameters.mass, parameters.heads, parameters.charge, parameters.power, parameters.shotHeat, parameters.cycleTicks, parameters.penetrationScale);
+        }
+
+        internal static FixedWeaponAim? SolveFixedAim(ShipBase ship, SpaceObject own, SpacePose self,
+            CompSpaceWeapon weapon, CombatTarget target, SpacePose targetPose, int tick)
+        {
+            var info = Read(weapon, own, weapon.QueryEnergy, true).aim;
+            if (info.Projectile == null || info.Guided || !TryAim(info, own.pose, targetPose, out var point)) return null;
+
+            // Rotate the offset muzzle around the hull center until its bore passes through the same intercept.
+            Vector2 toPoint = SpaceCollision.TargetView.Of(own).UniverseToBackend(point) - ship.HullCenter;
+            float axis = ShipOrientation.AngleFromRot4(weapon.parent.Rotation);
+            Vector2 muzzle = SpaceTransform.RotateInverse(info.MuzzleMap - ship.HullCenter, axis);
+            float forwardSquared = toPoint.sqrMagnitude - muzzle.y * muzzle.y;
+            if (forwardSquared <= 0f || Mathf.Sqrt(forwardSquared) <= muzzle.x) return null;
+            float yaw = self.angle + Mathf.Atan2(toPoint.y, toPoint.x) - axis
+                - Mathf.Atan2(muzzle.y, Mathf.Sqrt(forwardSquared));
+            return new FixedWeaponAim(weapon, target, point, SpaceTransform.WrapAngle(yaw), tick, info);
         }
 
         internal static bool TryAim(WeaponAimInfo info, SpacePose source, SpacePose target, out Vector3 point)

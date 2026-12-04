@@ -29,8 +29,9 @@ namespace DeltaV
         {
             bool coordinated = fleetAttack != null;
             universe.Performance.engagementStarted++;
+            var ownFrame = universe.FrameForShip(ship);
             var enemies = universe.objects.SelectMany(frame => ShipFireControl.Candidates(ship,
-                universe.FrameOf(ship.Map), frame)).OrderBy(s => OrbitSphere.ArcCells(self.position,
+                ownFrame, frame)).OrderBy(s => OrbitSphere.ArcCells(self.position,
                     ShipRegistry.ShipPose(s).position)).Take(64).ToList();
             var defender = target; defender.angle -= enemy.FrameAngle;
             var evaluator = new CombatEngagementEvaluation(universe, ship, enemy, defender, enemies,
@@ -115,7 +116,7 @@ namespace DeltaV
             var candidates = new List<EngagementCandidate>();
             var legacyThreats = new List<CombatWeaponThreat>();
             if (rule.maneuverCurves?.incoming != null || rule.maneuverCurves?.projectileSeconds != null)
-                foreach (var other in enemies) CombatWeaponThreat.Capture(other, universe.FrameOf(other.Map), 3, legacyThreats);
+                foreach (var other in enemies) CombatWeaponThreat.Capture(other, universe.FrameForShip(other), 3, legacyThreats);
             float LegacyScore(ref CombatAttackPose pose, SpacePose state)
             {
                 var curves = rule.maneuverCurves;
@@ -224,7 +225,7 @@ namespace DeltaV
             {
                 var action = EngagementAction(self, target, candidate.pose, candidate.phase, drive, settings);
                 var reference = CombatFlightPlanner.Plan(self, target, action, drive, Verse.Find.TickManager.TicksGame);
-                reference.localAnchor = SpaceTransform.MapToShipLocal(ship.Map, ship.HullCenter);
+                reference.localAnchor = SpaceCollision.TargetView.Of(ownFrame).ToLocal(ship.HullCenter);
                 if (RouteClear(ship, reference, out _, out _))
                 {
                     candidate.value = evaluator.Refine(candidate.state, candidate.value);
@@ -252,8 +253,11 @@ namespace DeltaV
                         var gun = weapons.FirstOrDefault(w => w.source == fixedGun);
                         muzzle = SpaceTransform.UniverseToShipLocal(target, SpaceTransform.ShipLocalToUniverse(candidate.state, gun.muzzle));
                         if (candidate.value.fixedAimPart is Verse.Thing part)
-                            aim = SpaceTransform.UniverseToShipLocal(target, SpaceTransform.MapPointToUniverse(universe.FrameOf(enemy.Map),
-                                enemy.Map, new Vector2(part.DrawPos.x, part.DrawPos.z)));
+                        {
+                            var view = SpaceCollision.TargetView.Of(universe.FrameForShip(enemy));
+                            aim = SpaceTransform.UniverseToShipLocal(target, view.BackendToUniverse(
+                                SpaceCollision.RayQuery.PartPosition(view, part)));
+                        }
                     }
                     candidate.lane = new FleetPlanner.FiringLane(center, ownHalf.magnitude, muzzle, candidate.attack ? aim : center);
                 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -8,6 +9,37 @@ namespace DeltaV
 {
     public static partial class SpaceCollision
     {
+        internal struct WeaponView
+        {
+            private Map cachedMap;
+            private int cachedRevision;
+            private CompSpaceWeapon[] cached;
+
+            internal IEnumerable<CompSpaceWeapon> Read(ShipBase ship)
+            {
+                if (!ship.IsValid) return Array.Empty<CompSpaceWeapon>();
+                if (ship.GetType() == typeof(FoundationShip) && ship.StructuralState is { } structure)
+                    return structure.InstalledWeapons;
+                if (ship.GetType() == typeof(ShuttleShip)) return CompSpaceWeapon.On(((ShuttleShip)ship).Hull.parent);
+                if (ship.Map == null)
+                {
+                    var view = TargetView.Of(Current.Game?.GetComponent<UniverseManager>()?.FrameForShip(ship));
+                    return view.HasEntity && view.entity == ship.Anchor && view.entity is ThingWithComps body
+                        ? CompSpaceWeapon.On(body) : ship.ReadProvidedWeapons();
+                }
+                int revision = ShipStructureIndex.ReadRevision(ship.Map, ShipStructureAspect.Membership
+                    | ShipStructureAspect.Footprint | ShipStructureAspect.Foundation | ShipStructureAspect.Primary
+                    | ShipStructureAspect.Ownership | ShipStructureAspect.Representation);
+                if (cachedMap != ship.Map || cachedRevision != revision)
+                {
+                    cached = ship.ReadProvidedWeapons().Distinct().ToArray();
+                    cachedMap = ship.Map;
+                    cachedRevision = revision;
+                }
+                return cached;
+            }
+        }
+
         // A disposable view of the real representation, never a second structure or pose authority.
         internal readonly struct TargetView
         {
@@ -46,6 +78,17 @@ namespace DeltaV
                     ? entity != null && !entity.Destroyed && (map == null || entity.Spawned && entity.Map == map)
                     : map != null && !map.Disposed);
             internal bool HasEntity => Valid && entityBacked;
+
+            internal bool BelongsTo(DriveSubject ship, RayContact hit)
+            {
+                if (hit.building != null)
+                {
+                    ShipBase member = ShipRegistry.ShipOf(hit.building);
+                    if (member.IsValid) return member.Identity == ship;
+                }
+                return map != null && hit.cell.IsValid && ship.kind == DriveSubjectKind.Foundation
+                    && SubstructureOwnership.TryGet(map)?.OwnerAt(hit.cell) == ship.key;
+            }
             internal bool HasRigidStructure => Valid && map != null && !entityBacked;
             internal bool CanHullContact => HasRigidStructure && !owner.projectileRoleOverride && !owner.IsScattered;
             internal Vector2 ToLocal(Vector2 backendPoint) => map != null
@@ -53,6 +96,8 @@ namespace DeltaV
             internal Vector2 ToBackend(Vector2 localPoint) => map != null
                 ? SpaceTransform.ShipLocalToMap(map, localPoint) : localPoint;
             internal Vector3 ToUniverse(Vector2 localPoint) => SpaceTransform.ShipLocalToUniverse(pose, localPoint);
+            internal Vector3 BackendToUniverse(Vector2 point) => ToUniverse(ToLocal(point));
+            internal Vector2 UniverseToBackend(Vector3 point) => ToBackend(FromUniverse(point));
             internal Vector2 FromUniverse(Vector3 point) => SpaceTransform.UniverseToShipLocal(pose, point);
             internal Vector2 DirectionToUniverse(Vector2 point, Vector2 direction) =>
                 SpaceTransform.ShipDirectionToUniverseTangent(pose, point, direction);

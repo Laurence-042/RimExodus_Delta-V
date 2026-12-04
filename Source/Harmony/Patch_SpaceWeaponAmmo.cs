@@ -13,12 +13,18 @@ namespace DeltaV
         private static bool Prefix(Pawn pawn, Thing t, bool forced, ref bool __result)
         {
             if (t.TryGetComp<CompGunSupply>() == null) return true;
+            if (t.TryGetComp<CompRefuelable>().Props.atomicFueling) return true;
             __result = GunSupplyUtility.FindSupply(pawn, t, forced) != null;
             return false;
         }
 
         private static void Postfix(Pawn pawn, Thing t, bool forced, ref bool __result)
         {
+            if (!__result && t.TryGetComp<CompGunSupply>() != null && t.TryGetComp<CompRefuelable>().Props.atomicFueling)
+            {
+                __result = GunSupplyUtility.FindSupply(pawn, t, forced) != null;
+                return;
+            }
             if (__result || t.TryGetComp<CompAfterburnerTank>() == null
                 || t.TryGetComp<CompInteractable>() is CompInteractable { OnCooldown: true } interactable
                     && interactable.Props.cooldownPreventsRefuel) return;
@@ -31,15 +37,25 @@ namespace DeltaV
     {
         private static bool Prefix(Pawn pawn, Thing t, bool forced, ref Job __result)
         {
+            if (t.TryGetComp<CompGunSupply>() != null)
+            {
+                var first = t.TryGetComp<CompRefuelable>();
+                if (first.Props.atomicFueling && GunSupplyUtility.CanLoad(first, forced))
+                {
+                    int count = first.GetFuelCountToFullyRefuel();
+                    if (RefuelWorkGiverUtility.FindEnoughReservableThings(pawn, t.Position, new IntRange(count, count),
+                        item => first.Props.fuelFilter.Allows(item)) != null) return true;
+                }
+                __result = GunSupplyUtility.RefuelJob(pawn, t, forced);
+                return false;
+            }
             if (t.TryGetComp<CompAfterburnerTank>() != null)
             {
                 if (GunSupplyUtility.CanLoad(t.TryGetComp<CompRefuelable>(), forced)) return true;
                 __result = GunSupplyUtility.RefuelJob(pawn, t, forced, afterburner: true);
                 return __result == null;
             }
-            if (t.TryGetComp<CompGunSupply>() == null) return true;
-            __result = GunSupplyUtility.RefuelJob(pawn, t, forced);
-            return false;
+            return true;
         }
     }
 

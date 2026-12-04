@@ -140,7 +140,7 @@ namespace DeltaV
         {
             distance = 0f;
             if (attacker?.IsValid != true || attacker.Faction == null || own == null || container == null
-                || container == own || container.map == null || container.map.Disposed
+                || container == own || container.map?.Disposed == true || container.map == null
                 || container.baseTag == SpaceObjectTag.Projectile || !container.HasTag(SpaceObjectTag.Ship)
                 || member?.IsValid != true || !attacker.CanTargetInCombat(member, container)
                 || member.Map != container.map || member.Faction == null
@@ -514,7 +514,7 @@ namespace DeltaV
         }
 
         private bool WeaponBelongsHere(CompSpaceWeapon weapon, SpaceObject container) =>
-            weapon.parent.Spawned && !weapon.parent.Destroyed
+            weapon.HasFlightMount
             && weapon.OwnerShip.Identity == ownerId && weapon.Container == container;
 
         internal IReadOnlyList<SpaceObject> CollectInterceptionCandidates(ShipBase ship, SpaceObject container)
@@ -639,7 +639,7 @@ namespace DeltaV
         internal IReadOnlyList<Vector3> LeadPoints(ShipBase ship, HashSet<Map> dependencies = null)
         {
             leadPoints.Clear(); uniqueLeadPoints.Clear(); aimCapabilities.Clear();
-            SpaceObject own = ship.IsValid ? universe.FrameOf(ship.Map) : null;
+            SpaceObject own = ship.IsValid ? universe.FrameForShip(ship) : null;
             if (own == null) return leadPoints;
             dependencies?.Add(ship.Map);
             Vector3 shooterPosition = ShipRegistry.ShipPose(ship).position;
@@ -727,13 +727,13 @@ namespace DeltaV
                 || !weapon.AcceptsPointDefenseTarget(target)) return false;
             distance = OrbitSphere.Offset(muzzle, target.pose.position).magnitude - SpaceCollision.BoundsRadiusOf(target);
             if (distance < weapon.WeaponProps.minRange || distance > weapon.EffectiveRange) return false;
-            if (weapon.WeaponProps.casemate || weapon.coverage.fixedDirection
+            if (!weapon.WeaponProps.topTurret || weapon.coverage.fixedDirection
                 || weapon.coverage.arc < 360f || weapon.coverage.direction != 0f)
             {
                 var info = SpaceWeaponService.AimInfo(weapon, weapon.Container);
                 return SpaceWeaponBallistics.TryAim(info, weapon.Container.pose, target.pose, out var lead)
                     && weapon.Covers(weapon.Container, lead, info.Muzzle)
-                    && (!weapon.WeaponProps.casemate || ShipFireSafety.HasClearAimPath(weapon, weapon.Container, lead));
+                    && ShipFireSafety.HasClearAimPath(weapon, weapon.Container, lead);
             }
             return true;
         }

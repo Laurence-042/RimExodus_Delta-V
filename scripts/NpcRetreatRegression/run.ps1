@@ -107,14 +107,16 @@ if ($Mothership -in @('All','Crossover')) {
 '@ @'
             if (!OfflineSkipObservations)
             {
-                ownShot = new CombatDamageForecast(universe.FrameOf(own.Map), own);
-                enemyShot = new CombatDamageForecast(universe.FrameOf(enemy.Map), enemy);
+                ownShot = new CombatDamageForecast(universe.FrameForShip(own), own);
+                enemyShot = new CombatDamageForecast(universe.FrameForShip(enemy), enemy);
             }
 '@
+    $evaluation = $evaluation.Replace('universe.FrameOf(ship.Map)', 'universe.FrameForShip(ship)')
+    $evaluation = $evaluation.Replace('SpaceWeaponShot.HasClearCasemateAim', 'ShipFireSafety.HasClearDirectedPath')
     $evaluation = Patch-OfflineCopy $evaluation '                if (!weapon.WeaponProps.casemate) return true;' @'
                 selected = part;
                 selectedEndpoint = endpoint;
-                if (!weapon.WeaponProps.casemate) return true;
+                if (weapon.WeaponProps.topTurret) return true;
 '@
     $evaluation = Patch-OfflineCopy $evaluation '            forecast.ResetShot();' @'
             if (OfflineApproximate != null)

@@ -134,27 +134,16 @@ namespace DeltaV
                 return null;
             }
             using var timing = universe.Performance.Measure(PerformanceStage.WeaponAim);
-            var info = SpaceWeaponBallistics.Read(weapon, own, weapon.QueryEnergy, true).aim;
-            if (info.Projectile == null || info.Guided
-                || !SpaceWeaponBallistics.TryAim(info, own.pose, resolved.Pose, out var point)) return null;
-
-            // Rotate the offset muzzle around the hull center until its bore passes through the same intercept.
-            Vector2 toPoint = SpaceTransform.UniverseToMapPoint(own, ship.Map, point) - ship.HullCenter;
-            float axis = ShipOrientation.AngleFromRot4(weapon.parent.Rotation);
-            Vector2 muzzle = SpaceTransform.RotateInverse(info.MuzzleMap - ship.HullCenter, axis);
-            float forwardSquared = toPoint.sqrMagnitude - muzzle.y * muzzle.y;
-            if (forwardSquared <= 0f || Mathf.Sqrt(forwardSquared) <= muzzle.x) return null;
-            float yaw = self.angle + Mathf.Atan2(toPoint.y, toPoint.x) - axis
-                - Mathf.Atan2(muzzle.y, Mathf.Sqrt(forwardSquared));
-            return new FixedWeaponAim(weapon, fixedAimTarget, point, SpaceTransform.WrapAngle(yaw), now, info);
+            return SpaceWeaponBallistics.SolveFixedAim(ship, own, self, weapon, fixedAimTarget, resolved.Pose, now);
         }
+
 
         private bool SampleTarget(out SpacePose pose)
         {
             pose = default;
             ShipBase ship = ShipRegistry.ShipByIdentity(ownerId);
             if (ship?.IsValid != true || !anchorTarget.TryResolve(universe, out var resolved)
-                || !ShipFireControl.CandidateValid(ship, universe.FrameOf(ship.Map),
+                || !ShipFireControl.CandidateValid(ship, universe.FrameForShip(ship),
                     resolved.Container, resolved.Ship)) return false;
             pose = resolved.Pose;
             return true;

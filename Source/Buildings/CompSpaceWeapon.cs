@@ -57,7 +57,6 @@ namespace DeltaV
 
         /// <summary>固定为自动点防御，不提供齐射模式。</summary>
         public bool pointDefenseOnly;
-        public bool casemate;
         public int projectilesPerShot = 1;
         public float projectileFanHalfAngle;
         public SpaceObjectTag defaultPdTargets = SpaceObjectTag.Projectile | SpaceObjectTag.Shuttle;
@@ -130,8 +129,6 @@ namespace DeltaV
 
         public List<ThingDef> allowedAcceleratorDefs = new List<ThingDef>();
 
-        /// <summary>该低位／固定轴武器可能被自身结构遮挡，服从整船误射保护设置。</summary>
-        public bool requireHullClearance;
 
         /// <summary>自动火控发射方向与目标方向允许的最大夹角（度）。</summary>
         public float defaultFireDeviationDeg = 3f;
@@ -309,6 +306,7 @@ namespace DeltaV
         public UniverseManager Universe => Current.Game?.GetComponent<UniverseManager>();
 
         /// <summary>武器所在图的承载容器（非太空图为 null = 太空射击不适用）。</summary>
+        internal bool HasFlightMount => parent != null && !parent.Destroyed && parent.Spawned;
         public SpaceObject Container => parent?.Map != null ? Universe?.FrameOf(parent.Map) : null;
 
         /// <summary>武器挂载朝向的地图帧角（射界基准 = 建筑朝向）。</summary>
@@ -477,6 +475,22 @@ namespace DeltaV
             ClearRuntimeModel();
             base.PostSpawnSetup(respawningAfterLoad);
             nativeAdapted = AutoSpaceWeaponTurretBridge.IsNativeAdapted(parent.def);
+            InitializeMountSettings();
+            Universe?.Weapons?.RegisterWeapon(this);
+            Universe?.Weapons?.QueuePower(this);
+            int ownerId = SpaceWeaponGeometry.OwnerIdOf(parent);
+            CompDeltaVPilotConsole primary = ShipRegistry.MainConsoleForOwner(parent.Map, ownerId);
+            bool modeChanged = primary?.operationalMode == ShipOperationalMode.Ground
+                && SetEngagementMode(SpaceWeaponEngagementMode.Ground);
+            if (!modeChanged && SpaceModeEnabled && parent is Building_Turret turret
+                && AutoSpaceWeaponTurretBridge.IsAdapted(turret))
+                AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(this);
+            if (respawningAfterLoad) return;
+            Universe?.Controls?.NotifyGunnerAvailabilityChanged(parent.Map);
+        }
+
+        internal void InitializeMountSettings()
+        {
             if (!configurationInitialized)
             {
                 salvoSet = WeaponProps.defaultSalvoSet;
@@ -490,17 +504,6 @@ namespace DeltaV
                 manualFireDeviationDeg = Mathf.Clamp(WeaponProps.ManualFireDeviationDefault, 0f, 180f);
                 alignmentConfigurationInitialized = true;
             }
-            Universe?.Weapons?.RegisterWeapon(this);
-            Universe?.Weapons?.QueuePower(this);
-            int ownerId = SpaceWeaponGeometry.OwnerIdOf(parent);
-            CompDeltaVPilotConsole primary = ShipRegistry.MainConsoleForOwner(parent.Map, ownerId);
-            bool modeChanged = primary?.operationalMode == ShipOperationalMode.Ground
-                && SetEngagementMode(SpaceWeaponEngagementMode.Ground);
-            if (!modeChanged && SpaceModeEnabled && parent is Building_Turret turret
-                && AutoSpaceWeaponTurretBridge.IsAdapted(turret))
-                AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(this);
-            if (respawningAfterLoad) return;
-            Universe?.Controls?.NotifyGunnerAvailabilityChanged(parent.Map);
         }
 
         public override void PostDeSpawn(Map map, DestroyMode mode = DestroyMode.Vanish)

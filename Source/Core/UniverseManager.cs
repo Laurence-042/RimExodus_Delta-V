@@ -33,6 +33,8 @@ namespace DeltaV
         public List<SpaceObject> objects = new List<SpaceObject>();
 
         [NonSerialized] private Dictionary<int, SpaceObject> objectById;
+        internal SpaceObject FrameForShip(ShipBase ship) =>
+            ship?.Map is Map map ? FrameOf(map) : null;
         [NonSerialized] private Dictionary<Map, SpaceObject> objectByMap;
 
         /// <summary>
@@ -188,7 +190,7 @@ namespace DeltaV
         [NonSerialized] private CombatProtectionTable combatProtection;
         internal CombatProtectionTable Protection => combatProtection ??= new CombatProtectionTable();
         internal CombatProtectionTable.Receiver ProtectionFor(ShipBase ship) =>
-            Protection.For(ship, FrameOf(ship.Map), FoundationTopology);
+            Protection.For(ship, FrameForShip(ship), FoundationTopology);
         internal void NotifyProtectionHealth(Map map, Thing thing, int before)
         {
             if (thing is Building building) shipStructure?.NotifyHealth(map, building, before);
@@ -922,6 +924,9 @@ namespace DeltaV
             objectById = null;
             objectByMap = null;
             ResetRuntimeServices();
+            foreach (var map in Find.Maps)
+                foreach (var building in map.listerThings.ThingsOfDef(DefDatabase<ThingDef>.GetNamed("DeltaV_DroneHangar")))
+                    if (building.TryGetComp<CompDroneHangar>() is { } hangar) FleetDrones.Register(hangar);
             DamageSources.Resume();
             pocketHostService?.Reset();
             OrbitSphere.ClearCache();

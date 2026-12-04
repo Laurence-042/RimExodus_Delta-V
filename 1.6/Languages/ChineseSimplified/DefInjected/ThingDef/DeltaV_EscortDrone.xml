@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LanguageData>
-  <DeltaV_EscortDrone.label>舰载护航无人机</DeltaV_EscortDrone.label>
-  <DeltaV_EscortDrone.description>从露天甲板或月池起降的无人战斗艇。在舰上建成时自动编入并服从母舰。母舰可用“释放子舰”和“回收子舰”指挥它出击和返航。内置速射炮编入主组，弹头和装药直接补给机体。</DeltaV_EscortDrone.description>
+  <DeltaV_EscortDrone.label>重型攻击无人机</DeltaV_EscortDrone.label>
+  <DeltaV_EscortDrone.description>机库制造的重型无人艇。携带一发高爆弹，沿母舰指定的方位接敌，投弹后脱离并返回原机库装弹。</DeltaV_EscortDrone.description>
+  <DeltaV_Projectile_HeavyDroneBomb.label>重型高爆弹</DeltaV_Projectile_HeavyDroneBomb.label>
 </LanguageData>

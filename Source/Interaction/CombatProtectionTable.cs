@@ -16,6 +16,7 @@ namespace DeltaV
 
         internal Receiver For(ShipBase ship, SpaceObject frame, FoundationTopologyService topology)
         {
+            if (ship.Map == null) return new Receiver(this, ship, frame, default);
             if (!maps.TryGetValue(ship.Map, out var ships))
                 maps.Add(ship.Map, ships = new Dictionary<DriveSubject, Receiver>());
             var structure = ship.StructuralState;
@@ -91,7 +92,6 @@ namespace DeltaV
         internal sealed class Receiver : IDisposable
         {
             private readonly CombatProtectionTable owner;
-            private readonly Map map;
             private readonly SpaceCollision.RayQuery ray;
             private readonly Vector2 hullCenter;
             private readonly ShipFireControl.ExternalTargets targets;
@@ -111,12 +111,14 @@ namespace DeltaV
                 Revision = revision;
                 Frame = frame;
                 Representation = frame?.RepresentationVersion;
-                map = ship.Map;
                 hullCenter = ship.HullCenter;
                 ray = new SpaceCollision.RayQuery(frame, ship, collectCover: false);
                 GuardDefinitions = ray.GuardDefinitions().Distinct().ToArray();
-                targets = new ShipFireControl.ExternalTargets(ship);
+                targets = ship.Map != null ? new ShipFireControl.ExternalTargets(ship)
+                    : ray.HasEntity ? new ShipFireControl.ExternalTargets(ray.ObservedParts(ship))
+                    : new ShipFireControl.ExternalTargets();
                 CriticalTotal = 5 * targets.weapons.Count + 4 * targets.propulsion.Count;
+                if (ship.Map == null) return;
                 structureChanges = ship.StructuralState?.Watch(ShipStructureAspect.Health, batch =>
                 {
                     using var timing = DeltaVPerformanceProbe.MeasureCurrent(PerformanceStage.EngagementProtectionUpdate);
@@ -130,18 +132,12 @@ namespace DeltaV
             {
                 return targets.weapons.Concat(targets.propulsion)
                     .Where(part => !part.Destroyed)
-                    .OrderBy(part => (MapPosition(part) - hullCenter - source).sqrMagnitude)
+                    .OrderBy(part => (ray.PartPosition(part) - hullCenter - source).sqrMagnitude)
                     .ThenBy(part => part.thingIDNumber).Take(6)
                     .OrderBy(part => targets.propulsion.Contains(part) != (priority == CombatPart.Propulsion))
                     .ThenBy(part => part.thingIDNumber)
-                    .Select(part => new AimTarget(part, MapPosition(part) - hullCenter))
+                    .Select(part => new AimTarget(part, ray.PartPosition(part) - hullCenter))
                     .Concat(new[] { new AimTarget(null, Vector2.zero) }).ToArray();
-            }
-
-            private static Vector2 MapPosition(Thing part)
-            {
-                var draw = part.DrawPos;
-                return new Vector2(draw.x, draw.z);
             }
 
             internal int CriticalWeight(Thing target) => targets.propulsion.Contains(target) ? 4 : 5;
@@ -159,7 +155,7 @@ namespace DeltaV
                 paths.Add(key, path);
                 Vector2 incoming = new Vector2(Mathf.Cos(sector * SectorAngle), Mathf.Sin(sector * SectorAngle));
                 if (sector % 8 == 0) incoming = new Vector2(Mathf.Round(incoming.x), Mathf.Round(incoming.y));
-                Vector2 endpoint = target == null ? hullCenter : MapPosition(target);
+                Vector2 endpoint = target == null ? hullCenter : ray.PartPosition(target);
                 var seen = new HashSet<Thing>();
                 ray.ScanProtection(endpoint, incoming, (_, building, foundation) =>
                 {

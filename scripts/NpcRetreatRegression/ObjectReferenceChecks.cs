@@ -93,7 +93,7 @@ internal static partial class Program
         Check(ShipStatusPanel.TryGetSelectedShip(map, out ShipBase selected) && selected.Identity == singleBuilding.Identity,
             "sidebar selection resolves the typed ship identity");
         var weapon = new CompSpaceWeapon { parent = hull.parent,
-            props = new CompProperties_SpaceWeapon { requireHullClearance = true } };
+            props = new CompProperties_SpaceWeapon { topTurret = false } };
         ((List<ThingComp>)typeof(ThingWithComps).GetField("comps", Private).GetValue(hull.parent)).Add(weapon);
         Check(weapon.OwnerShip.Identity == singleBuilding.Identity
             && SpaceWeaponService.WeaponsOn(singleBuilding).Contains(weapon)

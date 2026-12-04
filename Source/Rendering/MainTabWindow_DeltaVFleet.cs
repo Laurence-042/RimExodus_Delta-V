@@ -183,7 +183,10 @@ namespace DeltaV
             }
             bool editable = node.Facts.Faction == Faction.OfPlayer;
             Rect viewport = new Rect(inner.x, inner.y, inner.width, inner.height);
-            Rect view = new Rect(0f, 0f, viewport.width - 16f, 720f);
+            var hangars = universe.FleetDrones.HangarsOf(node.Subject).OrderBy(h => h.parent.thingIDNumber).ToList();
+            float width = viewport.width - 16f;
+            var hangarLabels = hangars.Select(h => h.parent.LabelCap + " " + h.parent.Position + "\n" + h.CompInspectStringExtra()).ToList();
+            Rect view = new Rect(0f, 0f, width, 720f + hangarLabels.Sum(label => Text.CalcHeight(label, width) + 8f));
             Widgets.BeginScrollView(viewport, ref detailScroll, view);
             float y = 0f;
             Text.Font = GameFont.Medium;
@@ -251,6 +254,13 @@ namespace DeltaV
             if (!node.IsRoot && Widgets.ButtonText(new Rect(0f, y, view.width, 32f),
                 "DeltaV_FleetDetach".Translate(), active: editable))
                 Report(service.Detach(node.Facts.Faction, node.Subject));
+            y += 42f;
+            foreach (var label in hangarLabels)
+            {
+                float height = Text.CalcHeight(label, width);
+                Widgets.Label(new Rect(0f, y, width, height), label);
+                y += height + 8f;
+            }
             Widgets.EndScrollView();
         }
 

@@ -28,7 +28,7 @@ namespace DeltaV
         public static DriveSubject Of(Ship ship) => Of(PilotTarget.Of(ship));
         public static DriveSubject Of(ShipBase ship) => Of(PilotTarget.Of(ship));
         public static DriveSubject Of(PilotTarget target) => !target.IsValid ? default
-            : new DriveSubject(Current.Game?.GetComponent<UniverseManager>()?.FrameOf(target.Map)?.objectId ?? 0,
+            : new DriveSubject(Current.Game?.GetComponent<UniverseManager>()?.FrameForShip(target.Vessel)?.objectId ?? 0,
                 target.Identity.key, target.Identity.kind);
         public SpaceObject Resolve(UniverseManager universe)
         {
@@ -36,7 +36,7 @@ namespace DeltaV
             if (current?.TryGetDrive(this, out _) == true) return current;
             // 船分离会换容器；ownerId 只查船，再经真实 Map 查询容器。
             ShipBase ship = ShipRegistry.ShipByIdentity(this);
-            SpaceObject frame = ship != null ? universe?.FrameOf(ship.Map) : null;
+            SpaceObject frame = universe?.FrameForShip(ship);
             return ship?.CanDriveIn(frame) == true ? frame : null;
         }
         public bool Equals(DriveSubject other) => key == other.key && kind == other.kind;

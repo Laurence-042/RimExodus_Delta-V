@@ -151,6 +151,15 @@ namespace DeltaV
         internal FleetCommandService(UniverseManager universe)
         {
             this.universe = universe ?? throw new ArgumentNullException(nameof(universe));
+            universe.FleetEvents.Subscribe(FleetEventKind.ReleaseRequested, evt =>
+            {
+                if (evt.target.key > 0) return;
+                foreach (var hangar in universe.FleetDrones.HangarsOf(evt.subject)) hangar.Release();
+            });
+            universe.FleetEvents.Subscribe(FleetEventKind.RecallRequested, evt =>
+            {
+                foreach (var hangar in universe.FleetDrones.HangarsOf(evt.subject)) hangar.Recall();
+            });
         }
 
         internal bool Any => parents.Count > 0;

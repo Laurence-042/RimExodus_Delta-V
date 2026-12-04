@@ -1612,7 +1612,9 @@ internal static partial class Program
                 Add(6 + i, 5, 500, sp, segment); segments.Add(segment);
             }
             // Energy fixture supplies a known topology; spatial connection discovery is covered separately.
-            weapon.Layout.acceleration.segments.AddRange(segments);
+            wp.acceleratorStarts.Add(IntVec3.North);
+            var segmentExit = SpaceWeaponGeometry.FootprintCenter(segments[2].parent) + Vector2.right;
+            Set(weapon.Layout, "acceleration", new SpaceWeaponAccelerationSolution(3 * rp.kineticEnergyBonus, segmentExit, segments));
             foreach (var segment in segments)
                 weapon.Layout.segmentAttachments.Add(segment, new List<ThingWithComps>());
             var energy = new SpaceWeaponEnergy();
@@ -1657,6 +1659,8 @@ internal static partial class Program
                         suffix + " heavier rail projectile gets the same energy and a lower speed");
                     rail.GetCompProperties<CompProperties_SpaceProjectile>().mass = massForPreview;
                     Check(preview.Speed == firing.Speed && preview.MuzzleMap == firing.MuzzleMap
+                        && preview.MuzzleMap == SpaceWeaponGeometry.MuzzleMapPoint(weapon)
+                        && preview.MuzzleMap == weapon.Layout.acceleration.muzzleMap
                         && previewPoint == firingPoint && battery.StoredEnergy == charge,
                         suffix + " automatic and preview parameters agree without spending at charge " + charge);
                 }

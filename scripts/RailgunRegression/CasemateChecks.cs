@@ -59,7 +59,7 @@ internal static partial class Program
             XElement Config(string name) => gunDef.Element("comps").Elements("li")
                 .Single(e => (string)e.Attribute("Class") == "DeltaV.CompProperties_" + name);
             var firing = Config("SpaceWeapon");
-            var wp = new CompProperties_SpaceWeapon { projectileDef = pelletDef, topTurret = false, casemate = true,
+            var wp = new CompProperties_SpaceWeapon { projectileDef = pelletDef, topTurret = false,
                 defaultPdTargets = SpaceObjectTag.Shuttle, fireArcDeg = (float)firing.Element("fireArcDeg"),
                 range = (float)firing.Element("range"), turretMuzzleDistance = (float)firing.Element("turretMuzzleDistance"),
                 projectilesPerShot = (int)firing.Element("projectilesPerShot"),
@@ -114,7 +114,9 @@ internal static partial class Program
             foundation.defName = "CasemateFixtureDeck";
             var wall = Add(7, 5, 290);
             wall.def.building.isWall = true;
-            foreach (var cell in gun.OccupiedRect().Concat(new[] { wall.Position, console.parent.Position }))
+            var edgeWall = Add(28, 6, 290);
+            edgeWall.def.building.isWall = true;
+            foreach (var cell in gun.OccupiedRect().Concat(new[] { wall.Position, edgeWall.Position, console.parent.Position }))
             {
                 int index = map.cellIndices.CellToIndex(cell);
                 map.terrainGrid.foundationGrid[index] = foundation;
@@ -147,10 +149,14 @@ internal static partial class Program
                 traverse.AimAt(0);
             }
             casemateVisuals = 0;
+            float extendedBarrel = wp.turretMuzzleDistance;
+            wp.turretMuzzleDistance = 7.5f - SpaceWeaponGeometry.FootprintCenter(gun).x - pivot.y;
+            Check(Math.Abs(SpaceWeaponGeometry.MuzzleMapPoint(weapon).x - 7.5f) < .001f,
+                "muzzle is inside the wall");
             Check(!universe.Weapons.ApplyControl(weapon, hull, aim) && casemateReject == WeaponReject.Safety && mag.HeadCount == 10
                 && mag.PropellantCount == 10 && universe.Projectiles.InFlightCount == 0,
                 "hull safety rejects the entire fan with no expenditure");
-            console.combat.avoidFriendlyFire = false;
+            wp.turretMuzzleDistance = extendedBarrel;
             bool fired = universe.Weapons.ApplyControl(weapon, hull, aim);
             Check(fired && mag.HeadCount == 9 && mag.PropellantCount == 9 && tune.RemainingTicks == tune.Settings.defaultInterval
                 && universe.Projectiles.InFlightCount == 5 && casemateVisuals == 1,
@@ -169,15 +175,90 @@ internal static partial class Program
                 Check((SpaceTransform.UniverseToMapPoint(hull, map, obj.pose.position) - muzzleAtLaunch).sqrMagnitude < .0001f,
                     "pellet starts from the forward-shifted muzzle");
                 angles.Add(obj.pose.angle * Mathf.Rad2Deg);
-                obj.pose.position = OrbitSphere.Move(obj.pose.position, obj.pose.velocity * .10f);
+                obj.pose.position = OrbitSphere.Move(obj.pose.position, obj.pose.velocity.normalized * 24f);
             }
             Check(angles.Zip(new[] { -3f, -1.5f, 0f, 1.5f, 3f }, (a, b) => Math.Abs(a - b) < .08f).All(x => x),
                 "live projectile directions match the specified five-ray fan");
             universe.Projectiles.ResolveCollisions();
-            Check(wall.HitPoints < 290 && gun.HitPoints == 290, "unsafe casemate pellets hit the ship's wall, excluding the gun");
+            Check(wall.HitPoints == 290 && gun.HitPoints == 290, "wall behind the entire fan remains intact");
+            Check(edgeWall.HitPoints < 290, "a clear centerline permits the fan and an outer pellet hits the off-axis wall");
+
+            wp.projectilesPerShot = 1;
+            wp.baseSpreadDeg = 0f;
+            float insideWall = 7.5f - SpaceWeaponGeometry.FootprintCenter(gun).x - pivot.y;
+            foreach (float barrel in new[] { insideWall, .1f })
+            foreach (bool top in new[] { true, false })
+            foreach (bool safety in new[] { true, false })
+            {
+                if (barrel == insideWall && top) continue;
+                while (tune.RemainingTicks > 0) tune.AdvanceThermalTick();
+                wp.turretMuzzleDistance = barrel;
+                wp.topTurret = top;
+                console.combat.avoidFriendlyFire = safety;
+                int hp = wall.HitPoints, ammo = mag.HeadCount, propellant = mag.PropellantCount;
+                bool shouldFire = top || !safety;
+                bool launched = universe.Weapons.ApplyControl(weapon, hull, aim);
+                Check(launched == shouldFire && mag.HeadCount == ammo - (shouldFire ? 1 : 0)
+                    && mag.PropellantCount == propellant - (shouldFire ? 1 : 0)
+                    && (tune.RemainingTicks > 0) == shouldFire,
+                    $"single shot transaction top={top} safety={safety} launched={launched} reject={casemateReject} ammo={mag.HeadCount}/{ammo} charge={mag.PropellantCount}/{propellant} cooldown={tune.RemainingTicks}");
+                if (launched)
+                {
+                    object record = records[records.Count - 1];
+                    var projectileObject = (SpaceObject)AccessTools.Property(record.GetType(), "container").GetValue(record);
+                    projectileObject.pose.position = OrbitSphere.Move(projectileObject.pose.position,
+                        projectileObject.pose.velocity * .12f);
+                    universe.Projectiles.ResolveCollisions();
+                }
+                Check((wall.HitPoints < hp) == (!top && !safety) && gun.HitPoints == 290,
+                    $"single shot actual hull damage top={top} safety={safety}");
+            }
+            // Start at the first sweep after shield reflection, with the velocity pointing back at the gun.
+            foreach (bool top in new[] { true, false })
+            {
+                wp.topTurret = top;
+                console.combat.avoidFriendlyFire = false;
+                while (tune.RemainingTicks > 0) tune.AdvanceThermalTick();
+                int hp = wall.HitPoints;
+                Check(universe.Weapons.ApplyControl(weapon, hull, aim), "launch for return sweep");
+                object record = records[records.Count - 1];
+                var projectileObject = (SpaceObject)AccessTools.Property(record.GetType(), "container").GetValue(record);
+                Set(record, "reflectedByShield", true);
+                Set(record, "launchSweepStart", null);
+                Set(record, "prevPosition", SpaceTransform.MapPointToUniverse(hull, map, new Vector2(12.5f, 5.5f)));
+                projectileObject.pose.position = SpaceTransform.MapPointToUniverse(hull, map, new Vector2(5.5f, 5.5f));
+                projectileObject.pose.velocity = -projectileObject.pose.velocity;
+                universe.Projectiles.ResolveCollisions();
+                Check((wall.HitPoints < hp) == !top, $"returning projectile respects its original mount top={top}");
+            }
+            CheckFoundationForecast(wall, pelletDef);
+            var neighborConsole = new CompDeltaVPilotConsole { isMain = true, shipId = 772 };
+            Add(10, 6, 300, neighborConsole);
+            hull.members.Add(neighborConsole.Vessel);
+            var neighborWall = Add(10, 5, 290);
+            neighborWall.def.building.isWall = true;
+            foreach (var tile in new[] { neighborWall.Position, neighborConsole.parent.Position })
+            {
+                int index = map.cellIndices.CellToIndex(tile);
+                map.terrainGrid.foundationGrid[index] = foundation;
+                ownerGrid[index] = neighborConsole.shipId;
+            }
+            SpaceCollision.Forget(map);
+            while (tune.RemainingTicks > 0) tune.AdvanceThermalTick();
+            wp.topTurret = true;
+            int ownHp = wall.HitPoints;
+            Check(universe.Weapons.ApplyControl(weapon, hull, aim), "top mount fires across its own wall");
+            object finalRecord = records[records.Count - 1];
+            var finalShot = (SpaceObject)AccessTools.Property(finalRecord.GetType(), "container").GetValue(finalRecord);
+            finalShot.pose.position = OrbitSphere.Move(finalShot.pose.position, finalShot.pose.velocity * .14f);
+            universe.Projectiles.ResolveCollisions();
+            Check(wall.HitPoints == ownHp && neighborWall.HitPoints < 290,
+                "top shot crosses its own wall and hits the second ship on the same map");
+            wp.topTurret = false;
+            wp.projectilesPerShot = (int)firing.Element("projectilesPerShot");
+            wp.turretMuzzleDistance = (float)firing.Element("turretMuzzleDistance");
             CheckCasemateWallLinks(gun.def.size);
             CheckCasemateFilters(weapon);
-            CheckFoundationForecast(wall, pelletDef);
             CheckCasemateSustainedDps(tune, pelletDef);
             CheckDefenseComparison(weapon.WeaponProps, pelletDef, tune.Settings.defaultInterval);
         }

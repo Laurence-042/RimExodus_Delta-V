@@ -11,6 +11,8 @@
 
 ### 离线功能回归的并行运行
 
+重型机库专项使用 `NpcRetreatRegression/run.ps1 -Case drone-hangar-workshop,heavy-drone-sortie,heavy-drone-shield`。覆盖三机位整备、无盾出击、带盾目标与还击、突入阶段读档，以及固定轨道炮的四个偏角对照。
+
 **日常验证优先并行运行。** 直接运行相关功能专项，默认最多同时执行 4 个场景。PowerShell 入口用 `-Jobs` 调整并发数。失败后在同一专项追加 `-Case 场景名` 单独复跑，也可选择多项，例如 `-EvaOnly -Case eva-cargo,eva-focus -Jobs 2`。排查执行顺序或资源争用时使用 `-Jobs 1` 做串行对照。直接运行 CombatStrategy 或 GuardShield 项目时，在 `dotnet run` 参数末尾使用 `-- --jobs=2 --case=场景名`。
 
 每个选中的场景使用独立进程和临时目录。父进程等到所有场景结束，逐项报告通过、失败或超时，有失败时返回非零。终端输出本轮日志目录，其中每个场景有一个同名日志。功能回归脚本每次调用生成独立的构建目录，同一专项也可以同时启动两轮。独立计时基准、审计导出和教程的 `-CompileOnly` 保留各自的输出约定。交战位置功能回归的 `position-*.json` 随各场景日志保存在本轮目录中。

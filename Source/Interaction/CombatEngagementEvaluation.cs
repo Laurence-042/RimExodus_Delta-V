@@ -130,7 +130,8 @@ namespace DeltaV
                 var controller = universe.Controls.ExistingFor(ship);
                 var control = controller?.FireControl;
                 bool boarding = controller?.SuppressAutomaticSystems == true;
-                var frame = universe.FrameOf(ship.Map);
+                var frame = universe.FrameForShip(ship);
+                if (frame == null) return;
                 foreach (var (gun, shot) in ShipAutoManeuverControl.CaptureAttackWeapons(ship, frame))
                 {
                     var weapon = gun.source;
@@ -214,8 +215,8 @@ namespace DeltaV
             {
                 ownRadius = ShipFireControl.HullRadius(ownShip);
                 enemyRadius = ShipFireControl.HullRadius(enemyShip);
-                ownShot = new CombatDamageForecast(universe.FrameOf(ownShip.Map), ownShip);
-                enemyShot = new CombatDamageForecast(universe.FrameOf(enemyShip.Map), enemyShip);
+                ownShot = new CombatDamageForecast(universe.FrameForShip(ownShip), ownShip);
+                enemyShot = new CombatDamageForecast(universe.FrameForShip(enemyShip), enemyShip);
             }
             var performance = universe.Performance;
             performance.engagementCandidates++;
@@ -299,8 +300,7 @@ namespace DeltaV
 
             bool TryAim(Thing part)
             {
-                Vector3 draw = part?.DrawPos ?? default;
-                Vector2 endpoint = part == null ? center : new Vector2(draw.x, draw.z);
+                Vector2 endpoint = part == null ? center : forecast.Query.PartPosition(part);
                 Vector2 localTarget = endpoint - center;
                 if (!allPartsReachable && !Reachable(gun, source, target, localTarget)) return false;
                 from = muzzleInMap;
@@ -334,9 +334,9 @@ namespace DeltaV
                         OrbitSphere.Offset(receiverAt.position, impact.position), receiverAt.angle) - localVelocity * flight;
                 }
 
-                if (!weapon.WeaponProps.casemate) return true;
+                if (weapon.WeaponProps.topTurret) return true;
                 float aim = SpaceTransform.WrapAngle(Mathf.Atan2(aimLine.y, aimLine.x) - source.angle);
-                return ShipFireSafety.HasClearCasemateAim(weapon, aim);
+                return ShipFireSafety.HasClearDirectedPath(weapon, aim);
             }
 
             forecast.ResetShot();

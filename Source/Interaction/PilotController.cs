@@ -208,7 +208,7 @@ internal readonly struct HeadingPanelAction
             if (OwnerId.key <= 0) return;
             bool wantsVolley = WantsVolley;
             ShipBase ship = ShipRegistry.ShipByIdentity(OwnerId);
-            if (!ship.IsValid || universe.FrameOf(ship.Map) is not SpaceObject container
+            if (!ship.IsValid || universe.FrameForShip(ship) is not SpaceObject container
                 || container.HasTag(SpaceObjectTag.Ship) != true
                 || !HasAuthority(PilotTarget.Of(ship))) return;
             if (ship.Combat?.weaponsArmed != true) return;

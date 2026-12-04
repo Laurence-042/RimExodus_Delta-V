@@ -737,7 +737,6 @@
       <li Class="DeltaV.CompProperties_SpaceWeapon">
         <projectileDef>DeltaV_Projectile_Missile</projectileDef>
         <topTurret>false</topTurret>
-        <requireHullClearance>true</requireHullClearance>
         <fireArcDeg>0</fireArcDeg>
         <lockArcDeg>360</lockArcDeg>
         <defaultFireDeviationDeg>180</defaultFireDeviationDeg>
@@ -890,7 +889,6 @@
         <projectileDef>DeltaV_Projectile_RailgunSlug</projectileDef>
         <defaultSalvoSet>Secondary</defaultSalvoSet>
         <topTurret>false</topTurret>
-        <requireHullClearance>true</requireHullClearance>
         <fireArcDeg>0</fireArcDeg>
         <lockArcDeg>360</lockArcDeg>
         <defaultFireDeviationDeg>1</defaultFireDeviationDeg>

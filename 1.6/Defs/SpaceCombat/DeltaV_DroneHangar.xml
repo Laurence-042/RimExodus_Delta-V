@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <ThingDef ParentName="BuildingBase">
+    <defName>DeltaV_DroneHangar</defName>
+    <label>heavy drone hangar</label>
+    <description>Builds three heavy drones. Deployed craft keep their berths and return here to load a high-explosive shell.</description>
+    <thingClass>Building</thingClass>
+    <size>(3,4)</size>
+    <graphicData><graphicClass>Graphic_Single</graphicClass><texPath>Things/Building/Shuttle/DroneHangar</texPath><drawSize>(3,4)</drawSize><drawRotated>true</drawRotated></graphicData>
+    <tickerType>Normal</tickerType>
+    <passability>Impassable</passability>
+    <hasInteractionCell>true</hasInteractionCell><interactionCellOffset>(0,0,-2)</interactionCellOffset>
+    <designationCategory>Odyssey</designationCategory><uiOrder>2604</uiOrder>
+    <statBases><MaxHitPoints>400</MaxHitPoints><WorkToBuild>30000</WorkToBuild><Flammability>0.3</Flammability></statBases>
+    <costList><Steel>300</Steel><Plasteel>40</Plasteel><ComponentIndustrial>8</ComponentIndustrial></costList>
+    <researchPrerequisites><li>OrbitalTech</li><li>Machining</li></researchPrerequisites>
+    <comps>
+      <li Class="CompProperties_Power"><compClass>CompPowerTrader</compClass><basePowerConsumption>100</basePowerConsumption></li>
+      <li Class="CompProperties_Refuelable">
+        <fuelCapacity>480</fuelCapacity><initialFuelPercent>0</initialFuelPercent><fuelConsumptionRate>0</fuelConsumptionRate>
+        <consumeFuelOnlyWhenUsed>true</consumeFuelOnlyWhenUsed><targetFuelLevelConfigurable>true</targetFuelLevelConfigurable>
+        <initialConfigurableTargetFuelLevel>480</initialConfigurableTargetFuelLevel><showAllowAutoRefuelToggle>true</showAllowAutoRefuelToggle>
+        <fuelFilter><thingDefs><li>Steel</li></thingDefs></fuelFilter>
+      </li>
+      <li Class="DeltaV.CompProperties_GunSupply">
+        <kind>Heads</kind><fuelCapacity>384</fuelCapacity><initialConfigurableTargetFuelLevel>384</initialConfigurableTargetFuelLevel>
+        <fuelFilter><thingDefs><li>Shell_HighExplosive</li></thingDefs></fuelFilter>
+      </li>
+      <li Class="DeltaV.CompProperties_DroneHangar"/>
+    </comps>
+  </ThingDef>
+</Defs>

@@ -167,4 +167,11 @@
   <DeltaV_FleetCanShoot>当前能射击的武器</DeltaV_FleetCanShoot>
   <DeltaV_FleetCannotShoot>当前不能射击的武器</DeltaV_FleetCannotShoot>
   <DeltaV_FleetInvalidWeaponStatus>请检查武器组、射击轮数和比例。</DeltaV_FleetInvalidWeaponStatus>
+  <DeltaV_HangarBerths>可放飞 {0}／在外 {1}／整备 {2}／缺编 {3}</DeltaV_HangarBerths>
+  <DeltaV_HangarRelease>释放本库无人机</DeltaV_HangarRelease>
+  <DeltaV_HangarRecall>召回本库无人机</DeltaV_HangarRecall>
+  <DeltaV_HeavyDroneBerth>机位 {0} · {1} · 耐久 {2}/{3} · 余弹 {4}</DeltaV_HeavyDroneBerth>
+  <DeltaV_DroneStateFlying>出击</DeltaV_DroneStateFlying>
+  <DeltaV_DroneStateReady>就绪</DeltaV_DroneStateReady>
+  <DeltaV_DroneStateServicing>整备</DeltaV_DroneStateServicing>
 </LanguageData>

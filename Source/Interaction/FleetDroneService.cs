@@ -19,6 +19,14 @@ namespace DeltaV
     {
         private readonly Queue<IFleetDeploymentHost> pending = new();
         private readonly HashSet<DriveSubject> queued = new();
+        private readonly HashSet<CompDroneHangar> hangars = new();
+        internal void Register(CompDroneHangar hangar) => hangars.Add(hangar);
+        internal void Unregister(CompDroneHangar hangar) => hangars.Remove(hangar);
+        internal IEnumerable<CompDroneHangar> HangarsOf(DriveSubject carrier)
+        {
+            foreach (var hangar in hangars)
+                if (hangar.parent.Spawned && hangar.Carrier.Identity == carrier) yield return hangar;
+        }
 
         internal bool Request(IFleetDeploymentHost host)
         {

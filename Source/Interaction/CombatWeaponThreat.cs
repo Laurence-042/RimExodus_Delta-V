@@ -74,7 +74,7 @@ namespace DeltaV
             float turnRate = Mathf.Abs(frame.pose.angularVelocity) + angular * horizon * 0.5f;
             foreach (CompSpaceWeapon weapon in enemy.Weapons)
             {
-                if (weapon?.parent?.Spawned != true || !weapon.Armed || !weapon.SpaceModeEnabled
+                if (weapon?.HasFlightMount != true || !weapon.Armed || !weapon.SpaceModeEnabled
                     || weapon.WeaponProps.manualOnly || !weapon.GroupActive
                     || weapon.aimMode != SpaceWeaponAimMode.Volley
                     || !weapon.Operational
@@ -90,7 +90,7 @@ namespace DeltaV
                 float damage = SpaceWeaponBallistics.ExpectedDamage(weapon, projectile);
                 if (damage <= 0f || weapon.WeaponProps.range <= 0f) continue;
                 SpacePose muzzlePose = SpaceTransform.RigidPointPose(frame.pose,
-                    SpaceTransform.MapToShipLocal(enemy.Map, SpaceWeaponGeometry.MuzzleMapPoint(weapon)), 0f);
+                    SpaceCollision.TargetView.Of(frame).ToLocal(SpaceWeaponGeometry.MuzzleMapPoint(weapon)), 0f);
                 destination.Add(new CombatWeaponThreat(muzzlePose, turnReach, turnRate,
                     weapon, projectile, skill, damage, projectileSpeed, horizon));
             }

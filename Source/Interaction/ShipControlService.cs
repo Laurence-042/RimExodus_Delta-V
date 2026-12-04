@@ -51,9 +51,9 @@ namespace DeltaV
         {
             if (!ship.IsValid) return null;
             bool represented = ship.HasActiveRepresentation
-                && universe.FrameOf(ship.Map)?.HasTag(SpaceObjectTag.Ship) == true;
-            if (represented) universe.ShipStructure.BindIdentity(ship);
-            else if (!fleetCommand) return null;
+                && universe.FrameForShip(ship)?.HasTag(SpaceObjectTag.Ship) == true;
+            if (!represented && !fleetCommand) return null;
+            if (represented && ship.Map != null) universe.ShipStructure.BindIdentity(ship);
             Faction faction = ship.Faction;
             if (faction == null) return null;
             if (!controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot))
@@ -96,7 +96,7 @@ namespace DeltaV
         {
             if (ship?.IsValid != true || controller == null
                 || !controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)) return;
-            SpaceObject own = universe.FrameOf(ship.Map);
+            SpaceObject own = universe.FrameForShip(ship);
             if (universe.HardDocking.IsActive(own))
             {
                 universe.FleetMining.Release(ship.Identity);
@@ -217,7 +217,7 @@ namespace DeltaV
 
         internal void NotifyRepresentationReady(SpaceObject obj)
         {
-            if (obj?.map == null || obj.map.Disposed || !obj.HasTag(SpaceObjectTag.Ship)) return;
+            if (obj == null || obj.map == null || obj.map?.Disposed == true || !obj.HasTag(SpaceObjectTag.Ship)) return;
             foreach (ShipBase ship in obj.Ships)
             {
                 ShipController controller = For(ship);
@@ -303,7 +303,7 @@ namespace DeltaV
             Reset();
             foreach (SpaceObject obj in universe.objects)
             {
-                if (obj?.map == null || obj.map.Disposed) continue;
+                if (obj?.map == null || obj?.map?.Disposed == true) continue;
                 NotifyRepresentationReady(obj);
                 NotifyGunnerAvailabilityChanged(obj.map);
             }

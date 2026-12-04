@@ -54,8 +54,7 @@ namespace DeltaV
                 map = target.map; query = new SpaceCollision.RayQuery(target, scope);
                 if (scope != null) scopedFoundation = new HashSet<IntVec3>(query.foundationCells);
                 targets = new ShipFireControl.ExternalTargets();
-                var index = Current.Game.GetComponent<UniverseManager>().ShipStructure;
-                foreach (Building thing in scope == null ? index.For(map).All.Buildings : scope.StructuralState.Buildings)
+                foreach (Thing thing in query.ObservedParts(scope))
                 {
                     if (!thing.Destroyed)
                     {
@@ -285,7 +284,8 @@ namespace DeltaV
                     float chance = SpaceImpactEffects.HitChance(projectile, SpaceCellKind.Building, pair.Key,
                         SpaceImpactEffects.Resolve(projectile, pair.Key.def));
                     coverage.uncertain |= chance > 0 && chance < 1;
-                    if (ContactSample(coverSample, pair.Key.Position) >= chance) coverage.things.Add(pair.Key);
+                    var cell = query.HasEntity ? IntVec3.Zero : pair.Key.Position;
+                    if (ContactSample(coverSample, cell) >= chance) coverage.things.Add(pair.Key);
                 }
                 float floorChance = SpaceImpactEffects.HitChance(projectile, SpaceCellKind.Substructure, null,
                     SpaceImpactEffects.Resolve(projectile, null));
@@ -390,7 +390,8 @@ namespace DeltaV
                 }
                 float incidence = SpaceTransform.IncidenceAngle(dir, hit.normal);
                 float amount = SpaceImpactEffects.DamageAtRemainingEnergy(part, speed, incidence,
-                    isGuard ? 1 : SpaceImpactEffects.DurabilityScale(effect, hit.building), mass, energyFraction) * scale;
+                    isGuard ? 1 : SpaceImpactEffects.DurabilityScale(effect, hit.building), mass, energyFraction)
+                    * (part.highExplosive == null ? scale : 1f);
                 if (isGuard)
                 {
                     float capacity = GuardAvailable(hit.guard);
@@ -403,6 +404,11 @@ namespace DeltaV
                 }
                 if (hit.building != null) passed.Add(hit.building); else passedCells.Add(hit.cell);
                 if (SpaceImpactEffects.Ricochets(part, hit.building, incidence)) return;
+                if (query.HasEntity)
+                {
+                    Apply(hit.building, part.damageDef ?? DamageDefOf.Bullet, amount, ref result);
+                    return;
+                }
                 if (part.highExplosive != null)
                 {
                     ForecastHighExplosive(hit.cell, part, mass, coverSample, ref result);

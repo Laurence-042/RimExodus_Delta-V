@@ -120,7 +120,8 @@ namespace DeltaV
 
         public static ShipBase ShipOf(Thing thing, bool requireWholeFootprint = false)
         {
-            if (thing?.Map == null) return ShipBase.Invalid;
+            if (thing?.Map == null)
+                return ShipBase.Invalid;
             if (Current.Game?.GetComponent<UniverseManager>()?.FrameOf(thing.Map)
                 is MapSpaceObject { PersonnelShip: { } personnel } && personnel.Contains(thing))
                 return personnel;
@@ -377,10 +378,10 @@ namespace DeltaV
             if (ship?.IsValid != true || !ship.HasActiveRepresentation)
                 return new SpacePose(Vector3.right, 0f);
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            SpaceObject frame = universe?.FrameOf(ship.Map);
+            SpaceObject frame = universe?.FrameForShip(ship);
             if (frame == null) return new SpacePose(Vector3.right, 0f);
             return SpaceTransform.RigidPointPose(frame.pose,
-                SpaceTransform.MapToShipLocal(ship.Map, ship.HullCenter), ship.FrameAngle);
+                SpaceCollision.TargetView.Of(frame).ToLocal(ship.HullCenter), ship.FrameAngle);
         }
 
         /// <summary>无驾驶台结构仍是所在容器上的刚体点；其默认船艏为地图北侧。</summary>

@@ -149,6 +149,7 @@
   <DeltaV.SpaceImpactEffectDef>
     <defName>DeltaV_Impact_MissileVsStructure</defName>
     <projectileDefs>
+      <li>DeltaV_Projectile_HeavyDroneBomb</li>
       <li>DeltaV_Projectile_Missile</li>
     </projectileDefs>
     <defenderEffect>
@@ -167,6 +168,7 @@
   <DeltaV.SpaceImpactEffectDef>
     <defName>DeltaV_Impact_MissileVsSubstructure</defName>
     <projectileDefs>
+      <li>DeltaV_Projectile_HeavyDroneBomb</li>
       <li>DeltaV_Projectile_Missile</li>
     </projectileDefs>
     <targetsSubstructure>true</targetsSubstructure>

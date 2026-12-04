@@ -568,4 +568,8 @@
       </li>
     </comps>
   </ThingDef>
+  <ThingDef ParentName="DeltaV_Projectile_CannonBase">
+    <defName>DeltaV_Projectile_HeavyDroneBomb</defName><label>heavy high-explosive bomb</label>
+    <comps><li Class="DeltaV.CompProperties_SpaceProjectile"><hasMap>false</hasMap><speed>60</speed><timeoutTicks>180</timeoutTicks><visualStyle>Heavy</visualStyle></li></comps>
+  </ThingDef>
 </Defs>

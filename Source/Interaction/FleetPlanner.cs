@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Verse;
 
 namespace DeltaV
 {
@@ -319,6 +320,20 @@ namespace DeltaV
             foreach (DriveSubject child in universe.Fleets.Children(leader.Identity))
             {
                 if (!TryGetAutomaticMember(child, leader.Identity, out ShipBase member)) continue;
+                if (member.Anchor?.TryGetComp<CompEscortDrone>() is { Home: not null } drone)
+                {
+                    if (drone.Sortie.Phase == DroneSortiePhase.AwaitingOrder && target.Kind == CombatTargetKind.Ship
+                        && target.TryResolve(universe, out var enemy))
+                    {
+                        var direction = SpaceTransform.UniverseToShipLocal(enemy.Pose, ShipRegistry.ShipPose(leader).position);
+                        var control = universe.Controls.ExistingFor(leader);
+                        if (control?.FireControl.Target == target && control.AutoManeuver.TryPosePreview(leader, enemy.Pose,
+                            out _, out _, out float bearing))
+                            direction = SpaceTransform.Rotate(Vector2.right, bearing - enemy.Pose.angle);
+                        drone.Sortie.Assign(target.Ship, direction, member.Identity);
+                    }
+                    continue;
+                }
                 if (CoordinatesFire(member)) fireMembers.Add(member);
                 else if (FollowsLeader(member)) maneuverMembers.Add(member);
             }
@@ -430,7 +445,7 @@ namespace DeltaV
             var muzzle = center;
             if (gun != null)
                 muzzle = SpaceTransform.UniverseToShipLocal(reference, SpaceTransform.MapPointToUniverse(
-                    universe.FrameOf(leader.Map), leader.Map, gun.Layout.acceleration.muzzleMap ?? SpaceWeaponGeometry.MuzzleMapPoint(gun)));
+                    universe.FrameOf(leader.Map), leader.Map, SpaceWeaponGeometry.MuzzleMapPoint(gun)));
             var lane = new FiringLane(center, ShipFireControl.HullRadius(leader), muzzle, end);
             if (!groups.TryGetValue(leader.Identity, out var group) || group.Target != target)
             {

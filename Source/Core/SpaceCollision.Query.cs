@@ -147,6 +147,23 @@ namespace DeltaV
                     if (building != null) hullBuildings.Add(building);
                 }
             }
+            internal IEnumerable<Thing> ObservedParts(ShipBase scope)
+            {
+                if (target.HasEntity) return hullBuildings;
+                return scope != null ? scope.StructuralState.Buildings
+                    : Current.Game.GetComponent<UniverseManager>().ShipStructure.For(map).All.Buildings;
+            }
+
+            internal bool HasEntity => target.HasEntity;
+
+            internal Vector2 PartPosition(Thing part) => PartPosition(target, part);
+            internal static Vector2 PartPosition(TargetView view, Thing part)
+            {
+                if (view.HasEntity && view.entity == part) return Vector2.zero;
+                Vector3 draw = part.DrawPos;
+                return new Vector2(draw.x, draw.z);
+            }
+
             private bool Includes(IntVec3 cell) => contains == null || contains(cell);
             internal IEnumerable<ThingDef> GuardDefinitions()
             {

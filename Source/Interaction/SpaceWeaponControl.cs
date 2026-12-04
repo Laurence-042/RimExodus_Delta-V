@@ -62,7 +62,7 @@ namespace DeltaV
         {
             var perf = universe.Performance;
             perf.RecordWeaponCommand(command.Trigger);
-            if (container == null || weapon?.parent?.Spawned != true || weapon.parent.Destroyed
+            if (container == null || weapon?.HasFlightMount != true
                 || weapon.Container != container || !weapon.SpaceModeEnabled)
                 return Reject(WeaponReject.Invalid, command.Trigger);
 
@@ -105,7 +105,7 @@ namespace DeltaV
             if (command.LocalPoint.HasValue)
             {
                 localAim = command.LocalPoint.Value;
-                aim = SpaceTransform.MapPointToUniverse(container, weapon.parent.Map, localAim);
+                aim = SpaceCollision.TargetView.Of(container).BackendToUniverse(localAim);
             }
             else if (command.FixedAim is FixedWeaponAim shared)
             {
@@ -115,7 +115,7 @@ namespace DeltaV
                     return Reject(canFire ? WeaponReject.Intercept : readiness, command.Trigger);
                 }
                 aim = shared.Point;
-                localAim = SpaceTransform.UniverseToMapPoint(container, weapon.parent.Map, aim);
+                localAim = SpaceCollision.TargetView.Of(container).UniverseToBackend(aim);
             }
             else
             {
@@ -130,7 +130,7 @@ namespace DeltaV
                     interceptPossible = false;
                     aim = command.Resolved.Pose.position;
                 }
-                localAim = SpaceTransform.UniverseToMapPoint(container, weapon.parent.Map, aim);
+                localAim = SpaceCollision.TargetView.Of(container).UniverseToBackend(aim);
             }
             AimLocal(weapon, localAim, info.MuzzleMap);
             RecordAim(perf, command.Source, aimStart);
@@ -183,8 +183,8 @@ namespace DeltaV
         }
 
         internal static Vector3 TargetingMuzzle(CompSpaceWeapon weapon, SpaceObject container)
-            => SpaceTransform.MapPointToUniverse(container, weapon.parent.Map,
-                weapon.Layout.acceleration.muzzleMap ?? SpaceWeaponGeometry.MuzzleMapPoint(weapon));
+            => SpaceCollision.TargetView.Of(container).BackendToUniverse(
+                SpaceWeaponGeometry.MuzzleMapPoint(weapon));
 
         internal static bool CanTrack(CompSpaceWeapon weapon)
             => !weapon.WeaponProps.tractor || SpaceTractor.CanOperate(weapon);

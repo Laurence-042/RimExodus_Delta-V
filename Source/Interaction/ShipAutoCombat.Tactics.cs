@@ -42,7 +42,7 @@ namespace DeltaV
             if (ship?.IsValid != true || drive == null || drive.mass <= 0f || drive.inertia <= 0f
                 || !anchorTarget.TryResolve(universe, out var enemy)) return false;
             using var previewMemo = drive.ReusePreviews();
-            Vector2 anchorLocal = SpaceTransform.MapToShipLocal(ship.Map, ship.HullCenter);
+            Vector2 anchorLocal = SpaceCollision.TargetView.Of(own).ToLocal(ship.HullCenter);
             SpacePose self = SpaceTransform.RigidPointPose(own.pose, anchorLocal, 0f);
             int now = Find.TickManager.TicksGame;
             SharedFixedAim = null;

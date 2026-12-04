@@ -14,25 +14,54 @@ namespace DeltaV
             && (forced || tank.allowAutoRefuel && tank.ShouldAutoRefuelNow);
 
         public static Thing FindSupply(Pawn pawn, Thing target, bool forced, bool afterburner = false)
+            => FindSupply(pawn, target, forced, out _, afterburner);
+
+        private static Thing FindSupply(Pawn pawn, Thing target, bool forced, out int compartmentIndex, bool afterburner)
         {
+            compartmentIndex = -1;
             if (!(target is ThingWithComps receiver) || !target.Spawned || target.Fogged()
                 || target.Faction != pawn.Faction || target.IsForbidden(pawn)
+                || target.TryGetComp<CompInteractable>() is { OnCooldown: true } gate && gate.Props.cooldownPreventsRefuel
                 || !pawn.CanReserve(target, 1, -1, null, forced)) return null;
-            foreach (ThingComp comp in receiver.AllComps)
-            {
-                CompRefuelable supply = afterburner ? comp as CompAfterburnerTank : comp as CompGunSupply;
-                if (!CanLoad(supply, forced)) continue;
-                ThingFilter filter = supply.Props.fuelFilter;
-                Thing found = GenClosest.ClosestThingReachable(pawn.Position, target.Map,
+            return SelectSupply(receiver, forced, afterburner, filter =>
+                GenClosest.ClosestThingReachable(pawn.Position, target.Map,
                     filter.BestThingRequest, PathEndMode.ClosestTouch, TraverseParms.For(pawn), 9999f,
-                    t => filter.Allows(t) && !t.IsForbidden(pawn) && pawn.CanReserve(t));
-                if (found != null) return found;
+                    t => filter.Allows(t) && !t.IsForbidden(pawn) && pawn.CanReserve(t)), out compartmentIndex);
+        }
+
+        internal static Thing SelectSupply(ThingWithComps receiver, bool forced, bool afterburner,
+            System.Func<ThingFilter, Thing> findReachable, out int compartmentIndex)
+        {
+            compartmentIndex = -1;
+            for (int i = 0; i < receiver.AllComps.Count; i++)
+            {
+                if (receiver.AllComps[i] is not CompRefuelable supply || supply.Props.atomicFueling
+                    || afterburner && supply is not CompAfterburnerTank) continue;
+                if (!CanLoad(supply, forced)) continue;
+                Thing found = findReachable(supply.Props.fuelFilter);
+                if (found != null)
+                {
+                    compartmentIndex = i;
+                    return found;
+                }
             }
             return null;
         }
 
-        internal static Job MakeSupplyJob(Thing target, Thing supply) =>
-            JobMaker.MakeJob(DefDatabase<JobDef>.GetNamed("DeltaV_LoadGunSupply"), target, supply);
+        internal static Job MakeSupplyJob(Thing target, Thing supply, int compartmentIndex = -1)
+        {
+            Job job = JobMaker.MakeJob(DefDatabase<JobDef>.GetNamed("DeltaV_LoadGunSupply"), target, supply);
+            job.interactableIndex = compartmentIndex;
+            return job;
+        }
+
+        internal static CompRefuelable SelectedCompartment(Thing receiver, int index, ThingDef material)
+        {
+            if (receiver is not ThingWithComps parent || index < 0 || index >= parent.AllComps.Count
+                || parent.AllComps[index] is not CompRefuelable tank || material == null
+                || !tank.Props.fuelFilter.Allows(material)) return null;
+            return tank;
+        }
 
         internal static bool TryReceiveMissile(Thing receiver, Thing missile)
         {
@@ -49,26 +78,16 @@ namespace DeltaV
 
         public static Job RefuelJob(Pawn pawn, Thing target, bool forced, bool afterburner = false)
         {
-            Thing fuel = FindSupply(pawn, target, forced, afterburner);
-            return fuel == null ? null : MakeSupplyJob(target, fuel);
+            Thing fuel = FindSupply(pawn, target, forced, out int index, afterburner);
+            return fuel == null ? null : MakeSupplyJob(target, fuel, index);
         }
     }
 
     public class JobDriver_LoadGunSupply : JobDriver_Refuel
     {
-        private CompRefuelable Supply
-        {
-            get
-            {
-                if (Fuel == null) return null;
-                if (Refuelable.TryGetComp<CompAfterburnerTank>() is { } afterburner)
-                    return afterburner;
-                // A job holding the previous head type loses its destination when the magazine changes.
-                return Refuelable.TryGetComp<CompSpaceWeaponMagazine>()?.SupplyFor(Fuel.def);
-            }
-        }
+        private CompRefuelable Supply => GunSupplyUtility.SelectedCompartment(Refuelable, job.interactableIndex, Fuel?.def);
 
-        private bool LoadingMissile => Fuel?.def.GetModExtension<DefModExtension_SpaceMissileAmmo>() != null;
+        private bool LoadingMissile => job.interactableIndex < 0 && Fuel?.def.GetModExtension<DefModExtension_SpaceMissileAmmo>() != null;
 
         public override bool TryMakePreToilReservations(bool errorOnFailed)
         {
@@ -106,10 +125,11 @@ namespace DeltaV
                 }
                 else
                 {
-                    CompRefuelable supply = Supply;
-                    if (supply != null && !supply.IsFull
+                    Thing carried = pawn.carryTracker.CarriedThing;
+                    CompRefuelable supply = GunSupplyUtility.SelectedCompartment(Refuelable, job.interactableIndex, carried?.def);
+                    if (supply != null && !supply.IsFull && (supply.Fuel <= 0f || supply.Props.allowRefuelIfNotEmpty)
                         && (job.playerForced || supply.allowAutoRefuel && supply.ShouldAutoRefuelNowIgnoringFuelPct))
-                        supply.Refuel(new List<Thing> { Fuel });
+                        supply.Refuel(new List<Thing> { carried });
                 }
                 if (pawn.carryTracker.CarriedThing != null)
                     pawn.carryTracker.TryDropCarriedThing(pawn.Position, ThingPlaceMode.Near, out _);
