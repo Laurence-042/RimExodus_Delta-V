@@ -135,6 +135,7 @@ namespace DeltaV
                 foreach (var (gun, shot) in ShipAutoManeuverControl.CaptureAttackWeapons(ship, frame))
                 {
                     var weapon = gun.source;
+                    if (!weapon.Accepts(receiver)) continue;
                     var rule = control?.Strategy(ship).Fire(control.Facts(ship, frame).Context(receiver, weapon));
                     if (rule?.fireAction == CombatFireAction.Hold) continue;
                     var family = CombatWeaponFilter.FamilyOf(weapon, shot.aim.Projectile);

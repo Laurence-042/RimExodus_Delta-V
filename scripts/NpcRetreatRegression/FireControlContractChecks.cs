@@ -107,10 +107,39 @@ internal static partial class Program
             && GunSupplyUtility.SelectedCompartment(hull, chargeIndex, items[1].def) == tanks[1], "propellant uses its own compartment");
     }
 
+    static void CheckTargetFilterSave()
+    {
+        var defaults = SpaceObjectTag.Foundation | SpaceObjectTag.Shuttle;
+        var props = new CompProperties_SpaceWeapon { defaultAutoTargets = defaults };
+        string path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "target-filter.xml");
+        foreach (var selected in new[] { (SpaceObjectTag)0, SpaceObjectTag.Projectile | SpaceObjectTag.Personnel, defaults })
+        {
+            try
+            {
+                var weapon = new CompSpaceWeapon { props = props, autoTargets = selected };
+                Scribe.saver.InitSaving(path, "weapon");
+                weapon.PostExposeData();
+                Scribe.saver.FinalizeSaving();
+                var xml = System.Xml.Linq.XDocument.Load(path);
+                xml.Root.Add(new System.Xml.Linq.XElement("aimMode", "PointDefense"),
+                    new System.Xml.Linq.XElement("pdTargets", "Projectile"));
+                if (selected == defaults) xml.Root.Element("autoTargets")?.Remove();
+                xml.Save(path);
+                var loaded = new CompSpaceWeapon { props = props };
+                Scribe.loader.InitLoading(path);
+                loaded.PostExposeData();
+                Scribe.loader.FinalizeLoading();
+                Check(loaded.autoTargets == selected, $"target filter restores {selected} independently of legacy point defense");
+            }
+            finally { Scribe.ForceStop(); }
+        }
+    }
+
     static void CheckPerShipFireControl(UniverseManager universe, Faction player, Faction enemy, bool coDriftOnly = false)
     {
         if (!coDriftOnly)
         {
+            CheckTargetFilterSave();
             CheckEscortDroneMagazine(player);
             CheckMixedRefuelableCompartments(player);
         }
@@ -292,7 +321,7 @@ internal static partial class Program
             { baseTag = SpaceObjectTag.Projectile, faction = enemy };
         universe.objects.Add(near); universe.objects.Add(far);
         Set(universe, "objectById", null); // Point-defense search resolves every candidate by object id.
-        weapon.aimMode = SpaceWeaponAimMode.PointDefense;
+        weapon.autoTargets = SpaceObjectTag.Projectile;
         weapon.cooldownUntilTick = Find.TickManager.TicksGame + 1000;
         universe.Weapons.NotifyWeaponModeChanged(weapon);
         weapon.WeaponProps.manualOnly = true;
@@ -322,9 +351,9 @@ internal static partial class Program
         far.faction = enemy;
         Check(fire.TickPointDefense(hull.Vessel, own, false) && Locked().ObjectId == far.objectId,
             "a new hostile candidate wakes point defense in the same tick");
-        weapon.aimMode = SpaceWeaponAimMode.Volley; universe.Weapons.NotifyWeaponModeChanged(weapon);
+        weapon.autoTargets = SpaceObjectTag.Foundation; universe.Weapons.NotifyWeaponModeChanged(weapon);
         Check(locks.Count == 0, "weapon mode changes immediately discard fire-control point-defense state");
-        weapon.aimMode = SpaceWeaponAimMode.PointDefense; universe.Weapons.NotifyWeaponModeChanged(weapon);
+        weapon.autoTargets = SpaceObjectTag.Projectile; universe.Weapons.NotifyWeaponModeChanged(weapon);
         fire.TickPointDefense(hull.Vessel, own, false);
         fire.ForgetMap(far.map);
         Check(locks.Count == 0, "target map unloading clears point-defense locks owned by another ship");
@@ -911,6 +940,7 @@ internal static partial class Program
     static void CheckPointDefenseTargets(UniverseManager universe, ShipBase ship, SpaceObject own,
         CompSpaceWeapon weapon, Faction player, Faction enemy)
     {
+        weapon.autoTargets = SpaceObjectTag.Projectile;
         var nearest = new MapSpaceObject(1950, TestMap(1950),
             new SpacePose(OrbitSphere.Move(own.pose.position, new Vector2(20f, 0f)), 0f))
             { baseTag = SpaceObjectTag.Projectile, faction = enemy };
@@ -940,8 +970,8 @@ internal static partial class Program
         var candidates = (List<SpaceObject>)typeof(ShipFireControl)
             .GetField("interceptionCandidates", Private).GetValue(fire);
         candidates.Remove(nearest);
-        Check(fire.FindPdTarget(weapon, muzzle) == incoming,
-            "when every reachable threat is covered, point defense keeps a fallback target");
+        Check(fire.FindPdTarget(weapon, muzzle) == null,
+            "when every reachable threat is covered, additional guns hold fire");
         candidates.Add(nearest);
         reserved.Clear();
         incoming.pose.velocity = Vector2.right * 10f;

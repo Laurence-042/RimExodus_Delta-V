@@ -60,7 +60,7 @@ internal static partial class Program
                 .Single(e => (string)e.Attribute("Class") == "DeltaV.CompProperties_" + name);
             var firing = Config("SpaceWeapon");
             var wp = new CompProperties_SpaceWeapon { projectileDef = pelletDef, topTurret = false,
-                defaultPdTargets = SpaceObjectTag.Shuttle, fireArcDeg = (float)firing.Element("fireArcDeg"),
+                defaultAutoTargets = (SpaceObjectTag)Enum.Parse(typeof(SpaceObjectTag), (string)firing.Element("defaultAutoTargets")), fireArcDeg = (float)firing.Element("fireArcDeg"),
                 range = (float)firing.Element("range"), turretMuzzleDistance = (float)firing.Element("turretMuzzleDistance"),
                 projectilesPerShot = (int)firing.Element("projectilesPerShot"),
                 projectileFanHalfAngle = (float)firing.Element("projectileFanHalfAngle") };
@@ -331,16 +331,16 @@ internal static partial class Program
     {
         var candidate = new FlyingShuttleHull(map);
         candidate.baseTag = SpaceObjectTag.Projectile;
-        Check(!weapon.AcceptsPointDefenseTarget(candidate), "casemate defaults to shuttle-only interception");
+        Check(weapon.AcceptsPointDefenseTarget(candidate), "casemate admits projectiles by default");
         candidate.baseTag |= SpaceObjectTag.Shuttle;
         Check(weapon.AcceptsPointDefenseTarget(candidate), "intrusion shuttle matches the shuttle selection");
-        weapon.pdTargets = SpaceObjectTag.Projectile;
-        Check(!weapon.AcceptsPointDefenseTarget(candidate), "intrusion shuttle does not match the projectile-only selection");
-        weapon.pdTargets |= SpaceObjectTag.Shuttle;
+        weapon.autoTargets = SpaceObjectTag.Projectile;
+        Check(weapon.AcceptsPointDefenseTarget(candidate), "intrusion shuttle is a projectile");
+        weapon.autoTargets |= SpaceObjectTag.Shuttle;
         Check(weapon.AcceptsPointDefenseTarget(candidate), "the two tags can be enabled together");
         candidate.baseTag = SpaceObjectTag.Projectile;
         Check(weapon.AcceptsPointDefenseTarget(candidate), "the combined filter also admits mapped projectiles");
-        weapon.pdTargets = 0;
+        weapon.autoTargets = 0;
         Check(!weapon.AcceptsPointDefenseTarget(candidate), "an empty filter admits no interception targets");
     }
 

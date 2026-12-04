@@ -226,6 +226,8 @@ namespace DeltaV
             get
             {
                 SpaceObjectTag roles = Tag;
+                if ((roles & SpaceObjectTag.Projectile) != 0) return SpaceObjectTag.Projectile;
+                if (this is MapSpaceObject { PersonnelPawn: { Spawned: true, Dead: false } } && PersonnelOnly) return SpaceObjectTag.Personnel;
                 return HasIndependentShuttle && (roles & SpaceObjectTag.Shuttle) != 0
                     ? SpaceObjectTag.Shuttle : roles & SpaceObjectTag.Projectile;
             }
@@ -235,7 +237,7 @@ namespace DeltaV
         internal static bool IsVesselRole(SpaceObjectTag roles) =>
             (roles & (SpaceObjectTag.Shuttle | SpaceObjectTag.Foundation)) != 0;
 
-        /// <summary>只承载舱外人员：点防、自动选敌和导弹制导都不选它，普通射击仍可命中。</summary>
+        /// <summary>只有舱外人员的飞行表示，没有同图飞船。</summary>
         internal bool PersonnelOnly => HasTag(SpaceObjectTag.Personnel) && !IsVesselRole(Tag);
 
         /// <summary>显示朝向策略：无姿态角的点状弹体按速度方向，其余按位姿角（§3.1）。</summary>

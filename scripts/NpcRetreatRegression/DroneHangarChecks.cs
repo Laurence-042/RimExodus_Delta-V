@@ -35,6 +35,97 @@ internal static partial class Program
             "return segments join without position or velocity jumps");
         path.Sample(4f, out _, out var horizonVelocity, out _, out _);
         Check(horizonVelocity.magnitude > 1f, "MPC prediction horizon is not a stopping point");
+        CheckCrossingTraverse("DeltaV_Weapon_RapidMainSmall", false);
+        CheckCrossingTraverse("DeltaV_Weapon_LaserTurret", true);
+    }
+
+    static void CheckCrossingTraverse(string weaponName, bool laser)
+    {
+        var world = CreateMapWorld();
+        using var fixture = new EngagementFixturePatch(editTerrain: true);
+        var scene = new Harmony("DeltaV.Regression.Crossing");
+        try
+        {
+            foreach (var entry in new[] {
+                AccessTools.Method(typeof(SpaceProjectileService), "RegisterImpactFx"),
+                AccessTools.Method(typeof(SpaceProjectileService), "RecordBeamSegment"),
+                AccessTools.Method(typeof(ImpactSoundUtility), "PlayImpactSound"),
+                AccessTools.Method(typeof(DamageWatcher), "Notify_DamageTaken"),
+                AccessTools.Method(typeof(Faction), "Notify_BuildingTookDamage"),
+                AccessTools.Method(typeof(Building), "PostApplyDamage") })
+                scene.Patch(entry, prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+            scene.Patch(AccessTools.Method(typeof(Thing), "RemoveAllReservationsAndDesignationsOnThis"),
+                prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+            scene.Patch(AccessTools.PropertyGetter(typeof(Thing), "FlammableNow"),
+                prefix: new HarmonyMethod(typeof(Program), nameof(BattleNotFlammable)));
+            var defs = XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_SpaceWeapons.xml").Root;
+            var parts = defs.Elements().Single(d => (string)d.Element("defName") == weaponName).Element("comps").Elements();
+            XElement Props(string name) => parts.Single(p => (string)p.Attribute("Class") == "DeltaV.CompProperties_" + name);
+            var weapon = Props("SpaceWeapon");
+            var traverse = Props("SpaceWeaponTraverse");
+            var frame = FleetMap(world, 174000);
+            var console = AddTestConsole(frame.map, Faction.OfPlayer, 174001);
+            MoveCombatFixture(console.parent, frame.map.Center);
+            SetEngagementFoundation(frame.map, CellRect.SingleCell(frame.map.Center), EngagementFoundation(), console.shipId);
+            var round = TestBuildingDef((string)weapon.Element("projectileDef"));
+            round.comps.Add(new CompProperties_SpaceProjectile { hasMap = false, speed = 60, laserRange = laser ? 120 : 0 });
+            DamageDefOf.Bullet ??= new DamageDef { defName = "Bullet", harmsHealth = true };
+            DefDatabase<SpaceImpactEffectDef>.Add(new SpaceImpactEffectDef { defName = "Crossing" + weaponName,
+                projectileDefs = new List<ThingDef> { round }, defenderEffect = new ImpactOutcomePart {
+                    kind = ImpactEffectKind.DamageMap, damageDef = DamageDefOf.Bullet, damage = 8, speedExponent = 0 } });
+            SpaceImpactEffects.ResetCache();
+            var gun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon {
+                defaultAutoTargets = (SpaceObjectTag)Enum.Parse(typeof(SpaceObjectTag), (string)weapon.Element("defaultAutoTargets")),
+                topTurret = true, fireArcDeg = 360, range = (float)weapon.Element("range"),
+                cooldownTicks = (int?)weapon.Element("cooldownTicks") ?? 3, intrinsicAimSkill = 20,
+                projectileDef = round } };
+            var mount = new CompSpaceWeaponTraverse { props = new CompProperties_SpaceWeaponTraverse {
+                turnRateDegPerSec = (float)traverse.Element("turnRateDegPerSec"),
+                fireToleranceDeg = (float)traverse.Element("fireToleranceDeg") } };
+            AddFixtureComponents(console.parent, gun, mount);
+            gun.Initialize(gun.props);
+            gun.InitializeMountSettings();
+            console.Vessel.Combat.weaponsArmed = true;
+            var crossing = new ManeuverMotionObject(174002, TestMap(174002),
+                new SpacePose(OrbitSphere.Move(frame.pose.position, new Vector2(12, 18)), 0));
+            var hull = AddTestHull(crossing.map, FleetEnemy, 174003);
+            InitializeScalePocketTile(crossing.map);
+            crossing.map.lordManager = new Verse.AI.Group.LordManager(crossing.map);
+            crossing.map.damageWatcher = new DamageWatcher();
+            MoveCombatFixture(hull.parent, crossing.map.Center);
+            SetStaticFixtureHealth(hull.parent, 500);
+            crossing.member = hull.Vessel;
+            world.RegisterObject(crossing);
+            var lockOn = CombatTarget.ForShip(hull.Vessel.Identity);
+            int shots = 0;
+            for (int tick = 1; tick <= 60; tick++)
+            {
+                Set(Find.TickManager, "ticksGameInt", tick);
+                crossing.pose.position = OrbitSphere.Move(frame.pose.position, new Vector2(12 - tick * .4f, 18));
+                crossing.pose.velocity = SpaceTransform.TransportTangent(new Vector2(-24, 0), frame.pose.position, crossing.pose.position);
+                if (!lockOn.TryResolve(world, out var target)) throw new Exception("Crossing craft lost its flight identity");
+                if (world.Weapons.ApplyControl(gun, frame, new WeaponControlCommand(lockOn, target, true, WeaponControlSource.Automatic))) shots++;
+                world.Projectiles.Tick();
+                foreach (var flight in world.objects.Where(o => o.IsTransient).ToArray()) flight.AdvanceDrift(1f / 60f);
+                world.Projectiles.ResolveCollisions();
+                Call(world, "RunFrameActions");
+            }
+            Check(laser ? shots > 0 && hull.parent.HitPoints < 500 : shots == 0 && hull.parent.HitPoints == 500,
+                $"{weaponName} crossing shots={shots}, remaining HP={hull.parent.HitPoints}, angle={mount.CurrentAngle * Mathf.Rad2Deg:F0}");
+            if (!laser)
+            {
+                crossing.pose.velocity = Vector2.zero;
+                bool fired = false;
+                for (int tick = 61; tick <= 660 && !fired; tick++)
+                {
+                    Set(Find.TickManager, "ticksGameInt", tick);
+                    if (!lockOn.TryResolve(world, out var target)) throw new Exception("Stationary craft lost its flight identity");
+                    fired = world.Weapons.ApplyControl(gun, frame, new WeaponControlCommand(lockOn, target, true, WeaponControlSource.Automatic));
+                }
+                Check(fired, "the same rapid gun fires once the craft stops and the barrel catches up");
+            }
+        }
+        finally { scene.UnpatchAll(scene.Id); }
     }
 
     static void CheckBomberDangerReturn(UniverseManager universe, Faction player, Faction hostile)
@@ -67,19 +158,20 @@ internal static partial class Program
         AddFixtureComponents(console.parent, gun);
         enemy.member.Combat.weaponsArmed = true;
         var port = new SpacePose(OrbitSphere.Move(origin.position, new Vector2(100f, 0f)), 0);
+        gun.autoTargets = SpaceObjectTag.Foundation | SpaceObjectTag.Shuttle;
         var samples = new List<CombatWeaponThreat>();
         CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
         Check(samples.Count > 0, "danger return fixture exposes actual armed weapon coverage");
-        gun.aimMode = SpaceWeaponAimMode.PointDefense;
-        gun.pdTargets = SpaceObjectTag.Shuttle;
+
+        gun.autoTargets = SpaceObjectTag.Shuttle;
         samples.Clear();
         CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
         Check(samples.Count > 0, "point defense accepting this drone contributes a threat");
-        gun.pdTargets = SpaceObjectTag.Projectile;
+        gun.autoTargets = SpaceObjectTag.Projectile;
         samples.Clear();
         CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
         Check(samples.Count == 0, "missile-only point defense does not threaten a drone");
-        gun.aimMode = SpaceWeaponAimMode.Volley;
+        gun.autoTargets = SpaceObjectTag.Shuttle;
         CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
         var results = new List<(float exposure, int exposedTicks, int ticks)>();
         var portStart = port;
@@ -98,8 +190,8 @@ internal static partial class Program
                 SetEngagementFoundation(secondEnemy.map, new CellRect(5, 5, 5, 5), EngagementFoundation(), secondConsole.shipId);
                 secondEnemy.member = secondConsole.Vessel;
                 universe.RegisterObject(secondEnemy);
-                var pd = new CompSpaceWeapon { props = gun.props, aimMode = SpaceWeaponAimMode.PointDefense,
-                    pdTargets = SpaceObjectTag.Shuttle };
+                var pd = new CompSpaceWeapon { props = gun.props,
+                    autoTargets = SpaceObjectTag.Shuttle };
                 AddFixtureComponents(secondConsole.parent, pd);
                 secondEnemy.member.Combat.weaponsArmed = true;
                 secondEnemy.pose.velocity = new Vector2(0f, .25f);
@@ -190,6 +282,10 @@ internal static partial class Program
 
     static void CheckHeavyDroneSorties(UniverseManager universe, Faction player, Faction hostile, bool shielded, bool movingCarrier = false)
     {
+        bool Within(float distance, float speed) => ShipAutopilot.WithinArrivalTolerance(
+            Vector2.right * distance, Vector2.up * speed, 2f, 2f);
+        Check(Within(1.99f, 1.99f) && !Within(2f, .1f) && !Within(.1f, 2f)
+            && !Within(.01f, 12f), "recovery requires both position and relative speed inside the capture window");
         var patch = new Harmony("DeltaV.Regression.DroneRecoveryScene");
         patch.Patch(AccessTools.Method(typeof(Building), nameof(Building.DeSpawn)),
             prefix: new HarmonyMethod(typeof(Program), nameof(DespawnHangarFixture)));
@@ -260,6 +356,7 @@ internal static partial class Program
             ShipStructureChanges.Notify(enemy.map);
         }
         enemy.member.Combat.weaponsArmed = true;
+        defender.autoTargets = SpaceObjectTag.Shuttle;
         enemy.member.Combat.fireControlMode = ShipFireControlMode.Automatic;
         var drones = new List<CompEscortDrone>();
         var shieldPatch = new Harmony("DeltaV.Regression.HeavyDroneShield");

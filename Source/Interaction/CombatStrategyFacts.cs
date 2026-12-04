@@ -106,6 +106,7 @@ namespace DeltaV
                     ownHalfExtents ??= CombatWeaponThreat.HullHalfExtents(ship);
                     foreach (CombatWeaponThreat threat in threats)
                     {
+                        if (!threat.Threatens(ship)) continue;
                         threat.Score(source.position, source.velocity, ownHalfExtents.Value,
                             source.angle,
                             Vector2.zero, out float rate, out float time);

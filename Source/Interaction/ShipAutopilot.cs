@@ -44,6 +44,7 @@ namespace DeltaV
             public Func<bool> referenceValid;
             public bool motionOnly;
             public bool finishWhenMatched;
+            public float arrivalPositionTolerance = ArrivePositionEpsilon;
             public float arrivalVelocityTolerance = DefaultArrivalVelocityTolerance;
             public float arrivalApproachSpeed;
             public bool intercept;
@@ -164,11 +165,12 @@ namespace DeltaV
             Func<bool> valid, Action onArrived, Action<string> onFailed, bool longRange = false,
             float arrivalVelocityTolerance = DefaultArrivalVelocityTolerance,
             float arrivalApproachSpeed = 0f, CombatTrajectoryPlanner trajectoryPlanner = null,
-            Action trajectoryEnded = null)
+            Action trajectoryEnded = null, float arrivalPositionTolerance = ArrivePositionEpsilon)
             => Register(new Flight { subject = subject, tracked = true, reference = reference,
                 referenceValid = valid, finishWhenMatched = true, onArrived = onArrived,
                 onFailedWithReason = onFailed, allowVoidThrust = false, playerInitiated = true,
                 arrivalVelocityTolerance = Mathf.Max(0f, arrivalVelocityTolerance),
+                arrivalPositionTolerance = Mathf.Max(0f, arrivalPositionTolerance),
                 arrivalApproachSpeed = Mathf.Max(0f, arrivalApproachSpeed),
                 referencePlanner = trajectoryPlanner,
                 trajectoryEnded = trajectoryEnded,
@@ -450,9 +452,7 @@ namespace DeltaV
             }
 
             if (combatHorizon <= 0f && (!flight.tracked || flight.finishWhenMatched)
-                && posErr.sqrMagnitude < ArrivePositionEpsilon * ArrivePositionEpsilon
-                && vel.sqrMagnitude < flight.arrivalVelocityTolerance
-                    * flight.arrivalVelocityTolerance
+                && WithinArrivalTolerance(posErr, vel, flight.arrivalPositionTolerance, flight.arrivalVelocityTolerance)
                 && (vessel?.RequiresHeadingAlignment == false
                     || Mathf.Abs(angleErr) < ArriveAngleEpsilon)
                 && (vessel?.RequiresAngularVelocityMatch == false
@@ -849,6 +849,10 @@ namespace DeltaV
             flight.onFailed?.Invoke();
             flight.onFailedWithReason?.Invoke(reason);
         }
+
+        internal static bool WithinArrivalTolerance(Vector2 offset, Vector2 relativeVelocity,
+            float distance, float speed) => offset.sqrMagnitude < distance * distance
+                && relativeVelocity.sqrMagnitude < speed * speed;
 
         private void Arrive(SpaceObject container, Flight flight, SpacePose reference)
         {

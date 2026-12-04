@@ -198,21 +198,21 @@ namespace DeltaV
         {
             if (map == null || !weaponsByMap.TryGetValue(map, out HashSet<CompSpaceWeapon> weapons)) return false;
             foreach (CompSpaceWeapon weapon in weapons)
-                if (weapon.SpaceModeEnabled && weapon.aimMode == SpaceWeaponAimMode.PointDefense
+                if (weapon.SpaceModeEnabled && weapon.Intercepts
                     && (weapon.WeaponProps.tractor ? hasScatterTargets : hasInterceptionTargets)) return true;
             return false;
         }
 
         /// <summary>只读火力估计：武器当前可用性、射程、命中散布、冷却与弹体后效同源。</summary>
         public float EstimateFirepower(ShipBase ship, float distance, float targetRadius,
-            bool missileOnly = false)
+            bool missileOnly = false, SpaceObjectTag targetRole = SpaceObjectTag.Foundation)
         {
             if (!ship.IsValid) return 0f;
             float total = 0f;
             foreach (CompSpaceWeapon weapon in WeaponsOn(ship))
             {
                 if (!weapon.Armed || !weapon.SpaceModeEnabled || weapon.WeaponProps.manualOnly
-                    || weapon.aimMode != SpaceWeaponAimMode.Volley || !weapon.GroupActive
+                    || (weapon.autoTargets & targetRole) == 0 || !weapon.GroupActive
                     || weapon.Component<CompPowerTrader>() is { PowerOn: false }
                     || !weapon.TryGetSkillLevel(out int skill)
                     || !SpaceWeaponBallistics.HasBaseShotEnergy(weapon)) continue;
@@ -242,7 +242,7 @@ namespace DeltaV
             foreach (CompSpaceWeapon weapon in WeaponsOn(ship))
             {
                 if (!weapon.Armed || !weapon.SpaceModeEnabled || weapon.WeaponProps.manualOnly
-                    || weapon.aimMode != SpaceWeaponAimMode.PointDefense || weapon.pdTargets == 0 || !weapon.GroupActive
+                    || !weapon.Intercepts || weapon.autoTargets == 0 || !weapon.GroupActive
                     || weapon.Component<CompPowerTrader>() is { PowerOn: false }
                     || !weapon.TryGetSkillLevel(out _)
                     || !SpaceWeaponBallistics.HasBaseShotEnergy(weapon)) continue;

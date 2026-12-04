@@ -244,9 +244,34 @@ namespace DeltaV
         public override SpaceObjectTag RolesIn(SpaceObject container) => SpaceObjectTag.Ship | SpaceObjectTag.Personnel;
         internal override bool HasCombatWeapon =>
             PawnSpaceWeaponBridge.SupportsCapturedProjectile(pawn?.equipment?.PrimaryEq?.PrimaryVerb);
-        internal override bool CanTargetInCombat(ShipBase target, SpaceObject container) =>
-            base.CanTargetInCombat(target, container)
-            || target is PawnSpaceflightShip && target.HasActiveRepresentation && target.CanDriveIn(container);
+        private const SpaceObjectTag PersonalTargets = SpaceObjectTag.Personnel | SpaceObjectTag.Projectile;
+        internal override bool CanAutoAttack(ShipBase target) => (PersonalTargets & target.AutoTargetRole) != 0;
+
+        internal bool TryInterceptMissile(UniverseManager universe, SpaceObject own)
+        {
+            var verb = pawn?.equipment?.PrimaryEq?.PrimaryVerb;
+            if (!PawnSpaceWeaponBridge.SupportsCapturedProjectile(verb)
+                || pawn.stances?.curStance is Stance_Busy || universe.MapStates.IsFrozen(Map)) return false;
+            var speed = AutoSpaceWeaponTurretBridge.SpeedCellsPerSecond(verb.verbProps.defaultProjectile);
+            if (!(speed > 0f)) return false;
+            var muzzle = SpaceTransform.MapPointToUniverse(own, Map, HullCenter);
+            float best = float.PositiveInfinity;
+            Vector3 aim = default;
+            foreach (var candidate in universe.objects)
+            {
+                if (candidate == own || candidate.InterceptionTargetTag != SpaceObjectTag.Projectile
+                    || !candidate.InterceptionEligible || !candidate.HostileTo(Faction)
+                    || !SpaceWeaponBallistics.TrySolveIntercept(muzzle, own.pose, candidate.pose, speed.Value, out var lead)) continue;
+                float distance = OrbitSphere.ArcCells(muzzle, lead);
+                if (distance > verb.EffectiveRange || distance >= best) continue;
+                best = distance;
+                aim = lead;
+            }
+            if (float.IsPositiveInfinity(best)) return false;
+            Vector2 point = SpaceTransform.UniverseToMapPoint(own, Map, aim);
+            AimAutomaticBody(point);
+            return PawnSpaceWeaponBridge.TryFire(universe, this, own, point, true);
+        }
         public override ShipTransferSpec Transfer => new ShipTransferSpec(null, null, 0, false, pawn);
         public override bool MoveColocatedItems => false;
         internal override void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause)

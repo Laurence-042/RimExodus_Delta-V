@@ -10,6 +10,8 @@ namespace DeltaV
     public sealed class CompEscortDrone : CompSpaceShuttle
     {
         internal const string BehaviorPath = "Drones/CombatDrone.xml";
+        private const float RecoveryDistance = 2f;
+        private const float RecoverySpeed = 2f;
         internal override bool SynchronizesFleetAim => false;
         private Building home;
         private System.Func<SpacePose, SpacePose> returnReference;
@@ -54,7 +56,11 @@ namespace DeltaV
                     recoveryQueued = false;
                     if (returnReference != Reference) return;
                     returnReference = null;
-                    if (Valid() && OrbitSphere.ArcCells(own.pose.position, Reference(own.pose).position) < 3f)
+                    if (!Valid()) return;
+                    var port = Reference(own.pose);
+                    if (ShipAutopilot.WithinArrivalTolerance(OrbitSphere.Offset(port.position, own.pose.position),
+                        SpaceTransform.TransportVelocity(own.pose, port.position) - port.velocity,
+                        RecoveryDistance, RecoverySpeed))
                         hangar.Recover((Building)parent);
                 });
             }
@@ -63,6 +69,7 @@ namespace DeltaV
             planner.ResetReturn();
             universe.Autopilot.NavigateToReference(Vessel.Identity, Reference, Valid, Arrived,
                 _ => { if (returnReference == Reference) returnReference = null; },
+                arrivalVelocityTolerance: RecoverySpeed, arrivalPositionTolerance: RecoveryDistance,
                 trajectoryPlanner: planner.PlanReturn, trajectoryEnded: planner.ResetReturn);
             return true;
         }

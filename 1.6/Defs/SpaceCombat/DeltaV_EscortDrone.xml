@@ -16,7 +16,7 @@
     <passability>PassThroughOnly</passability><fillPercent>0.5</fillPercent>
     <terrainAffordanceNeeded>Light</terrainAffordanceNeeded><preventDroppingThingsOn>true</preventDroppingThingsOn>
     <hasInteractionCell>true</hasInteractionCell><interactionCellOffset>(0,0,-2)</interactionCellOffset>
-    <statBases><MaxHitPoints>850</MaxHitPoints><Mass>80</Mass><Flammability>0.3</Flammability><WorkToBuild>24000</WorkToBuild></statBases>
+    <statBases><MaxHitPoints>500</MaxHitPoints><Mass>80</Mass><Flammability>0.3</Flammability><WorkToBuild>24000</WorkToBuild></statBases>
     <comps>
       <li Class="DeltaV.CompProperties_LocalShuttle"/>
       <li Class="DeltaV.CompProperties_LocalLaunchable"><minFuelCost>0</minFuelCost><fuelPerTile>0</fuelPerTile><cooldownTicks>0</cooldownTicks></li>

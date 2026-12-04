@@ -106,7 +106,7 @@
       </li>
       <li Class="DeltaV.CompProperties_SpaceWeapon">
         <projectileDef>DeltaV_Projectile_CasematePellet</projectileDef>
-        <topTurret>false</topTurret><defaultPdTargets>Shuttle</defaultPdTargets>
+        <topTurret>false</topTurret><defaultAutoTargets>Foundation, Shuttle, Projectile</defaultAutoTargets>
         <turretMuzzleDistance>1.365</turretMuzzleDistance><fireArcDeg>90</fireArcDeg>
         <defaultFireDeviationDeg>2</defaultFireDeviationDeg><defaultManualFireDeviationDeg>2</defaultManualFireDeviationDeg>
         <baseSpreadDeg>0</baseSpreadDeg><projectilesPerShot>5</projectilesPerShot><projectileFanHalfAngle>3</projectileFanHalfAngle>

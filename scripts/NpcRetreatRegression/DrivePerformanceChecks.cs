@@ -210,7 +210,7 @@ internal static partial class Program
         for (int i = 0; i < 3; i++)
         {
             var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon { range = 500f },
-                aimMode = SpaceWeaponAimMode.PointDefense, cooldownUntilTick = int.MaxValue };
+                autoTargets = SpaceObjectTag.Projectile, cooldownUntilTick = int.MaxValue };
             var building = AddTestBuilding(map, player, 19921 + i, TestBuildingDef("pdProbe" + i), weapon);
             CellRect previous = building.OccupiedRect();
             MoveCombatFixture(building, new IntVec3(i + 1, 0, 2));

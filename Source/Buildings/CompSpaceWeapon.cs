@@ -55,11 +55,9 @@ namespace DeltaV
         /// <summary>默认瞄准模式（齐射/PD；玩家可经 gizmo 切换，当前值随 comp 存档）。</summary>
         public SpaceWeaponAimMode aimMode = SpaceWeaponAimMode.Volley;
 
-        /// <summary>固定为自动点防御，不提供齐射模式。</summary>
-        public bool pointDefenseOnly;
         public int projectilesPerShot = 1;
         public float projectileFanHalfAngle;
-        public SpaceObjectTag defaultPdTargets = SpaceObjectTag.Projectile | SpaceObjectTag.Shuttle;
+        public SpaceObjectTag defaultAutoTargets = SpaceObjectTag.Foundation;
 
         /// <summary>工程设备只消费玩家手动齐射，不参加自动攻击和点防。</summary>
         public bool manualOnly;
@@ -206,9 +204,12 @@ namespace DeltaV
         public int groupNumber = 1;
         public SpaceWeaponAimMode aimMode = SpaceWeaponAimMode.Volley;
         public SpaceWeaponEngagementMode engagementMode;
-        internal SpaceObjectTag pdTargets = SpaceObjectTag.Projectile | SpaceObjectTag.Shuttle;
+        internal SpaceObjectTag autoTargets = SpaceObjectTag.Foundation;
+        internal bool Intercepts => WeaponProps.tractor ? aimMode == SpaceWeaponAimMode.PointDefense
+            : !WeaponProps.manualOnly && (autoTargets & (SpaceObjectTag.Shuttle | SpaceObjectTag.Projectile | SpaceObjectTag.Personnel)) != 0;
+        internal bool Accepts(ShipBase ship) => (autoTargets & ship.AutoTargetRole) != 0;
         internal bool AcceptsPointDefenseTarget(SpaceObject target)
-            => target?.InterceptionEligible == true && (target.InterceptionTargetTag & pdTargets) != 0;
+            => target?.InterceptionEligible == true && (target.InterceptionTargetTag & autoTargets) != 0;
 
         // ---- 自动适配原生射弹（来源开火链的运行时事实）----
 
@@ -467,7 +468,7 @@ namespace DeltaV
         {
             base.Initialize(properties);
             engagementMode = WeaponProps.defaultEngagementMode;
-            pdTargets = WeaponProps.defaultPdTargets;
+            autoTargets = WeaponProps.defaultAutoTargets;
         }
 
         public override void PostSpawnSetup(bool respawningAfterLoad)
@@ -560,10 +561,10 @@ namespace DeltaV
             coverage ??= new CombatWeaponCoverage();
             Scribe_Values.Look(ref salvoSet, "salvoSet", WeaponProps.defaultSalvoSet);
             Scribe_Values.Look(ref groupNumber, "groupNumber", WeaponProps.defaultGroupNumber);
-            Scribe_Values.Look(ref aimMode, "aimMode", WeaponProps.aimMode);
+            if (WeaponProps.tractor) Scribe_Values.Look(ref aimMode, "tractorMode", WeaponProps.aimMode);
             Scribe_Values.Look(ref engagementMode, "engagementMode", WeaponProps.defaultEngagementMode);
             Scribe_Values.Look(ref configurationInitialized, "configurationInitialized", true);
-            Scribe_Values.Look(ref pdTargets, "pdTargets", WeaponProps.defaultPdTargets);
+            Scribe_Values.Look(ref autoTargets, "autoTargets", WeaponProps.defaultAutoTargets);
             Scribe_Values.Look(ref keepGunnerWhenUnavailable, "keepGunnerWhenUnavailable", true);
             Scribe_References.Look(ref reservedGunner, "reservedGunner");
             Scribe_Values.Look(ref fireDeviationDeg, "fireDeviationDeg",
@@ -695,20 +696,7 @@ namespace DeltaV
                 defaultDesc = "DeltaV_TractorModeDesc".Translate(),
                 icon = TexCommand.FireAtWill,
             };
-            if (!WeaponProps.pointDefenseOnly && !WeaponProps.manualOnly)
-                yield return new Command_BatchToggle<CompSpaceWeapon>("WeaponPointDefense",
-                    this, w => w.aimMode == SpaceWeaponAimMode.PointDefense, (w, active) =>
-                    {
-                        w.aimMode = active ? SpaceWeaponAimMode.PointDefense : SpaceWeaponAimMode.Volley;
-                        w.Universe?.Weapons?.NotifyWeaponModeChanged(w);
-                    })
-            {
-                defaultLabel = "DeltaV_WeaponPdgizmo".Translate(),
-                defaultDesc = "DeltaV_WeaponPdgizmoTip".Translate(),
-                icon = TexCommand.FireAtWill,
-            };
-
-            if (aimMode == SpaceWeaponAimMode.PointDefense && AllowsPointDefense && !WeaponProps.tractor)
+            if (!WeaponProps.manualOnly)
                 yield return new Command_BatchSetting<CompSpaceWeapon>("PointDefenseTargets", this,
                     weapons => Find.WindowStack.Add(new Dialog_PointDefenseTargets(this, weapons)))
                 {
@@ -732,7 +720,6 @@ namespace DeltaV
                 defaultDesc = "DeltaV_AutoFireDeviationTip".Translate(),
                 icon = TexCommand.FireAtWill,
             };
-            if (!WeaponProps.pointDefenseOnly)
                 yield return new Command_BatchSetting<CompSpaceWeapon>("WeaponManualFireDeviation", this,
                 weapons => Find.WindowStack.Add(new Dialog_Slider(
                     value => "DeltaV_ManualFireDeviation".Translate(value.ToString()),

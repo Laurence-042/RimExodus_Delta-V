@@ -68,6 +68,8 @@ namespace DeltaV
 
             if (weapon.OwnerShip.IsValid && weapon.OwnerShip.EffectiveFireControlMode == ShipFireControlMode.Disabled)
                 return Reject(WeaponReject.Gate, command.Trigger);
+            if (command.Source == WeaponControlSource.Automatic && command.Resolved.Ship?.IsValid == true
+                && !weapon.Accepts(command.Resolved.Ship)) return Reject(WeaponReject.Gate, command.Trigger);
             if (!weapon.Armed) return Reject(WeaponReject.Gate, command.Trigger);
             if (command.Source == WeaponControlSource.Automatic && weapon.WeaponProps.manualOnly
                 || command.Source == WeaponControlSource.PointDefense && !weapon.AllowsPointDefense)

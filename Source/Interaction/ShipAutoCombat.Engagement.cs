@@ -124,6 +124,7 @@ namespace DeltaV
                 float rate = 0, impact = 8;
                 foreach (var threat in legacyThreats)
                 {
+                    if (!threat.Threatens(ship)) continue;
                     threat.Score(state.position, state.velocity, ownHalf, state.angle, Vector2.zero, out float dps, out float seconds);
                     rate += dps; if (dps > 0) impact = Mathf.Min(impact, seconds);
                 }

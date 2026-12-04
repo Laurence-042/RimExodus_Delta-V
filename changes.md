@@ -27,6 +27,9 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）
 
+- 开发测试反馈：舰载机绕侧时容易被通用舰炮集中击落。舰炮现可分别选择大型飞船、舰载机、飞弹和人员，舱外步枪自动攻击人员和飞弹。速射炮转向减慢，轰炸机耐久下调，舰载机返航时允许更大的位置与速度偏差。待游戏内验收。
+  Development feedback: Flanking strike craft drew concentrated fire from general-purpose guns. Ship weapons now have separate target filters. EVA personnel automatically engage personnel and missiles. Rapid guns traverse more slowly, bombers have less hull strength, and hangars accept a wider docking position and speed range. Awaiting in-game verification.
+
 - 开发测试反馈：Agent 手动开火时 Protein 没有跟射。协同人员、普通穿梭机与基架船同步主舰准星和主副组扳机；无人机接受点射标定，松键或瞄空后继续追击。自动火控下协同成员追击主舰指定的敌舰。待游戏内验收。
   Development feedback: Protein did not fire alongside Agent. Coordinating personnel, ordinary shuttles and foundation ships now follow the leader’s manual aim and group triggers. Drones retain the enemy designated by a shot, and automatic fire control directs cooperating members to pursue the designated enemy. Awaiting in-game verification.
 

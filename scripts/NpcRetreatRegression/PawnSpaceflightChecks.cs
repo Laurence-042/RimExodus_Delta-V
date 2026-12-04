@@ -53,6 +53,10 @@ internal static partial class Program
         scene.Patch(AccessTools.Method(typeof(StatExtension), nameof(StatExtension.GetStatValue)),
             prefix: new HarmonyMethod(typeof(Program), nameof(HullBenchStat)));
         scene.Patch(typeof(Projectile).TypeInitializer, prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        scene.Patch(AccessTools.Method(typeof(Thing), "RemoveAllReservationsAndDesignationsOnThis"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        scene.Patch(AccessTools.Method(typeof(SpaceProjectileService), "RegisterImpactFx"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
         foreach (var type in new[] { typeof(Patch_PawnSpaceWeapon_CanHitTarget), typeof(Patch_PawnSpaceWeapon_WarmupTime),
             typeof(Patch_PawnSpaceWeapon_ShootLine) })
             scene.CreateClassProcessor(type).Patch();
@@ -71,8 +75,10 @@ internal static partial class Program
         var bullet = TestBuildingDef(bulletName);
         bullet.thingClass = typeof(Bullet);
         bullet.category = ThingCategory.Projectile;
-        bullet.projectile = new ProjectileProperties { speed = (float)xml.Root.Elements()
-            .Single(e => (string)e.Element("defName") == bulletName).Element("projectile").Element("speed") };
+        var bulletProps = xml.Root.Elements().Single(e => (string)e.Element("defName") == bulletName).Element("projectile");
+        DamageDefOf.Bullet ??= new DamageDef { defName = "Bullet", harmsHealth = true };
+        bullet.projectile = new ProjectileProperties { speed = (float)bulletProps.Element("speed"), damageDef = DamageDefOf.Bullet };
+        Set(bullet.projectile, "damageAmountBase", (int)bulletProps.Element("damageAmountBase"));
         var proxy = TestBuildingDef("DeltaV_PawnNativeProjectileProxy");
         proxy.comps.Add(new CompProperties_SpaceProjectile { hasMap = false, speed = 60 });
         DefDatabase<ThingDef>.Add(proxy);
@@ -212,6 +218,36 @@ internal static partial class Program
         follower.TickCombat(ref danger, false);
         CaptureRounds(protein);
         Check(Rounds(protein).Count == 4, "Protein opens fire once its own lane clears");
+
+        var guard = Crew("Guard", 61690, new Vector2(200, 0));
+        guard.Combat.fireControlMode = ShipFireControlMode.Automatic;
+        var guardController = universe.Controls.For(guard);
+        Check(guard.CanAutoAttack(protein) && protein.ActiveFrame.InterceptionTargetTag == SpaceObjectTag.Personnel,
+            "live EVA personnel enter both the rifle filter and the ship weapon interception candidate class");
+        guardController.TickCombat(ref danger, false);
+        CaptureRounds(guard);
+        Check(Rounds(guard).Count == 0, "personnel automatic rifle holds fire without an eligible enemy");
+        var missileDef = TestBuildingDef("personnelInterceptMissile");
+        missileDef.comps.Add(new CompProperties_SpaceProjectile { guided = true, hasMap = false });
+        var missileBody = new Building { def = missileDef, stackCount = 1 };
+        SetStaticFixtureHealth(missileBody, 40);
+        Vector3 guardPosition = SpaceTransform.MapPointToUniverse(guard.ActiveFrame, guard.Map, guard.HullCenter);
+        var missile = universe.CapturePayload(missileBody,
+            new SpacePose(OrbitSphere.Move(guardPosition, Vector2.right * 8f), 0), FleetEnemy);
+        guardController.TickCombat(ref danger, false);
+        CaptureRounds(guard);
+        Check(missile.map == null && Rounds(guard).Count == 1,
+            "automatic personnel rifle launches its own round at a hostile mapless missile");
+        for (int i = 0; i < 30 && missileBody.HitPoints == 40; i++)
+        {
+            Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+            universe.Projectiles.Tick();
+            foreach (var round in Rounds(guard)) round.AdvanceDrift(1f / 60f);
+            universe.Projectiles.ResolveCollisions();
+            Call(universe, "RunFrameActions");
+        }
+        Check(missileBody.HitPoints == 40 - (int)bulletProps.Element("damageAmountBase") && Rounds(guard).Count == 0,
+            $"personnel rifle round hits the mapless missile once, remaining HP={missileBody.HitPoints}");
     }
     sealed class PersonnelHitFrame : MapSpaceObject
     {
@@ -587,8 +623,8 @@ internal static partial class Program
             { baseTag = SpaceObjectTag.Container | SpaceObjectTag.Personnel | SpaceObjectTag.Scattered };
         PropertyInfo targetTag = typeof(SpaceObject).GetProperty("InterceptionTargetTag",
             BindingFlags.Instance | BindingFlags.NonPublic);
-        Check((SpaceObjectTag)targetTag.GetValue(obj) == 0,
-            "personnel never classify an interception target, regardless of object id or container shape");
+        Check((SpaceObjectTag)targetTag.GetValue(obj) == 0 && !obj.InterceptionEligible,
+            "a personnel tag alone does not create a live interception body");
         Check(ShipBase.Invalid.RolesIn(null) == (SpaceObjectTag.Ship | SpaceObjectTag.Foundation)
             && new ShuttleShip(null).RolesIn(null) == (SpaceObjectTag.Ship | SpaceObjectTag.Shuttle)
             && new PawnSpaceflightShip(null).RolesIn(null) == (SpaceObjectTag.Ship | SpaceObjectTag.Personnel),
@@ -600,17 +636,11 @@ internal static partial class Program
             "ship weapons only lock the integrated or foundation vessel roles");
         var pdProperties = new CompProperties_SpaceWeapon();
         var pdWeapon = new CompSpaceWeapon();
-        Check(pdProperties.defaultPdTargets == (SpaceObjectTag.Projectile | SpaceObjectTag.Shuttle)
-            && pdWeapon.pdTargets == (SpaceObjectTag.Projectile | SpaceObjectTag.Shuttle),
-            "point defense defaults to projectiles and shuttles and never admits personnel");
+        Check(pdProperties.defaultAutoTargets == SpaceObjectTag.Foundation
+            && pdWeapon.autoTargets == SpaceObjectTag.Foundation, "unspecified space guns default to large ships");
         Check(typeof(SpaceObject).Assembly.GetType("DeltaV.Dialog_PointDefenseTargets")
-                ?.GetField("personnel", BindingFlags.Instance | BindingFlags.NonPublic) == null
-            && new[] { "ChineseSimplified", "English" }.SelectMany(language => new[]
-            {
-                $"1.6/Languages/{language}/Keyed/PawnSpaceflight.xml",
-                $"1.7/Languages/{language}/Keyed/PawnSpaceflight.xml"
-            }).All(path => !System.IO.File.ReadAllText(path).Contains("DeltaV_PointDefensePersonnel")),
-            "the point-defense target dialog and its translations no longer offer a personnel category");
+                ?.GetField("personnel", BindingFlags.Instance | BindingFlags.NonPublic) != null,
+            "automatic target selection offers personnel");
 
         Check(universe.TractorLinks != null && universe.Personnel != null,
             "grapple and personnel transition services are universe-instance state");
@@ -685,9 +715,9 @@ internal static partial class Program
             && executor.GetProperty("ArrivalVelocityTolerance") != null
             && executor.GetProperty("ArrivalApproachSpeed") != null
             && executor.GetMethod("TryResolveTarget") != null
-            && navigateToReference?.GetParameters().TakeLast(2)
-                .Select(parameter => parameter.Name)
-                .SequenceEqual(new[] { "arrivalVelocityTolerance", "arrivalApproachSpeed" }) == true
+            && new[] { "arrivalVelocityTolerance", "arrivalApproachSpeed" }.All(name =>
+                navigateToReference?.GetParameters().Any(parameter =>
+                    parameter.Name == name && parameter.ParameterType == typeof(float)) == true)
             && autopilotFlight?.GetField("arrivalVelocityTolerance",
                 BindingFlags.Instance | BindingFlags.Public) != null
             && autopilotFlight.GetField("arrivalApproachSpeed",

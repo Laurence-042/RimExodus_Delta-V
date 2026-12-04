@@ -213,6 +213,9 @@ internal readonly struct HeadingPanelAction
                 || !HasAuthority(PilotTarget.Of(ship))) return;
             if (ship.Combat?.weaponsArmed != true) return;
             if (ship.EffectiveFireControlMode == ShipFireControlMode.Disabled) return;
+            if (ship is PawnSpaceflightShip pawnShip && ship.EffectiveFireControlMode == ShipFireControlMode.Automatic
+                && !(universe.FleetPlanner.TryGetFireCommand(OwnerId, out var inherited) && inherited.Synchronized)
+                && pawnShip.TryInterceptMissile(universe, container)) return;
             if (this is PlayerShipController && ship.EffectiveFireControlMode == ShipFireControlMode.Manual && !wantsVolley)
                 universe.FleetPlanner.ClearManualLeader(OwnerId);
             if (!wantsVolley && !universe.Weapons.HasPointDefenseWeapons(ship.Map,
@@ -231,6 +234,15 @@ internal readonly struct HeadingPanelAction
                     universe.FleetPlanner.ClearManualLeader(OwnerId, aimOnly: true);
             }
             universe.Performance.Record(PerformanceStage.VolleyIntent, intentStart);
+            FireControl.BeginCombatTick();
+            bool manualAim = hasIntent || automatic
+                && universe.FleetPlanner.TryGetFireCommand(OwnerId, out var order) && order.Synchronized;
+            if (universe.Weapons.HasPointDefenseWeapons(ship.Map, !manualAim, hasScatterTargets))
+            {
+                long pointDefenseStart = universe.Performance.Start();
+                hasInterceptionTargets |= FireControl.TickPointDefense(ship, container, hasScatterTargets, !manualAim);
+                universe.Performance.Record(PerformanceStage.PointDefense, pointDefenseStart);
+            }
             if (automatic)
                 TickAutomaticVolley(ship, container);
             else if (hasIntent)
@@ -239,14 +251,7 @@ internal readonly struct HeadingPanelAction
                 FireControl.TickVolley(ship, container, intent);
             }
             universe.Performance.Record(PerformanceStage.ControlVolley, volleyStart);
-            if (universe.Weapons.HasPointDefenseWeapons(ship.Map,
-                true, hasScatterTargets))
-            {
-                long pointDefenseStart = universe.Performance.Start();
-                // Filter after the volley so same-tick launches are visible to this ship and later controllers.
-                hasInterceptionTargets |= FireControl.TickPointDefense(ship, container, hasScatterTargets);
-                universe.Performance.Record(PerformanceStage.PointDefense, pointDefenseStart);
-            }
+
         }
 
         protected abstract bool TryGetVolleyIntent(ShipBase ship, SpaceObject container,

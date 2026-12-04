@@ -65,8 +65,12 @@ namespace DeltaV
         }
         internal virtual bool HasCombatWeapon => Weapons.Any(w => w.SpaceModeEnabled
             && !w.WeaponProps.manualOnly && w.parent.Spawned && !w.parent.Destroyed);
+        internal SpaceObjectTag AutoTargetRole => IsPersonnel ? SpaceObjectTag.Personnel
+            : this is ShuttleShip ? SpaceObjectTag.Shuttle : SpaceObjectTag.Foundation;
+        internal virtual bool CanAutoAttack(ShipBase target) => Weapons.Any(w => w.SpaceModeEnabled
+            && !w.WeaponProps.manualOnly && w.GroupActive && w.Accepts(target));
         internal virtual bool CanTargetInCombat(ShipBase target, SpaceObject container) =>
-            SpaceObject.IsVesselRole(target.RolesIn(container));
+            SpaceObject.IsVesselRole(target.RolesIn(container)) || target.IsPersonnel && target.CanDriveIn(container);
 
         public abstract bool CanDriveIn(SpaceObject container);
         public abstract bool Contains(Thing thing);

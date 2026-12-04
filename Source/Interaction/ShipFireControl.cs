@@ -16,6 +16,12 @@ namespace DeltaV
         private readonly Dictionary<long, PdLock> pointDefense = new Dictionary<long, PdLock>();
         private readonly Dictionary<long, CombatTarget> automaticTargets = new Dictionary<long, CombatTarget>();
         private readonly Dictionary<long, int> automaticRetryAt = new Dictionary<long, int>();
+        private readonly HashSet<long> interceptedThisTick = new();
+        internal void BeginCombatTick()
+        {
+            interceptedThisTick.Clear();
+            pdReservedDamage.Clear();
+        }
         private int nextAutomaticAssignmentTick;
         private readonly Dictionary<long, (DriveSubject target, float rate)> observedLocks = new();
         private readonly HashSet<long> renewedLocks = new();
@@ -236,7 +242,7 @@ namespace DeltaV
                 || !weapon.Armed || !weapon.GroupActive || weapon.WeaponProps.manualOnly
                 || weapon.aimMode != SpaceWeaponAimMode.Volley
                 || (TryQueuedPart(ship, own, out var queued) && queued != handle)
-                || !TryResolveAutomatic(ship, own, handle, out resolved, part)) return false;
+                || !TryResolveAutomatic(ship, own, handle, out resolved, part) || !weapon.Accepts(resolved.Ship)) return false;
             var facts = Facts(ship, own);
             if (!TargetAllowed(ship, resolved.Ship, facts.Context(resolved.Ship))) return false;
             var key = (weapon.Identity, resolved.Ship.Identity);
@@ -261,7 +267,8 @@ namespace DeltaV
                 || command.Target != target)) return;
             if (ship.IsPersonnel)
             {
-                if (TryGetIntent(ship, own, suppressSystems, out ShipVolleyIntent personnelIntent))
+                if (TryGetIntent(ship, own, suppressSystems, out ShipVolleyIntent personnelIntent)
+                    && personnelIntent.resolvedTarget.Ship is ShipBase intended && ship.CanAutoAttack(intended))
                     ship.HandleVolley(universe, own, personnelIntent);
                 return;
             }
@@ -294,6 +301,7 @@ namespace DeltaV
                         ? mainMask : secondaryMask)
                     || !WeaponBelongsHere(weapon, own)) continue;
                 long id = weapon.Identity;
+                if (interceptedThisTick.Contains(id)) continue;
                 bool trigger = weapon.CooldownTicksLeft == 0
                     && (!automaticRetryAt.TryGetValue(id, out int retryAt) || now >= retryAt);
                 bool fired;
@@ -305,14 +313,16 @@ namespace DeltaV
                             SpaceWeaponBallistics.ExpectedDamage(weapon, weapon.SelectMagazine()?.SelectedProjectileDef
                                 ?? weapon.WeaponProps.projectileDef) * 60f / Mathf.Max(1, weapon.ShotInterval));
                     if (!trigger || maneuver.SharedFixedAim is not FixedWeaponAim aim || aim.Tick != now
-                        || !TryResolveFixedAim(ship, own, weapon, aim.Target, maneuver.FixedAimPart, out var resolved)) continue;
+                        || !TryResolveFixedAim(ship, own, weapon, aim.Target, maneuver.FixedAimPart, out var resolved)
+                        || PdCoverageFull(resolved.Container, pdReservedDamage)) continue;
                     fired = universe.Weapons.ApplyControl(weapon, own, new WeaponControlCommand(aim, resolved));
                 }
                 else
                 {
                     if (!automaticTargets.TryGetValue(id, out CombatTarget handle)) continue;
                     if (!trigger && weapon.Component<CompSpaceWeaponTraverse>() == null) continue;
-                    if (!TryResolveAutomatic(ship, own, handle, out var resolved)) continue;
+                    if (!TryResolveAutomatic(ship, own, handle, out var resolved)
+                        || PdCoverageFull(resolved.Container, pdReservedDamage)) continue;
                     fired = universe.Weapons.ApplyControl(weapon, own,
                         new WeaponControlCommand(handle, resolved, true, WeaponControlSource.Automatic, trigger));
                 }
@@ -409,6 +419,7 @@ namespace DeltaV
                 WeaponAimInfo aim = SpaceWeaponService.AimInfo(weapon, own);
                 foreach (ShipBase member in enemies)
                 {
+                    if (!weapon.Accepts(member)) continue;
                     CombatStrategyContext context = facts.Context(member, weapon);
                     var ruleKey = (weapon.Identity, member.Identity);
                     fireRuleState.TryGetValue(ruleKey, out var lastRule);
@@ -526,6 +537,9 @@ namespace DeltaV
 
         internal void RefreshPointDefenseFilter(CompSpaceWeapon weapon)
         {
+            configurationVersion++;
+            observation = null;
+            nextAutomaticAssignmentTick = 0;
             if (pointDefense.TryGetValue(weapon.Identity, out var state)
                 && (!state.target.TryResolve(universe, out var target)
                     || !weapon.AcceptsPointDefenseTarget(target.Container)))
@@ -542,7 +556,7 @@ namespace DeltaV
             if (ship.IsValid)
                 foreach (CompSpaceWeapon weapon in ship.Weapons)
                     if (weapon.parent.Spawned && !weapon.parent.Destroyed && weapon.SpaceModeEnabled
-                        && weapon.aimMode == SpaceWeaponAimMode.PointDefense && weapon.OwnerShip.Identity == ownerId)
+                        && weapon.Intercepts && weapon.OwnerShip.Identity == ownerId)
                         validPointDefenseWeapons.Add(weapon.Identity);
             staleWeapons.Clear();
             foreach (long id in pointDefense.Keys)
@@ -568,7 +582,7 @@ namespace DeltaV
             return interceptionCandidates;
         }
 
-        internal bool TickPointDefense(ShipBase ship, SpaceObject container, bool hasScatterTargets)
+        internal bool TickPointDefense(ShipBase ship, SpaceObject container, bool hasScatterTargets, bool allowInterception = true)
         {
             if (ship.EffectiveFireControlMode == ShipFireControlMode.Disabled)
             {
@@ -577,7 +591,7 @@ namespace DeltaV
                 return false;
             }
             long candidatesStart = universe.Performance.Start();
-            CollectInterceptionCandidates(ship, container);
+            if (allowInterception) CollectInterceptionCandidates(ship, container);
             universe.Performance.Record(PerformanceStage.PointDefenseCandidates, candidatesStart);
             bool hasInterceptionTargets = interceptionCandidates.Count > 0;
             try
@@ -602,9 +616,9 @@ namespace DeltaV
             int secondaryMask = combat?.WeaponGroupMask(SpaceWeaponSalvoSet.Secondary) ?? 0;
             foreach (CompSpaceWeapon weapon in ship.Weapons)
             {
-                if (!weapon.SpaceModeEnabled || weapon.aimMode != SpaceWeaponAimMode.PointDefense
+                if (!weapon.SpaceModeEnabled || !weapon.Intercepts
                     || !weapon.AllowsPointDefense
-                    || (weapon.WeaponProps.tractor ? !hasScatterTargets : !hasInterceptionTargets || weapon.pdTargets == 0)
+                    || (weapon.WeaponProps.tractor ? !hasScatterTargets : !hasInterceptionTargets || weapon.autoTargets == 0)
                     || !weapon.GroupEnabled(weapon.salvoSet == SpaceWeaponSalvoSet.Main ? mainMask : secondaryMask)
                     || !WeaponBelongsHere(weapon, container)) continue;
                 pointDefense.TryGetValue(weapon.Identity, out PdLock state);
@@ -616,7 +630,8 @@ namespace DeltaV
                 if (valid && !weapon.WeaponProps.tractor && PdCoverageFull(victim.Container, pdReservedDamage))
                 {
                     SpaceObject alternative = FindPdTarget(weapon, muzzle);
-                    if (alternative != null && alternative != victim.Container)
+                    if (alternative == null) continue;
+                    if (alternative != victim.Container)
                     {
                         state.target = CombatTarget.ForContainer(alternative);
                         pointDefense[weapon.Identity] = state;
@@ -649,6 +664,7 @@ namespace DeltaV
                     if (!state.target.TryResolve(universe, out victim)
                         || !universe.Scatter.ClaimAutomatic(victim.Container, weapon)) continue;
                 }
+                interceptedThisTick.Add(weapon.Identity);
                 bool fired = universe.Weapons.ApplyControl(weapon, container,
                     new WeaponControlCommand(state.target, victim, true, WeaponControlSource.PointDefense));
                 if (!fired && weapon.WeaponProps.tractor && !SpaceWeaponService.CanAcquire(weapon))
@@ -786,8 +802,7 @@ namespace DeltaV
             if (own == null) return null;
             SpaceObject best = null;
             float bestScore = float.MaxValue;
-            SpaceObject fallback = null;
-            float fallbackScore = float.MaxValue;
+
             IEnumerable<SpaceObject> candidates = weapon.WeaponProps.tractor
                 ? universe.Scatter.Candidates : interceptionCandidates;
             foreach (SpaceObject obj in candidates)
@@ -809,7 +824,6 @@ namespace DeltaV
                 float score = closing > 1f
                     ? Mathf.Max(0f, distance) / closing
                     : 10000f + distance;
-                if (score < fallbackScore) { fallbackScore = score; fallback = obj; }
                 if (PdCoverageFull(obj, pdReservedDamage)) continue;
                 if (score < bestScore)
                 {
@@ -817,13 +831,15 @@ namespace DeltaV
                     best = obj;
                 }
             }
-            return best ?? fallback;
+            return best;
         }
 
         private static bool PdCoverageFull(SpaceObject target, Dictionary<int, float> reservedDamage)
         {
-            if (reservedDamage == null || !reservedDamage.TryGetValue(target.objectId, out float damage)) return false;
-            return target.InterceptionThing is Thing thing && damage >= thing.HitPoints;
+            if (target == null || !reservedDamage.TryGetValue(target.objectId, out float damage)) return false;
+            return target.InterceptionThing is Pawn pawn
+                ? damage >= pawn.health.summaryHealth.SummaryHealthPercent * pawn.health.LethalDamageThreshold
+                : target.InterceptionThing is Thing thing && damage >= thing.HitPoints;
         }
 
         private static float PdDamageAgainst(CompSpaceWeapon weapon, SpaceObject target)
@@ -831,6 +847,7 @@ namespace DeltaV
             ThingDef projectile = weapon.SelectMagazine()?.SelectedProjectileDef ?? weapon.WeaponProps.projectileDef;
             if (projectile == null || target.InterceptionThing is not Thing thing) return 0f;
             return weapon.WeaponProps.projectilesPerShot > 1 ? EstimateFanHits(weapon, target, projectile)
+                : thing is Pawn ? SpaceWeaponBallistics.ExpectedDamage(weapon, projectile)
                 : thing is Building building ? SpaceWeaponBallistics.ExpectedDamage(weapon, projectile, building.def)
                 : Mathf.Max(1f, projectile.projectile?.GetDamageAmount(weapon.parent) ?? 1f);
         }

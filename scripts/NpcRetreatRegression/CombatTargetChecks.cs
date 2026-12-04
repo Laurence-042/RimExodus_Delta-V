@@ -73,9 +73,9 @@ internal static partial class Program
                     Check(control.TryGetIntent(attacker, own, false, out var intent) && intent.target.Ship == target.Identity,
                         "the selected hostile Pawn reaches the common automatic volley intent");
             }
-            Check(!ShipBase.Invalid.CanTargetInCombat(target, enemyFrame)
+            Check(ShipBase.Invalid.CanTargetInCombat(target, enemyFrame)
                 && attacker.CanTargetInCombat(target, enemyFrame),
-                "only the personnel combat specialization admits a hostile EVA Pawn");
+                "both candidate paths recognize an active hostile EVA Pawn before weapon filtering");
         }
         finally
         {
@@ -102,6 +102,10 @@ internal static partial class Program
         var own = new MapSpaceObject(1900, sourceMap, new SpacePose(Vector3.forward, 0f));
         var attacker = new CombatHull(AddTestConsole(sourceMap, player, 1901).Ship);
         attacker.cells.Add(new IntVec3(1, 0, 2));
+        attacker.cells.Add(attacker.Anchor.Position);
+        var attackerWeapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() };
+        AddFixtureComponents((Building)attacker.Anchor, attackerWeapon);
+        BindWeaponOwnerFixture(attackerWeapon, attacker);
         var map = TestMap(1910);
         var victim = new CombatObject(1910, map,
             new SpacePose(OrbitSphere.Move(own.pose.position, new Vector2(60f, 0f)), 0f));

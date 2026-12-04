@@ -476,9 +476,11 @@
   <DeltaV_AvoidFriendlyFireOn>避免误射友方：开</DeltaV_AvoidFriendlyFireOn>
   <DeltaV_AvoidFriendlyFireOff>避免误射友方：关</DeltaV_AvoidFriendlyFireOff>
   <DeltaV_AvoidFriendlyFireTip>启用时，低位或固定射界武器不会穿过本船船壳开火；自动火控还会在弹道将命中同阵营或盟友的空间对象时停火。</DeltaV_AvoidFriendlyFireTip>
-  <DeltaV_PointDefenseTargets>配置近防目标</DeltaV_PointDefenseTargets>
+  <DeltaV_PointDefenseTargets>自动目标过滤</DeltaV_PointDefenseTargets>
+  <DeltaV_TargetShips>大型飞船</DeltaV_TargetShips>
+  <DeltaV_TargetPersonnel>舱外人员</DeltaV_TargetPersonnel>
   <DeltaV_PointDefenseProjectiles>导弹／有图弹体</DeltaV_PointDefenseProjectiles>
-  <DeltaV_PointDefenseShuttles>穿梭机</DeltaV_PointDefenseShuttles>
+  <DeltaV_PointDefenseShuttles>舰载机</DeltaV_PointDefenseShuttles>
   <DeltaV_WeaponNeedsSingleOwner>武器的完整占地必须位于同一艘船所属的基架上。</DeltaV_WeaponNeedsSingleOwner>
   <DeltaV_AttachmentNeedsSlot>请将插件建在兼容武器的插件槽上。</DeltaV_AttachmentNeedsSlot>
   <DeltaV_AttachmentSlotOccupied>该武器插件槽位已被占用。</DeltaV_AttachmentSlotOccupied>

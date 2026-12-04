@@ -476,9 +476,11 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_AvoidFriendlyFireOn>Avoid friendly fire: on</DeltaV_AvoidFriendlyFireOn>
   <DeltaV_AvoidFriendlyFireOff>Avoid friendly fire: off</DeltaV_AvoidFriendlyFireOff>
   <DeltaV_AvoidFriendlyFireTip>When enabled, low or fixed firing lines will not shoot through the vessel's own hull. Automatic fire control also withholds fire when the shot would hit a same-faction or allied space object.</DeltaV_AvoidFriendlyFireTip>
-  <DeltaV_PointDefenseTargets>Configure point defense targets</DeltaV_PointDefenseTargets>
+  <DeltaV_PointDefenseTargets>Automatic target filter</DeltaV_PointDefenseTargets>
+  <DeltaV_TargetShips>Large ships</DeltaV_TargetShips>
+  <DeltaV_TargetPersonnel>Personnel</DeltaV_TargetPersonnel>
   <DeltaV_PointDefenseProjectiles>Missiles / mapped projectiles</DeltaV_PointDefenseProjectiles>
-  <DeltaV_PointDefenseShuttles>Shuttles</DeltaV_PointDefenseShuttles>
+  <DeltaV_PointDefenseShuttles>Small craft</DeltaV_PointDefenseShuttles>
   <DeltaV_WeaponNeedsSingleOwner>The entire weapon footprint must be on substructure owned by one ship.</DeltaV_WeaponNeedsSingleOwner>
   <DeltaV_AttachmentNeedsSlot>This attachment must cover a compatible weapon's declared attachment slot.</DeltaV_AttachmentNeedsSlot>
   <DeltaV_AttachmentSlotOccupied>This weapon attachment slot is already occupied.</DeltaV_AttachmentSlotOccupied>

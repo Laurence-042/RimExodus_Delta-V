@@ -551,13 +551,22 @@ namespace DeltaV
                     bool validTarget = original != null
                         && universe.ObjectById(expectedId) == original
                         && original.RepresentationVersion == expectedVersion
-                        && currentDefender == defender
+                        && defender != null && currentDefender == defender
                         && defender.RepresentationVersion == defenderVersion
-                        && targetMap != null && !targetMap.Disposed && defender.map == targetMap
-                        && hitCell.IsValid && hitCell.InBounds(targetMap)
+                        && defender.map == targetMap
                         && payload != null
                         && payload.Entity == flight.nativeProjectile;
-                    if (validTarget)
+                    if (validTarget && targetMap == null && defender.Payload is AbstractMissile missile
+                        && missile.InterceptionBody is Building body && body == hitThing)
+                    {
+                        var round = flight.nativeProjectile;
+                        using var attribution = universe.DamageSources.Enter(flight.damageSource);
+                        SpaceCollision.TargetView.Of(defender).ApplyResolvedDamage(body,
+                            new DamageInfo(round.def.projectile.damageDef, round.DamageAmount,
+                                round.ArmorPenetration, -1f, round.Launcher, null, round.def));
+                    }
+                    else if (validTarget && targetMap != null && !targetMap.Disposed
+                        && hitCell.IsValid && hitCell.InBounds(targetMap))
                     {
                         Thing currentHit = hitThing?.Spawned == true && hitThing.Map == targetMap
                             && hitThing.OccupiedRect().Contains(hitCell) ? hitThing : null;

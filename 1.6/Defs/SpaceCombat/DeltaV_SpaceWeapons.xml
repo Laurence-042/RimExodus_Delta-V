@@ -139,8 +139,7 @@
       </li>
       <li Class="DeltaV.CompProperties_SpaceWeapon">
         <projectileDef>DeltaV_Projectile_PDLaser</projectileDef>
-        <aimMode>PointDefense</aimMode>
-        <pointDefenseOnly>true</pointDefenseOnly>
+        <defaultAutoTargets>Projectile</defaultAutoTargets>
         <defaultSalvoSet>Secondary</defaultSalvoSet>
         <topTurret>true</topTurret>
         <turretMuzzleDistance>0.52</turretMuzzleDistance>
@@ -273,7 +272,7 @@
     </statBases>
     <comps>
       <li Class="DeltaV.CompProperties_SpaceWeaponTraverse">
-        <turnRateDegPerSec>60</turnRateDegPerSec>
+        <turnRateDegPerSec>15</turnRateDegPerSec>
         <fireToleranceDeg>2</fireToleranceDeg>
       </li>
       <li Class="DeltaV.CompProperties_GunSupply">
@@ -295,6 +294,7 @@
         <unitMass>1</unitMass>
       </li>
       <li Class="DeltaV.CompProperties_SpaceWeapon">
+        <defaultAutoTargets>Foundation, Shuttle</defaultAutoTargets>
         <groundModeAvailable>true</groundModeAvailable>
         <projectileDef>DeltaV_Projectile_Rapid</projectileDef>
         <armorPiercingProjectileDef>DeltaV_Projectile_RapidUranium</armorPiercingProjectileDef>
@@ -371,6 +371,7 @@
         <fireToleranceDeg>4</fireToleranceDeg>
       </li>
       <li Class="DeltaV.CompProperties_SpaceWeapon">
+        <defaultAutoTargets>Foundation, Shuttle</defaultAutoTargets>
         <groundModeAvailable>true</groundModeAvailable>
         <projectileDef>DeltaV_Projectile_Laser</projectileDef>
         <topTurret>true</topTurret>
@@ -525,7 +526,7 @@
     </statBases>
     <comps>
       <li Class="DeltaV.CompProperties_SpaceWeaponTraverse">
-        <turnRateDegPerSec>30</turnRateDegPerSec>
+        <turnRateDegPerSec>8</turnRateDegPerSec>
         <fireToleranceDeg>1.5</fireToleranceDeg>
       </li>
       <li Class="DeltaV.CompProperties_GunSupply">
@@ -629,6 +630,7 @@
       </li>
       <li Class="DeltaV.CompProperties_SpaceWeapon">
         <groundModeAvailable>true</groundModeAvailable>
+        <defaultAutoTargets>Foundation, Shuttle</defaultAutoTargets>
         <projectileDef>DeltaV_Projectile_LaserHeavy</projectileDef>
         <topTurret>true</topTurret>
         <turretMuzzleDistance>1.67</turretMuzzleDistance>

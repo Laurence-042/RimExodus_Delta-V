@@ -117,6 +117,7 @@ namespace DeltaV
             var strategy = Strategy(ship);
             long candidateStart = universe.Performance.Start();
             var candidates = universe.objects.SelectMany(c => Candidates(ship, own, c))
+                .Where(member => ship.FleetCommand?.members?.Count > 0 || ship.CanAutoAttack(member))
                 .OrderBy(s => OrbitSphere.ArcCells(own.pose.position, ShipRegistry.ShipPose(s).position))
                 .ThenBy(s => s.Identity.key).Take(64).ToList();
             universe.Performance.Record(PerformanceStage.FireControlCandidates, candidateStart);
@@ -139,7 +140,8 @@ namespace DeltaV
                 var rule = strategy.Target(context, oldRule);
                 targetRules[member.Identity] = rule;
                 if (!TargetAllowed(ship, member, rule)) continue;
-                float ownFire = universe.Weapons.EstimateFirepower(ship, context.distance, HullRadius(member));
+                float ownFire = universe.Weapons.EstimateFirepower(ship, context.distance, HullRadius(member),
+                    targetRole: member.AutoTargetRole);
                 float health = HullHealth(member);
                 float finish = 1f / (1f + health / 1000f);
                 float score = rule.targetOrder switch

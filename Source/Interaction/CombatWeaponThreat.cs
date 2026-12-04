@@ -9,6 +9,8 @@ namespace DeltaV
     // Projectile instances are deliberately absent: the estimate is stable between volleys.
     internal readonly struct CombatWeaponThreat
     {
+        private readonly SpaceObjectTag allowedTargets;
+        internal bool Threatens(ShipBase victim) => (allowedTargets & victim.AutoTargetRole) != 0;
         internal Vector3 SourcePosition => position;
         private readonly Vector3 position;
         private readonly Vector2 velocity;
@@ -23,6 +25,7 @@ namespace DeltaV
             CompSpaceWeapon weapon, ThingDef projectile, int skill, float damage,
             float projectileSpeed, float horizon)
         {
+            allowedTargets = weapon.autoTargets;
             position = OrbitSphere.Move(pose.position, pose.velocity * horizon);
             this.horizon = horizon;
             velocity = pose.velocity;
@@ -76,9 +79,7 @@ namespace DeltaV
             {
                 if (weapon?.HasFlightMount != true || !weapon.Armed || !weapon.SpaceModeEnabled
                     || weapon.WeaponProps.manualOnly || !weapon.GroupActive
-                    || !(weapon.aimMode == SpaceWeaponAimMode.Volley
-                        || victim != null && weapon.aimMode == SpaceWeaponAimMode.PointDefense
-                        && weapon.AllowsPointDefense && weapon.AcceptsPointDefenseTarget(victim))
+                    || weapon.autoTargets == 0 || victim != null && !weapon.AcceptsPointDefenseTarget(victim)
                     || !weapon.Operational
                     || !weapon.TryGetSkillLevel(out int skill)) continue;
                 CompSpaceWeaponMagazine magazine = weapon.SelectMagazine();
