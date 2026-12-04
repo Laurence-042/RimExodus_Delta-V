@@ -15,26 +15,11 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
-- 待 1.7 Dev 验收：普通材料仓与弹头、装药仓共用建筑时，搬运工会按各仓的补给设置送入对应物资。
-  Awaiting 1.7 Dev verification. Haulers now refill material, projectile head, and propellant compartments on the same building according to each compartment’s settings.
-
-  Awaiting 1.7 Dev verification. The escort drone’s fixed gun now uses medium autocannon ballistics and firing rates, reaches 180 cells, and carries 75 rounds at full load.
-
-- 待 1.7 Dev 验收：执行「服从主舰」的从舰会按转移后的行为决定是否随主舰起降。舱外人员可以自主瞄准敌对舱外人员，人员队长阵亡后可选择接回直属队员。
-  Awaiting 1.7 Dev verification. Followers use their resulting behavior state to decide whether to launch or dock with their leader. EVA personnel can target hostile EVA personnel, and players can reassign the direct followers of a fallen squad leader.
+机械体上天
 
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）
-
-- 开发测试反馈：舰载机绕侧时容易被通用舰炮集中击落。舰炮现可分别选择大型飞船、舰载机、飞弹和人员，舱外步枪自动攻击人员和飞弹。速射炮转向减慢，轰炸机耐久下调，舰载机返航时允许更大的位置与速度偏差。待游戏内验收。
-  Development feedback: Flanking strike craft drew concentrated fire from general-purpose guns. Ship weapons now have separate target filters. EVA personnel automatically engage personnel and missiles. Rapid guns traverse more slowly, bombers have less hull strength, and hangars accept a wider docking position and speed range. Awaiting in-game verification.
-
-- 开发测试反馈：Agent 手动开火时 Protein 没有跟射。协同人员、普通穿梭机与基架船同步主舰准星和主副组扳机；无人机接受点射标定，松键或瞄空后继续追击。自动火控下协同成员追击主舰指定的敌舰。待游戏内验收。
-  Development feedback: Protein did not fire alongside Agent. Coordinating personnel, ordinary shuttles and foundation ships now follow the leader’s manual aim and group triggers. Drones retain the enemy designated by a shot, and automatic fire control directs cooperating members to pursue the designated enemy. Awaiting in-game verification.
-
-- 开发测试反馈：重型无人机投弹前明显减速，密集机群还会互相挡射。已调整为保留本次穿越进度和速度，错开投弹通道与时间；错过窗口后继续脱离，独立规划返库。保持原行为图和本机火控，待 1.7 Dev 游戏内验收。
-  Development feedback: heavy drones slow before bombing and dense groups block one another's shots. Bombers now retain progress and speed through each pass, separate firing lanes and timing, and continue out of a missed window before independently planning their return. The existing behavior graph and onboard fire control remain in use; awaiting in-game verification in 1.7 Dev.
 
 @某光头的神棍先知（bilibili）：希望能兼容VGE，我要造10000格以上的超级大飞船去肘击敌人，最好把VGEC2的敌方飞船和战斗空间站也做成可以这样战斗[doge][doge][doge]
 - 考虑禁用VGEC2的飞船战斗机制，但是适配其武器，将其事件触发转接到DeltaV的类似袭击事件生成上——需要明确VGE的飞船推进器可能不足以承担DeltaV的战斗要求，可能会在转向能力限制下做出愚蠢的行为
@@ -73,83 +58,35 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 核心开发路线进度 / Core development progress
 
-- 基架船与 shuttle 共用普通起飞流程。起飞及人员出舱在接受请求时记录焦点。基架船的舰队行为图只提供本船支持的起降选项，自动停靠请求失败时继续处理遇敌反应和移动。
-  Foundation ships and shuttles share the local departure workflow. Departure and personnel exit capture the focus selection when the request is accepted. Foundation ship behavior graphs offer only supported launch and docking options. A rejected automatic docking request allows encounter response and movement to continue.
+- 添加舰队系统，可以在底部「舰队」标签中以树状视图管理飞船的主从关系
+  Added a fleet system, allowing you to manage the hierarchical relationships between ships via a tree view under the "Fleet" tab at the bottom.
 
-- 底部「舰队」标签现在以树状视图管理飞船、shuttle、EVA 和人员的直属主从关系；默认只显示非人员飞船，也可切换全部单位或指定飞船当前实际承载的成员，挂接与改派沿用同一过滤范围。舰船统一从活动身份索引发现，人员只取已加载地图或当前逆重飞船中的活体。人员飞船身份由 Pawn Comp 长期持有，舰内停放时仍可由共同身份查询和舰队树找到，但不参与驾驶、物理、碰撞或战斗 tick；出舱与返舰只切换活动表示，不迁移或更换身份。每个身份锚保存自己的直属成员和行为状态机；行为图内建于 `Common/FleetBehaviors/`，可从用户目录递归加载、导出、复制和粘贴，同相对路径由用户图覆盖，失效的具体 SpaceObject 目标回退为主舰。待两版游戏内复测。
-  The bottom Fleet tab now manages direct leader-member relationships between ships, shuttles, EVAs, and personnel as a tree. It defaults to non-personnel vessels and can instead show every unit or the members physically aboard a selected ship; attach and reparent choices use the same filter. Vessels come from the live identity index, while personnel are limited to living pawns on loaded maps or the current gravship. A pawn comp owns each personnel vessel identity for the pawn's lifetime: a stowed member remains discoverable through the common identity lookup and fleet tree but does not participate in control, physics, collision, or combat ticks. EVA launch and return only toggle its active representation instead of migrating or replacing the identity. Each identity anchor stores its direct members and behavior state machine. Bundled behavior graphs live in `Common/FleetBehaviors/` and support recursive user loading, export, copy, and paste; user graphs override bundled graphs at the same relative path, and missing specific-SpaceObject targets fall back to the leader. Pending in-game verification on both versions.
+- 提供了基于状态转移图的行为编程机制，目前版本提供了一些基础预设，比如人员里队长出舱/登舰后队员跟随出舱/登舰并协同射击，又比如舰载机完成攻击后自动返航补弹之类的
+  Implemented a behavior-programming mechanism based on state-transition diagrams. The current version includes several basic presets—for example, squad members can be set to automatically exit or board a ship alongside their captain, or coordinate their fire; alternatively, carrier-based craft can be configured to return for rearming automatically after completing an attack run.
 
-- 舰队普通跟随新增可编辑的船壳净距；槽位改为围绕真实主舰位姿并按真实成员船壳尺度生成，不再把承载多船的整图中心和碰撞半径当作主舰。行为状态中的移动、收集、遇敌和停靠现在分别保存目标，寻找、收集和协同交战分别保存距离；编辑器只在行为需要目标时把行为选项与目标同排显示。待 1.6、1.7 游戏内复测。
-  Ordinary fleet following now has editable hull clearance. Slots are generated around the actual leader vessel using real member hull sizes instead of treating a shared map's center and collision radius as the leader. Movement, collection, hostile response, and docking now store independent targets, while search and collection have separate limits and coordinated engagement has a suggested distance. The editor displays a target beside a behavior only when that behavior uses one. Pending in-game verification on 1.6 and 1.7.
-
-- 成员继续使用自己的自动火控和整船「避免误射友方」设置；舱外人员会按自动目标四向转身。手动起飞的非基架单位进入手动驾驶与手动火控，自动／随主舰起飞则进入自动驾驶与自动火控；活动舱外人员保持征召，建图、搬运和聚焦不反推任务或改写武装开关。释放／回收位于战斗区同一行，舰队管理位于更多飞行选项；另有独立 EventHub 日志记录状态机事件与因果链。待两版游戏内复测。
-  Members retain their own automatic fire control and vessel-wide Avoid Friendly Fire setting, while EVA personnel turn to face automatic targets. Manually launched non-foundation units enter manual flight and fire control, whereas automatic or follow-leader launch selects automatic flight and fire control. Active EVA personnel remain drafted, and map creation, transfer, or focus does not infer tasks or rewrite armament. Release and recall share one combat-row, fleet management is under More Flight Options, and a separate EventHub log records state-machine events and causality. Pending in-game verification on both versions.
+- 添加了舰载机系统，当前只提供了一种轰炸机，但是其性能和战斗方式仍然有待改良（说实话这已经改了不知道多少版了，从直接建造穿梭机型的中型速射炮艇，到机库放飞的大量蜂群小型速射拦截机，再到直接顶着火网撞过去的自爆艇，又到现在的轰炸机……这也是为啥这个版本卡了这么久）
+   Added a carrier-based craft system. Currently, only one type of bomber is available, though its performance and combat mechanics are still subject to further refinement. (To be honest, this feature has gone through countless iterations—evolving from medium-sized, rapid-fire gunships, to swarms of small, rapid-fire interceptors launched from hangars, to suicide craft that charge straight through enemy fire, and finally to the current bombers. This is precisely why this update took so long to release.)
 
 #### 用户反馈解决 / User feedback resolved
 
-- 开发测试反馈：新人员挂接队长后还要手动选任务、换策略图。现在挂接即可随队出舱、协同攻击和登舰。玩家主动出舱并聚焦时仍手动驾驶、手动开火。
-  Development feedback: newly attached personnel required manual task and policy selection. They now deploy, coordinate attacks, and board with their leader by default. Taking a selected pawn outside and focusing them retains manual flight and fire control.
-
-- 开发测试反馈：聚焦母舰时，人员和无人机飞入月池看起来像从船底钻入。独立飞行的人员、EVA、穿梭机和无人机现从甲板上方进出月池。
-  Development feedback: personnel and drones appeared to enter the moon pool from beneath the hull when the carrier was in focus. Personnel, EVA suits, shuttles, and drones in free flight now appear above the deck as they enter or leave the moon pool.
-
-- 开发测试反馈：机库钢铁库存误显示为“燃料”。检查面板与储备条现统一显示“钢铁储备”。
-  Development feedback: the hangar's steel stock was labeled as fuel. Its inspection text and stock bar now both read "steel reserve".
-
-- 开发测试反馈：重型无人机曾飞过敌舰后掉头约 180° 才投弹返航。重机现按行为图协同母舰交战，自主规划近侧机动，使用本机火控，并按缺弹或召回节点返回原库。机库整备保留机体与玩家编辑的行为图。
-  Development feedback: heavy drones used to pass the enemy and turn about 180 degrees before bombing and returning. Drones now coordinate through their behavior graph, plan their own near-side maneuvers, use onboard fire control, and return to the original hangar when their graph orders rearming or recall. Servicing preserves the craft and its edited behavior graph.
-
 @未知者-RX（bilibili）：无法识别敌我空间站
-
 @上海最优质的上市公司：能否在详细地图界面显示目标与殖民地的关系情况或者将右边列表里面的敌对派系的名称直接标红
-
 - 星图和详细星图侧栏的地点名称现在按与殖民地的关系着色：己方与盟友为绿色，中立为天蓝色，无主为白色，敌对为红色。侧栏派系名使用派系自身颜色，地点图标沿用原有配色。
   Location names on the star map and in the detailed map’s sidebar now show their relation to the colony: green for player and allied locations, sky blue for neutral, white for unclaimed, and red for hostile. Sidebar faction names use each faction’s own color. Location icons retain their original colors.
 
-- 修复敌舰顶置炮瞄准无人机时被本舰建筑挡住而不开火的问题。开启「避免误射友方」时，顶置炮可以越过本舰甲板射击，仍会避让其他友舰。炮廓炮仍需本舰炮口净空。
-  Fixed enemy turrets holding fire on drones because their own deck buildings blocked the shot. With friendly-fire protection enabled, turrets can fire over their own ship and still hold fire for other friendly ships. Casemate guns still need a clear path through their own hull.
-
-- 改善舰载机接到集火目标后在射程外反复掉头的问题。主舰为直属从舰分配射位，从舰按持续锁定压力判断进退，逃不掉时优先争取开火。
-  Improved carrier fighters repeatedly turning away outside firing range. Leaders now assign firing positions, and followers assess sustained targeting pressure and keep attacking when escape is unlikely.
-
 @-：在使用原版绘制飞船（也就是绘制显示飞船内部）的情况下，时间位于夜晚，且有多个小地图实体的情况下，夜晚的黑暗滤镜会反复叠放导致极度黑暗，在小行星带、多实体区域尤为严重
-
 - 修复原版内部绘制模式下小行星带等多实体区域夜间过暗的问题。环境天色只绘制一次，邻图保留舱灯和屋顶明暗。
   Fixed excessive nighttime darkness in asteroid belts and other multi-map areas when showing ship interiors. The sky tint is applied once, and neighboring maps retain their local lighting and roof shading.
 
-- 修复双船测试中 prefab 标记生成的小行星要重读存档才可见的问题。岩体和矿物在首次物化时即可显示，连续落位也能正常完成物化。
-  Fixed prefab-spawned asteroids appearing only after reloading the two-ship test scene. Rock and ore are visible on first materialization, and successive placements complete normally.
-
-- 修复 prefab 重建后丢失主从关系和「服从主舰」任务的问题。重复导入同一模板时，每份副本都保留自己的编队，包括舱内人员。
-  Rebuilding a prefab now restores its fleet hierarchy and follow orders. Each copy retains its own members, including crew aboard shuttles.
-
-- 修复舰上新造的护航无人机无法响应母舰首次放飞的问题。一体式飞船建成时先编入所在母舰，再按机体配置选择是否服从主舰。
-  Newly built escort drones now respond to their carrier’s first release order. Craft built aboard a ship join its fleet before applying their configured follow order.
-
-玩家需要在舰队树中拖动单位，编排显示顺序。
-- 拖动把手可连同下属一起改派，也可调整根节点和直属成员的显示顺序。顺序随存档保存，单纯排序保留现有编队槽位。
-  Drag a unit to reassign it with its followers, or reorder roots and direct followers. The display order is saved with the game. Reordering siblings preserves their formation slots.
-
-舰队管理页面没必要有“服从主舰”和“释放、回收子舰”。
-- 舰队管理页已移除这三个控件。子舰通过自动驾驶任务选择「服从主舰」，火控模式决定交战协同方式。主舰在侧栏战斗区释放和回收子舰。
-  The fleet management page now omits these three controls. Select the follow-leader task in the subordinate’s autopilot and use its fire control mode to manage combat coordination. Release and recall subordinates from the leader’s combat panel.
-
-队员随队长出舱后会丢失「服从主舰」任务。
-- 人员、穿梭机和基架船各自保存驾驶模式、自动任务和目标。队员出舱、返舰或读档后，控制服务从同一船体恢复所选任务。
-  Crew, shuttles, and foundation ships each save their control mode, automatic task, and target. Crew retain their selected fleet task when leaving a ship, returning aboard, or reloading a save.
-
 @理性蒸发A+：教程惊艳到我了。然后在试用逆重引擎的时候发现会摧毁原地图。再上天就直接闪退了。bug有点吓人，但是真的很好玩，加油啊！
-- 逆重起飞现在完全沿用原版及其他 Mod 对源图是否销毁的决定：无逆重锚时由原版摧毁实际源图，有锚或外部补丁保留时 Delta-V 不再补删。切换 `CurrentMap` 时不再强制重建目标图全部网格，避免删图后的旧地图索引被第三方 SectionLayer 读取而闪退；1.7 Dev 已实测确认教程直接起飞及再次起飞正常。
-  Gravship launch now fully respects vanilla and other mods' decision to destroy or preserve the source map: vanilla destroys the actual source map without a grav anchor, while Delta-V no longer performs a second deletion when an anchor or external patch preserves it. Switching `CurrentMap` no longer forces a full target-map mesh rebuild, avoiding crashes when third-party section layers read a stale map index after deletion. In-game testing on 1.7 Dev confirms both the tutorial's direct launch and subsequent relaunch work normally.
+- 逆重起飞现在完全沿用原版及其他 Mod 对源图是否销毁的决定：无逆重锚时由原版摧毁实际源图，有锚或外部补丁保留时 Delta-V 不再补删。
+  Gravship launch now fully respects vanilla and other mods' decision to destroy or preserve the source map: vanilla destroys the actual source map without a grav anchor, while Delta-V no longer performs a second deletion when an anchor or external patch preserves it.
 
 
 #### 自发常规机制打磨 / General refinements
 
-- 机库被击毁或用开发者工具 Destroy 移除时，本库出击和返航中的无人机会原地爆炸，像正常被击落一样在各自位置留下可回收的材料。普通拆除或搬运机库时，在外无人机会保留。
-  Destroying a hangar in combat or with the developer Destroy tool causes its deployed and returning drones to explode. Each leaves salvage where it was flying, just as a drone shot down in combat does. Drones in flight survive ordinary deconstruction or relocation of their hangar.
-
-- 舰队行为图可按武器组的备弹轮数和能／不能射击的武器比例转移。战斗无人机打空后自动返航停靠。
-  Fleet behaviors can transition based on ammunition reserves and the proportion of weapons ready or unable to fire in a group. Combat drones return to dock when they run out of ammunition.
+- 独立飞行的人员、EVA、穿梭机和无人机现从甲板上方进出月池。
+  Personnel, EVA suits, shuttles, and drones in free flight now appear above the deck as they enter or leave the moon pool.
 
 - 原版世界地图不再绘制或点击逐舰剪影。玩家舰船改为按真实 worldtile 显示星区外轮廓；选中 POI 或空星区后，底部以逐舰动态剪影 Gizmo 显示舰名和身份编号，并可聚焦对应舰船。POI 现在保持原版真实选择，检查面板、原版命令和永久删除入口均可正常使用。
   The vanilla world map no longer draws or clicks individual ship silhouettes. Player ships now mark their real worldtile with a sector outline; selecting a POI or empty sector adds one dynamic-silhouette gizmo per ship with its name and identity, which can focus that vessel. POIs retain native selection, so their inspect pane, vanilla commands, and permanent-delete action remain available.
