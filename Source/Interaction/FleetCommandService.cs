@@ -251,6 +251,9 @@ namespace DeltaV
         internal FleetCommandState StateFor(DriveSubject subject) =>
             facts.TryGetValue(subject, out var node) && node.Editable ? node.Command : ResolveLive(subject).Command;
 
+        internal static void InstallPolicy(FleetCommandState command, FleetBehaviorGraph graph) =>
+            command.behavior = graph;
+
         /// <summary>Fleet target semantics use the subject's real current container even while it is parked.</summary>
         internal SpaceObject ContainerFor(DriveSubject subject)
         {
@@ -578,7 +581,7 @@ namespace DeltaV
             if (command.behavior != null)
             {
                 if (Scribe.mode == LoadSaveMode.Inactive && command.behavior.NormalizeMissingReferences(universe) > 0)
-                    command.Touch();
+                    command.Policy.Install(command.behavior);
                 foreach (var target in command.behavior.Targets())
                     if (target.kind == FleetTargetSelectorKind.SpecificSpaceObject) targetObjects.Add(target.objectId);
             }

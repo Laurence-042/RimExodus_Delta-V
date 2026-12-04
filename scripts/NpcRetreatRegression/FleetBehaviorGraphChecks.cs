@@ -23,6 +23,22 @@ internal static partial class Program
         }
         var drone = FleetBehaviorGraphFile.Load("Common/FleetBehaviors/Drones/CombatDrone.xml").graph;
         var parked = drone.State(drone.InitialStateId);
+        var policy = new FleetPolicy();
+        policy.Install(drone);
+        var first = new FleetCommandState();
+        var second = new FleetCommandState();
+        first.BindPolicy(policy, true);
+        second.BindPolicy(policy, true);
+        first.activeStateId = "returning";
+        second.activeStateId = parked.id;
+        first.FactsForCurrentNode().dockObjectId = 77;
+        second.FactsForCurrentNode().hasHoldPose = true;
+        var other = new FleetCommandState { behavior = drone.Clone(), activeStateId = "still flying" };
+        policy.Install(drone.Clone());
+        Check(first.behavior == second.behavior && first.behavior == policy.Graph
+            && first.activeStateId == parked.id && second.activeStateId == parked.id
+            && first.nodeFacts == null && second.nodeFacts == null && other.activeStateId == "still flying",
+            "editing one shared policy resets all its cursors and same-name node facts, leaving other owners alone");
         var release = parked.transitions.Single();
         var flying = drone.State(release.targetStateId);
         var recall = flying.transitions[0];
@@ -75,6 +91,23 @@ internal static partial class Program
         emptyWatcher.Bind(command);
         emptyHub.Publish(FleetEventKind.ReleaseRequested, leader);
         Check(command.activeStateId == parked.id, "entering engagement empty triggers recovery");
+        first.activeStateId = second.activeStateId = flying.id;
+        depleted = false;
+        var wingmate = new DriveSubject(84, 85, DriveSubjectKind.Shuttle);
+        using var sharedHub = new FleetEventHub();
+        using var firstPilot = new FleetBehaviorSignalService(null, sharedHub, child, () => leader,
+            leaf => leaf.kind == FleetConditionKind.WeaponStatus && depleted, null);
+        using var secondPilot = new FleetBehaviorSignalService(null, sharedHub, wingmate, () => leader, _ => false, null);
+        firstPilot.Bind(first);
+        secondPilot.Bind(second);
+        depleted = true;
+        using (sharedHub.BeginBatch())
+        {
+            sharedHub.Publish(FleetEventKind.WeaponStatusChanged, child);
+            sharedHub.Publish(FleetEventKind.WeaponStatusChanged, wingmate);
+        }
+        Check(first.activeStateId == parked.id && second.activeStateId == flying.id,
+            "empty and supplied wings sharing one policy evaluate the same batch independently");
         CheckFleetWeaponReserves();
         string damageOverride = System.Xml.Linq.XDocument
             .Load("1.6/Defs/Misc/DeltaV_FleetJobs.xml")

@@ -24,6 +24,7 @@ namespace DeltaV
         private readonly List<FleetBehaviorCondition> weaponConditions = new();
         private int lastWeaponEventTick = int.MinValue;
         private bool weaponEntryPending;
+        private readonly HashSet<FleetBehaviorCondition> satisfied = new();
 
         internal FleetBehaviorSignalService(UniverseManager universe, FleetEventHub hub, DriveSubject subject,
             Func<DriveSubject> leader,
@@ -44,6 +45,7 @@ namespace DeltaV
         {
             Unbind();
             touched.Clear();
+            satisfied.Clear();
             weaponConditions.Clear();
             leaderSignals.Clear();
             this.command = command;
@@ -60,7 +62,7 @@ namespace DeltaV
                 foreach (FleetBehaviorCondition leaf in edge.condition.Traverse())
                 {
                     if (leaf.EventKind is not FleetEventKind kind) continue;
-                    leaf.Bind(currentFact);
+                    if (!leaf.Pulse && currentFact?.Invoke(leaf) == true) satisfied.Add(leaf);
                     if (leaf.kind == FleetConditionKind.WeaponStatus)
                     {
                         weaponConditions.Add(leaf);
@@ -79,7 +81,7 @@ namespace DeltaV
                 subscriptions.Add(registration.objectId > 0
                     ? hub.SubscribeObject(registration.kind, registration.objectId, Receive)
                     : hub.Subscribe(registration.kind, registration.source, Receive));
-            weaponEntryPending = weaponConditions.Exists(condition => condition.Current);
+            weaponEntryPending = weaponConditions.Exists(satisfied.Contains);
             if (weaponEntryPending)
                 PublishWeaponStatus();
         }
@@ -87,7 +89,7 @@ namespace DeltaV
         internal void RefreshWeaponStatus()
         {
             foreach (var condition in weaponConditions)
-                if (weaponEntryPending || currentFact(condition) != condition.Current)
+                if (weaponEntryPending || currentFact(condition) != satisfied.Contains(condition))
                 {
                     PublishWeaponStatus();
                     return;
@@ -106,6 +108,7 @@ namespace DeltaV
 
         private void Receive(FleetEventEnvelope evt)
         {
+            if (evt.kind == FleetEventKind.ReleaseRequested && evt.target.key > 0 && evt.target != subject) return;
             FleetBehaviorState current = command?.behavior?.State(command.activeStateId);
             if (current == null || lastEventId == evt.eventId) return;
             lastEventId = evt.eventId;
@@ -117,11 +120,13 @@ namespace DeltaV
                 {
                     if (leaf.kind == FleetConditionKind.WeaponStatus ? evt.subject != subject
                         : !MatchesSource(leaf.target, evt)) continue;
-                    if (!leaf.Receive(evt, currentFact)) continue;
+                    if (leaf.EventKind != evt.kind) continue;
+                    if (leaf.Pulse || currentFact?.Invoke(leaf) == true) satisfied.Add(leaf);
+                    else satisfied.Remove(leaf);
                     touched[edge] = evt;
                     if (DeltaVLog.Enabled(DeltaVLogModule.Fleet))
                         DeltaVLog.Message(DeltaVLogModule.Fleet,
-                            $"condition trace={evt.traceId} subject={subject} state={current.id} leaf={leaf.kind} value={leaf.Current}");
+                            $"condition trace={evt.traceId} subject={subject} state={current.id} leaf={leaf.kind} value={satisfied.Contains(leaf)}");
                 }
         }
 
@@ -136,14 +141,14 @@ namespace DeltaV
             foreach (FleetBehaviorTransition edge in current.transitions)
             {
                 if (!touched.TryGetValue(edge, out evt)) continue;
-                bool accepted = edge.condition.Evaluate();
+                bool accepted = edge.condition.Evaluate(satisfied);
                 if (DeltaVLog.Enabled(DeltaVLogModule.Fleet))
                     DeltaVLog.Message(DeltaVLogModule.Fleet,
                         $"transition-check trace={evt.traceId} subject={subject} from={current.id} to={edge.targetStateId} accepted={accepted}");
                 if (accepted) { winner = edge; break; }
             }
             touched.Clear();
-            foreach (FleetBehaviorTransition edge in current.transitions) edge.condition.FinishBatch();
+            satisfied.RemoveWhere(condition => condition.Pulse);
             FleetBehaviorState next = winner == null ? null : command.behavior.State(winner.targetStateId);
             if (next != null && next != current)
             {

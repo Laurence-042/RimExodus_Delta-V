@@ -45,6 +45,22 @@ namespace DeltaV
     public enum FleetFollowLayout : byte { Wedge, LineAbreast, Column, Ring }
     public enum FleetFollowRankPreference : byte { Automatic, PreferFront, PreferRear }
 
+    internal sealed class FleetPolicy : IExposable
+    {
+        internal FleetBehaviorGraph Graph;
+        internal event Action Resetting;
+        internal event Action Changed;
+
+        internal void Install(FleetBehaviorGraph graph)
+        {
+            Graph = graph;
+            Resetting?.Invoke();
+            Changed?.Invoke();
+        }
+
+        public void ExposeData() => Scribe_Deep.Look(ref Graph, "behavior");
+    }
+
     internal sealed class FleetNodeFacts : IExposable
     {
         internal string stateId;
@@ -75,7 +91,46 @@ namespace DeltaV
     public sealed class FleetCommandState : IExposable
     {
         public int revision = 1;
-        public FleetBehaviorGraph behavior;
+        private FleetPolicy policy;
+        private bool externalPolicy;
+        internal FleetPolicy Policy => policy;
+        internal event Action PolicyChanged;
+        public FleetBehaviorGraph behavior
+        {
+            get => policy?.Graph;
+            set
+            {
+                if (externalPolicy) throw new InvalidOperationException("Edit the owning fleet policy.");
+                BindPolicy(policy ?? new FleetPolicy(), false);
+                policy.Install(value);
+            }
+        }
+
+        internal void BindPolicy(FleetPolicy next, bool external)
+        {
+            if (policy == next && externalPolicy == external) return;
+            if (policy != null)
+            {
+                policy.Resetting -= ResetExecution;
+                policy.Changed -= NotifyPolicyChanged;
+            }
+            policy = next;
+            externalPolicy = external;
+            if (policy != null)
+            {
+                policy.Resetting += ResetExecution;
+                policy.Changed += NotifyPolicyChanged;
+            }
+        }
+
+        private void ResetExecution()
+        {
+            activeStateId = behavior?.InitialStateId;
+            nodeFacts = null;
+            Touch();
+        }
+
+        private void NotifyPolicyChanged() => PolicyChanged?.Invoke();
         public string activeStateId;
         internal FleetNodeFacts nodeFacts;
         internal FleetNodeFacts FactsForCurrentNode()
@@ -108,7 +163,12 @@ namespace DeltaV
         public void ExposeData()
         {
             Scribe_Values.Look(ref revision, "revision", 1);
-            Scribe_Deep.Look(ref behavior, "behavior");
+            Scribe_Values.Look(ref externalPolicy, "externalPolicy");
+            if (!externalPolicy)
+            {
+                BindPolicy(policy ?? new FleetPolicy(), false);
+                policy.ExposeData();
+            }
             Scribe_Values.Look(ref activeStateId, "activeStateId");
             Scribe_Deep.Look(ref nodeFacts, "nodeFacts");
             Scribe_Values.Look(ref tacticalRole, "tacticalRole", FleetTacticalRole.Automatic);

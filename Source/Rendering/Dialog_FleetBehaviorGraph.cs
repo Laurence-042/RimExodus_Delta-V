@@ -578,9 +578,7 @@ namespace DeltaV
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             FleetCommandState command = universe?.Fleets.StateFor(subject);
             if (command == null) return;
-            command.behavior = draft.Clone();
-            command.activeStateId = command.behavior.InitialStateId;
-            command.Touch();
+            FleetCommandService.InstallPolicy(command, draft.Clone());
             universe.Controls.ReconcileOwner(subject);
             Close();
         }

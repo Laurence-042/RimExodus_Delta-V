@@ -44,8 +44,7 @@ namespace DeltaV
         {
             base.PostPostMake();
             var graph = FleetBehaviorGraphFile.LoadRelative(BehaviorPath).graph;
-            Vessel.FleetCommand.behavior = graph;
-            Vessel.FleetCommand.activeStateId = graph.InitialStateId;
+            FleetCommandService.InstallPolicy(Vessel.FleetCommand, graph);
             Vessel.Combat.weaponsArmed = true;
         }
     }

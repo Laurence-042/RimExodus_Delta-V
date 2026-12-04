@@ -32,6 +32,11 @@ namespace DeltaV
         internal void Bind(ShipBase ship)
         {
             FleetCommandState next = ship?.FleetCommand;
+            if (!ReferenceEquals(next, command))
+            {
+                if (command != null) command.PolicyChanged -= OnPolicyChanged;
+                if (next != null) next.PolicyChanged += OnPolicyChanged;
+            }
             if (next == null)
             {
                 command = null;
@@ -81,6 +86,19 @@ namespace DeltaV
             if (!Automatic || !ship.IsValid) return;
             signals.RefreshWeaponStatus();
             ScheduleCurrent();
+        }
+
+        private void OnPolicyChanged()
+        {
+            ShipBase ship = ShipRegistry.ShipByIdentity(subject);
+            if (active)
+            {
+                CancelNodeActions(ship);
+                Deactivate(ship);
+            }
+            boundRevision = -1;
+            Bind(ship);
+            SetActive(ship, ship?.IsValid == true && ShipControlService.FleetSelected(ship));
         }
 
         private void RebindActive(ShipBase ship, DriveSubject leader)
@@ -231,6 +249,7 @@ namespace DeltaV
 
         public void Dispose()
         {
+            if (command != null) command.PolicyChanged -= OnPolicyChanged;
             if (active) Deactivate(ShipRegistry.ShipByIdentity(subject));
             signals.Dispose();
         }

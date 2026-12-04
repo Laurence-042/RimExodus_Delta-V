@@ -48,8 +48,6 @@ namespace DeltaV
                 ? 100L * count >= (long)percent * total : 100L * count < (long)percent * total);
         public List<FleetBehaviorCondition> children = new List<FleetBehaviorCondition>();
 
-        [NonSerialized] private bool current;
-
         internal bool Composite => kind == FleetConditionKind.All || kind == FleetConditionKind.Any;
         internal bool Pulse => EventKind.HasValue && EventKind != FleetEventKind.CargoChanged
             && kind != FleetConditionKind.WeaponStatus;
@@ -115,20 +113,7 @@ namespace DeltaV
             _ => null
         };
 
-        internal void Bind(Func<FleetBehaviorCondition, bool> currentFact)
-        {
-            current = Pulse ? false : currentFact?.Invoke(this) == true;
-        }
-        internal bool Receive(in FleetEventEnvelope evt,
-            Func<FleetBehaviorCondition, bool> currentFact)
-        {
-            if (EventKind != evt.kind) return false;
-            bool value = Pulse || currentFact?.Invoke(this) == true;
-            current = value;
-            return true;
-        }
-        internal bool Current => current;
-        internal bool Evaluate()
+        internal bool Evaluate(HashSet<FleetBehaviorCondition> satisfied = null)
         {
             var values = new Dictionary<FleetBehaviorCondition, bool>();
             var scheduled = new HashSet<FleetBehaviorCondition>();
@@ -156,14 +141,9 @@ namespace DeltaV
                 else if (node.kind == FleetConditionKind.Any)
                     values[node] = node.children != null
                         && node.children.Any(child => child != null && values.TryGetValue(child, out bool value) && value);
-                else values[node] = node.current;
+                else values[node] = satisfied?.Contains(node) == true;
             }
             return values.TryGetValue(this, out bool result) && result;
-        }
-        internal void FinishBatch()
-        {
-            foreach (FleetBehaviorCondition node in Traverse())
-                if (node.Pulse) node.current = false;
         }
 
         public FleetBehaviorCondition Clone()
