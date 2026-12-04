@@ -6,6 +6,7 @@ namespace DeltaV
     internal struct CombatTrajectoryIntent
     {
         internal float seconds;
+        internal BomberFlightPath flightPath;
         internal int startTick;
         internal Vector3 center;
         internal Vector2 centerVelocity;
@@ -108,6 +109,12 @@ namespace DeltaV
         internal void Sample(float time, out Vector3 position, out Vector2 velocity,
             out float angle, out float angularVelocity)
         {
+            if (flightPath != null)
+            {
+                flightPath.Sample(time, out position, out velocity, out angle, out angularVelocity);
+                ApplyAnchor(ref position, ref velocity, ref angle, ref angularVelocity);
+                return;
+            }
             float t = Mathf.Max(0f, time);
             if (holdCurrent)
             {

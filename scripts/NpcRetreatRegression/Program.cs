@@ -237,6 +237,14 @@ internal static partial class Program
         Map("drone-hangar-workshop", "all", (u, p, e) => CheckDroneHangarWorkshop(p));
         Map("heavy-drone-sortie", "all", (u,p,e) => CheckHeavyDroneSorties(u,p,e,false));
         Map("heavy-drone-shield", "all", (u,p,e) => CheckHeavyDroneSorties(u,p,e,true));
+        Map("bomber-curve", "all", (u,p,e) => CheckBomberCurveSampling(u,p));
+        Map("bomber-danger-return", "all", (u,p,e) => CheckBomberDangerReturn(u,p,e));
+        Map("bomber-moving-carrier", "all", (u,p,e) => CheckHeavyDroneSorties(u,p,e,false,true));
+        Map("bomber-dense", "all", (u,p,e) => CheckBomberDenseAttack(u,p,e,39));
+        Map("bomber-pair", "all", (u,p,e) => CheckBomberDenseAttack(u,p,e,2));
+        Map("bomber-progress", "all", (u,p,e) => CheckBomberDenseAttack(u,p,e,1,progressOnly:true));
+        Map("bomber-dense-mirrored", "all", (u,p,e) => CheckBomberDenseAttack(u,p,e,39,mirrored:true,reverseOrder:true));
+        Map("bomber-pair-reversed", "all", (u,p,e) => CheckBomberDenseAttack(u,p,e,2,reverseOrder:true));
         Map("boarding-breach", "all projectile-full-only", (u, p, e) => CheckBoardingBreach());
         Map("boarding-flight", "all projectile-full-only", (u, p, e) => CheckBoardingFlight(u, p));
         Map("feedback", "all drive-performance-only", (u, p, e) => CheckMotionFeedback(u));

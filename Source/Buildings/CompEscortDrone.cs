@@ -58,8 +58,11 @@ namespace DeltaV
                 });
             }
             returnReference = Reference;
+            var planner = universe.Controls.For(Vessel).AutoManeuver.PlannerFor(Vessel);
+            planner.ResetReturn();
             universe.Autopilot.NavigateToReference(Vessel.Identity, Reference, Valid, Arrived,
-                _ => { if (returnReference == Reference) returnReference = null; });
+                _ => { if (returnReference == Reference) returnReference = null; },
+                trajectoryPlanner: planner.PlanReturn, trajectoryEnded: planner.ResetReturn);
             return true;
         }
         public override void PostExposeData()

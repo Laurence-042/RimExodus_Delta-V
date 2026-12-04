@@ -63,7 +63,7 @@ namespace DeltaV
         }
 
         internal static void CaptureRaw(ShipBase enemy, SpaceObject frame, float horizon,
-            List<CombatWeaponThreat> destination)
+            List<CombatWeaponThreat> destination, SpaceObject victim = null)
         {
             if (enemy?.IsValid != true || frame == null) return;
             frame.TryGetDrive(enemy.Identity, out DriveInfo drive);
@@ -76,7 +76,9 @@ namespace DeltaV
             {
                 if (weapon?.HasFlightMount != true || !weapon.Armed || !weapon.SpaceModeEnabled
                     || weapon.WeaponProps.manualOnly || !weapon.GroupActive
-                    || weapon.aimMode != SpaceWeaponAimMode.Volley
+                    || !(weapon.aimMode == SpaceWeaponAimMode.Volley
+                        || victim != null && weapon.aimMode == SpaceWeaponAimMode.PointDefense
+                        && weapon.AllowsPointDefense && weapon.AcceptsPointDefenseTarget(victim))
                     || !weapon.Operational
                     || !weapon.TryGetSkillLevel(out int skill)) continue;
                 CompSpaceWeaponMagazine magazine = weapon.SelectMagazine();

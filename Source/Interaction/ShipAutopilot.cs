@@ -19,6 +19,8 @@ namespace DeltaV
             public bool combatOrbit;
             public float orbitRadius;
             public CombatTrajectoryPlanner combatPlanner;
+            public CombatTrajectoryPlanner referencePlanner;
+            public Action trajectoryEnded;
             public CombatTargetSampler combatTarget;
             public CombatTrajectoryIntent combatIntent;
             public int combatIntentMicroStep = -1;
@@ -161,12 +163,15 @@ namespace DeltaV
         internal void NavigateToReference(DriveSubject subject, Func<SpacePose, SpacePose> reference,
             Func<bool> valid, Action onArrived, Action<string> onFailed, bool longRange = false,
             float arrivalVelocityTolerance = DefaultArrivalVelocityTolerance,
-            float arrivalApproachSpeed = 0f)
+            float arrivalApproachSpeed = 0f, CombatTrajectoryPlanner trajectoryPlanner = null,
+            Action trajectoryEnded = null)
             => Register(new Flight { subject = subject, tracked = true, reference = reference,
                 referenceValid = valid, finishWhenMatched = true, onArrived = onArrived,
                 onFailedWithReason = onFailed, allowVoidThrust = false, playerInitiated = true,
                 arrivalVelocityTolerance = Mathf.Max(0f, arrivalVelocityTolerance),
                 arrivalApproachSpeed = Mathf.Max(0f, arrivalApproachSpeed),
+                referencePlanner = trajectoryPlanner,
+                trajectoryEnded = trajectoryEnded,
                 // A star-map route can span arbitrary sector scales. Reference/subject/
                 // thrust loss still fail explicitly; an elapsed-time cutoff must not drop
                 // control while the ship is braking and leave it drifting through the goal.
@@ -253,7 +258,8 @@ namespace DeltaV
         {
             if (DeltaVLog.Enabled(DeltaVLogModule.AI) && active.TryGetValue(subject, out var flight) && flight.combatOrbit)
                 DeltaVLog.Message(DeltaVLogModule.AI, $"drive-detach tick={Find.TickManager.TicksGame} ship={subject} reason='{reason ?? "cancel/replace"}'");
-            if (!active.Remove(subject)) return;
+            if (!active.TryGetValue(subject, out var detached) || !active.Remove(subject)) return;
+            detached.trajectoryEnded?.Invoke();
             subject.Resolve(Current.Game?.GetComponent<UniverseManager>())?.ClearDrive();
         }
         internal void Detach(SpaceObject container)
@@ -353,6 +359,28 @@ namespace DeltaV
                     targetAngle = reference.angle;
                     hostVelocity = reference.velocity;
                     hostOmega = reference.angularVelocity;
+                    if (flight.referencePlanner != null)
+                    {
+                        int microStep = ticksGame / GuidanceMicroStepTicks;
+                        if (flight.combatIntentMicroStep != microStep
+                            || report.version != flight.previewReportVersion || !ReferenceEquals(report, flight.previewInfo))
+                        {
+                            bool hadTrajectory = flight.combatIntent.seconds > 0f;
+                            if (!flight.referencePlanner(container, reference, 0f, report, out flight.combatIntent))
+                            { Fail(container, flight, "return trajectory unavailable"); return; }
+                            flight.combatIntentMicroStep = microStep;
+                            flight.combatIntentTick = flight.combatIntent.startTick;
+                            if (hadTrajectory != (flight.combatIntent.seconds > 0f))
+                            { flight.hasCommand = false; flight.planStepsReady = 0; }
+                        }
+                        if (flight.combatIntent.seconds > 0f)
+                        {
+                            combatHorizon = flight.combatIntent.seconds;
+                            combatReferenceTime = (ticksGame - flight.combatIntentTick) / 60f;
+                            flight.combatIntent.Sample(combatReferenceTime, out targetDirection,
+                                out hostVelocity, out targetAngle, out hostOmega);
+                        }
+                    }
                 }
                 else if (flight.combatOrbit)
                 {
@@ -406,7 +434,7 @@ namespace DeltaV
             targetAngle = desired.angle;
             hostVelocity = desired.velocity;
             hostOmega = desired.angularVelocity;
-            if (!flight.tracked || flight.reference != null) arrivalReference = desired;
+            if (!flight.tracked || flight.reference != null && combatHorizon <= 0f) arrivalReference = desired;
             Vector2 posErr = -OrbitSphere.Offset(targetDirection, pose.position);
             Vector2 vel = SpaceTransform.TransportVelocity(pose, targetDirection) - hostVelocity;
             float angleErr = SpaceTransform.WrapAngle(targetAngle - pose.angle);
@@ -421,7 +449,7 @@ namespace DeltaV
                 flight.diagnosticActualOmega = pose.angularVelocity;
             }
 
-            if ((!flight.tracked || flight.finishWhenMatched)
+            if (combatHorizon <= 0f && (!flight.tracked || flight.finishWhenMatched)
                 && posErr.sqrMagnitude < ArrivePositionEpsilon * ArrivePositionEpsilon
                 && vel.sqrMagnitude < flight.arrivalVelocityTolerance
                     * flight.arrivalVelocityTolerance
@@ -520,7 +548,7 @@ namespace DeltaV
                 if (flight.phase == ApproachPhase.Precision
                     && remaining <= 2f * TightSolveDistance)
                     next = ApproachPhase.Precision;
-                if (flight.combatOrbit && next == ApproachPhase.Precision
+                if (flight.combatIntent.seconds > 0f && next == ApproachPhase.Precision
                     && remaining < 4f
                     && Mathf.Abs(angleErr) < 0.15f && vel.magnitude < 2f)
                 {
@@ -696,7 +724,7 @@ namespace DeltaV
                 positionError = posErr,
                 motionOnly = flight.motionOnly,
                 intercept = flight.intercept,
-                accuracy = flight.combatOrbit || flight.intercept || flight.motionOnly ? GuidanceAccuracy.Strict
+                accuracy = flight.combatIntent.seconds > 0f || flight.intercept || flight.motionOnly ? GuidanceAccuracy.Strict
                     : flight.phase == ApproachPhase.Cruise ? GuidanceAccuracy.Cruise
                     : flight.phase == ApproachPhase.Braking ? GuidanceAccuracy.Braking : GuidanceAccuracy.Strict,
                 boostSeconds = boostSeconds,
@@ -731,7 +759,7 @@ namespace DeltaV
             bool wasRecovering = flight.recovery.Active;
             bool solved = flight.recovery.Compute(flight.guidance, flight.profile, request, report, pose,
                 Find.TickManager.TicksGame, flight.recoveryRecheck,
-                !flight.motionOnly && !flight.intercept && !flight.combatOrbit,
+                !flight.motionOnly && !flight.intercept && flight.combatIntent.seconds <= 0f,
                 out flight.heldCommand, out GuidanceCommand approach);
             flight.lastSolvedStatus = flight.heldCommand.qpStatus;
             if (wasRecovering != flight.recovery.Active)
@@ -816,6 +844,7 @@ namespace DeltaV
             if (DeltaVLog.Enabled(DeltaVLogModule.AI) && flight.combatOrbit)
                 DeltaVLog.Message(DeltaVLogModule.AI, $"drive-failed tick={Find.TickManager.TicksGame} ship={flight.subject} reason='{reason}'");
             active.Remove(flight.subject);
+            flight.trajectoryEnded?.Invoke();
             container?.ClearDrive();
             flight.onFailed?.Invoke();
             flight.onFailedWithReason?.Invoke(reason);
@@ -824,6 +853,7 @@ namespace DeltaV
         private void Arrive(SpaceObject container, Flight flight, SpacePose reference)
         {
             active.Remove(flight.subject);
+            flight.trajectoryEnded?.Invoke();
             container.SettleDrive(reference);
             flight.onArrived?.Invoke();
         }
@@ -833,6 +863,7 @@ namespace DeltaV
         public void ResetFlow()
         {
             foreach (var subject in active.Keys) subject.Resolve(Current.Game?.GetComponent<UniverseManager>())?.ClearDrive();
+            foreach (var flight in active.Values) flight.trajectoryEnded?.Invoke();
             active.Clear();
         }
     }

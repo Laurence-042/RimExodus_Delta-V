@@ -22,6 +22,35 @@ namespace DeltaV
         private CompSpaceWeapon primaryGun;
         private float primaryRate;
         private CompSpaceWeapon manualGun;
+        internal bool CanBombAt(CompSpaceWeapon weapon, SpacePose source, CombatTarget handle, float seconds)
+        {
+            var ship = weapon.OwnerShip;
+            var own = weapon.Container;
+            if (!TryResolveAutomatic(ship, own, handle, out var victim)) return false;
+            var facts = Facts(ship, own);
+            var context = facts.Context(victim.Ship, weapon);
+            if (!TargetAllowed(ship, victim.Ship, context)) return false;
+            fireRuleState.TryGetValue((weapon.Identity, victim.Ship.Identity), out var previous);
+            var rule = Strategy(ship).Fire(context, previous);
+            if (rule.fireAction == CombatFireAction.Hold) return false;
+            var live = SpaceWeaponService.AimInfo(weapon, own);
+            var muzzle = SpaceCollision.TargetView.Of(own).AtPose(source).BackendToUniverse(live.MuzzleMap);
+            var info = new WeaponAimInfo(muzzle, live.MuzzleMap, live.Projectile, live.Speed, live.MinRange, live.Range);
+            var future = BomberAttackTraffic.Predict(universe, victim.Container, seconds);
+            bool Reachable(Thing part)
+            {
+                var actual = part == null ? victim.Pose : AtExternalPart(victim.Ship, victim.Container, part).Pose;
+                var local = SpaceTransform.UniverseToShipLocal(victim.Container.pose, actual.position);
+                var point = SpaceTransform.RigidPointPose(future, local, victim.Ship.FrameAngle);
+                if (!SpaceWeaponBallistics.TryAim(info, source, point, out var lead)) return false;
+                var direction = OrbitSphere.Offset(muzzle, lead);
+                if (direction.magnitude < info.MinRange || direction.magnitude > info.Range) return false;
+                if (weapon.CoverageError(Mathf.Atan2(direction.y, direction.x) - source.angle) > .05f) return false;
+                return ShipFireSafety.ClearAutomaticAllies(universe, ship, muzzle, lead,
+                    frame => frame == own ? source : BomberAttackTraffic.Predict(universe, frame, seconds));
+            }
+            return new ExternalTargets(victim.Ship).TrySelect(rule.part, Reachable);
+        }
         private (int geometry, int config, int groups) manualGunVersion = (-1, -1, -1);
 
         internal CompSpaceWeapon ManualLaneGun(ShipBase ship)
@@ -406,6 +435,8 @@ namespace DeltaV
                         if (!SpaceWeaponBallistics.TryAim(aim, own.pose, pose, out var lead)
                             || !weapon.Covers(own, lead, aim.Muzzle)
                             || !ShipFireSafety.HasClearAimPath(weapon, own, lead)) return false;
+                        if (ship.Anchor?.TryGetComp<CompEscortDrone>()?.Home != null
+                            && !ShipFireSafety.ClearAutomaticAllies(universe, ship, aim.Muzzle, lead)) return false;
                         aimPoint = CombatTarget.ForShip(member.Identity, part?.thingIDNumber ?? 0);
                         return true;
                     }

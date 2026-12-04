@@ -27,8 +27,8 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）
 
-- 开发测试反馈：重型无人机前半程快速接近，攻击阶段明显减速，容易成为靶子。待分析接近速度和转弯参考。
-  Development feedback: heavy drones approach quickly at first, then slow noticeably during the attack and become easy targets. Approach speed and turn references need investigation.
+- 开发测试反馈：重型无人机投弹前明显减速，密集机群还会互相挡射。已调整为保留本次穿越进度和速度，错开投弹通道与时间；错过窗口后继续脱离，独立规划返库。保持原行为图和本机火控，待 1.7 Dev 游戏内验收。
+  Development feedback: heavy drones slow before bombing and dense groups block one another's shots. Bombers now retain progress and speed through each pass, separate firing lanes and timing, and continue out of a missed window before independently planning their return. The existing behavior graph and onboard fire control remain in use; awaiting in-game verification in 1.7 Dev.
 
 @某光头的神棍先知（bilibili）：希望能兼容VGE，我要造10000格以上的超级大飞船去肘击敌人，最好把VGEC2的敌方飞船和战斗空间站也做成可以这样战斗[doge][doge][doge]
 - 考虑禁用VGEC2的飞船战斗机制，但是适配其武器，将其事件触发转接到DeltaV的类似袭击事件生成上——需要明确VGE的飞船推进器可能不足以承担DeltaV的战斗要求，可能会在转向能力限制下做出愚蠢的行为
@@ -80,6 +80,9 @@ This file records player-visible changes in released versions and the near-term 
   Members retain their own automatic fire control and vessel-wide Avoid Friendly Fire setting, while EVA personnel turn to face automatic targets. Manually launched non-foundation units enter manual flight and fire control, whereas automatic or follow-leader launch selects automatic flight and fire control. Active EVA personnel remain drafted, and map creation, transfer, or focus does not infer tasks or rewrite armament. Release and recall share one combat-row, fleet management is under More Flight Options, and a separate EventHub log records state-machine events and causality. Pending in-game verification on both versions.
 
 #### 用户反馈解决 / User feedback resolved
+
+- 开发测试反馈：机库钢铁库存误显示为“燃料”。检查面板与储备条现统一显示“钢铁储备”。
+  Development feedback: the hangar's steel stock was labeled as fuel. Its inspection text and stock bar now both read "steel reserve".
 
 - 开发测试反馈：重型无人机曾飞过敌舰后掉头约 180° 才投弹返航。重机现按行为图协同母舰交战，自主规划近侧机动，使用本机火控，并按缺弹或召回节点返回原库。机库整备保留机体与玩家编辑的行为图。
   Development feedback: heavy drones used to pass the enemy and turn about 180 degrees before bombing and returning. Drones now coordinate through their behavior graph, plan their own near-side maneuvers, use onboard fire control, and return to the original hangar when their graph orders rearming or recall. Servicing preserves the craft and its edited behavior graph.

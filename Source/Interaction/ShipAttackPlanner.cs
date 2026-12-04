@@ -6,6 +6,9 @@ namespace DeltaV
         internal abstract bool Plan(SpaceObject own, SpacePose target, float clearance,
             DriveInfo drive, out CombatTrajectoryIntent intent);
         internal virtual void Reset() { }
+        internal virtual bool PlanReturn(SpaceObject own, SpacePose port, float clearance,
+            DriveInfo drive, out CombatTrajectoryIntent intent) { intent = default; return true; }
+        internal virtual void ResetReturn() { }
     }
 
     internal sealed class FoundationAttackPlanner : ShipAttackPlanner

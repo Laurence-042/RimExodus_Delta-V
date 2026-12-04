@@ -17,6 +17,7 @@
     <comps>
       <li Class="CompProperties_Power"><compClass>CompPowerTrader</compClass><basePowerConsumption>100</basePowerConsumption></li>
       <li Class="CompProperties_Refuelable">
+        <fuelLabel>steel reserve</fuelLabel><fuelGizmoLabel>steel reserve</fuelGizmoLabel>
         <fuelCapacity>480</fuelCapacity><initialFuelPercent>0</initialFuelPercent><fuelConsumptionRate>0</fuelConsumptionRate>
         <consumeFuelOnlyWhenUsed>true</consumeFuelOnlyWhenUsed><targetFuelLevelConfigurable>true</targetFuelLevelConfigurable>
         <initialConfigurableTargetFuelLevel>480</initialConfigurableTargetFuelLevel><showAllowAutoRefuelToggle>true</showAllowAutoRefuelToggle>

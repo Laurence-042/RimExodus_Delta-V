@@ -10,14 +10,192 @@ using Verse;
 
 internal static partial class Program
 {
-    static void CheckHeavyDroneSorties(UniverseManager universe, Faction player, Faction hostile, bool shielded)
+    static void CheckBomberCurveSampling(UniverseManager universe, Faction player)
+    {
+        var start = new SpacePose(Vector3.forward, .4f) { velocity = new Vector2(7f, -3f), angularVelocity = .2f };
+        var path = new BomberFlightPath(start, new Vector2(40f, 20f), new Vector2(9f, 2f), 6f);
+        path.Sample(0f, out var initialPosition, out var initialVelocity, out float angle, out float omega);
+        Check(OrbitSphere.ArcCells(initialPosition, start.position) < .001f
+            && (initialVelocity - start.velocity).magnitude < .001f && Mathf.Abs(omega - start.angularVelocity) < .001f,
+            "curve starts at actual position, velocity and angular velocity");
+        for (float t = .1f; t < 8f; t += .25f)
+        {
+            path.Sample(t - .01f, out var before, out _, out _, out _);
+            path.Sample(t + .01f, out var after, out _, out _, out _);
+            path.Sample(t, out var at, out var v, out _, out _);
+            var derivative = SpaceTransform.TransportTangent(OrbitSphere.Offset(before, after) / .02f, before, at);
+            Check((derivative - v).magnitude < .08f, $"curve spherical derivative at {t:F2}");
+        }
+        path.Sample(6f, out var join, out var joinV, out float joinAngle, out float joinW);
+        path.next = new BomberFlightPath(new SpacePose(join, joinAngle) { velocity = joinV, angularVelocity = joinW },
+            new Vector2(30f, -20f), Vector2.zero, 7f);
+        path.Sample(5.999f, out var p0, out var v0, out _, out _);
+        path.Sample(6.001f, out var p1, out var v1, out _, out _);
+        Check(OrbitSphere.ArcCells(p0, p1) < .03f && (v0 - v1).magnitude < .03f,
+            "return segments join without position or velocity jumps");
+        path.Sample(4f, out _, out var horizonVelocity, out _, out _);
+        Check(horizonVelocity.magnitude > 1f, "MPC prediction horizon is not a stopping point");
+    }
+
+    static void CheckBomberDangerReturn(UniverseManager universe, Faction player, Faction hostile)
+    {
+        using var fixture = new EngagementFixturePatch(editTerrain: true);
+        Set(hostile, "relations", new List<FactionRelation> { new FactionRelation { other = player, kind = FactionRelationKind.Hostile } });
+        Set(player, "relations", new List<FactionRelation> { new FactionRelation { other = hostile, kind = FactionRelationKind.Hostile } });
+        var origin = new SpacePose(Vector3.forward, 0);
+        var own = new ManeuverMotionObject(166001, TestMap(166001, 7), origin);
+        var drone = (CompEscortDrone)AddTestHull(own.map, player, 166002, new CompEscortDrone { props = new CompProperties_EscortDrone() });
+        MoveCombatFixture(drone.parent, own.map.Center);
+        own.member = drone.Vessel;
+        ConfigureHeavyDroneMotion(own, drone);
+        universe.RegisterObject(own);
+        var enemy = new ManeuverMotionObject(166011, TestMap(166011, 15),
+            new SpacePose(OrbitSphere.Move(origin.position, new Vector2(42f, 8f)), 0));
+        var console = AddTestConsole(enemy.map, hostile, 166012);
+        MoveCombatFixture(console.parent, enemy.map.Center);
+        SetEngagementFoundation(enemy.map, new CellRect(5, 5, 5, 5), EngagementFoundation(), console.shipId);
+        enemy.member = console.Vessel;
+        universe.RegisterObject(enemy);
+        var round = TestBuildingDef("bomberReturnLaser");
+        round.comps.Add(new CompProperties_SpaceProjectile { hasMap = false, laserRange = 30f, speed = 60f });
+        DefDatabase<SpaceImpactEffectDef>.Add(new SpaceImpactEffectDef { defName = "BomberReturnDamage",
+            projectileDefs = new List<ThingDef> { round }, defenderEffect = new ImpactOutcomePart
+            { kind = ImpactEffectKind.DamageMap, damage = 100f, incidenceMinFactor = 1f } });
+        SpaceImpactEffects.ResetCache();
+        var gun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon
+            { projectileDef = round, range = 30f, fireArcDeg = 360f, topTurret = true, intrinsicAimSkill = 20 } };
+        AddFixtureComponents(console.parent, gun);
+        enemy.member.Combat.weaponsArmed = true;
+        var port = new SpacePose(OrbitSphere.Move(origin.position, new Vector2(100f, 0f)), 0);
+        var samples = new List<CombatWeaponThreat>();
+        CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
+        Check(samples.Count > 0, "danger return fixture exposes actual armed weapon coverage");
+        gun.aimMode = SpaceWeaponAimMode.PointDefense;
+        gun.pdTargets = SpaceObjectTag.Shuttle;
+        samples.Clear();
+        CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
+        Check(samples.Count > 0, "point defense accepting this drone contributes a threat");
+        gun.pdTargets = SpaceObjectTag.Projectile;
+        samples.Clear();
+        CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
+        Check(samples.Count == 0, "missile-only point defense does not threaten a drone");
+        gun.aimMode = SpaceWeaponAimMode.Volley;
+        CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
+        var results = new List<(float exposure, int exposedTicks, int ticks)>();
+        var portStart = port;
+        foreach (var scenario in new[] { (planned: false, moving: false), (planned: true, moving: false), (planned: true, moving: true) })
+        {
+            bool planned = scenario.planned;
+            port = portStart;
+            if (scenario.moving) port.velocity = new Vector2(1f, -1f);
+            ManeuverMotionObject secondEnemy = null;
+            if (scenario.moving)
+            {
+                secondEnemy = new ManeuverMotionObject(166021, TestMap(166021, 15),
+                    new SpacePose(OrbitSphere.Move(origin.position, new Vector2(70f, -25f)), 0));
+                var secondConsole = AddTestConsole(secondEnemy.map, hostile, 166022);
+                MoveCombatFixture(secondConsole.parent, secondEnemy.map.Center);
+                SetEngagementFoundation(secondEnemy.map, new CellRect(5, 5, 5, 5), EngagementFoundation(), secondConsole.shipId);
+                secondEnemy.member = secondConsole.Vessel;
+                universe.RegisterObject(secondEnemy);
+                var pd = new CompSpaceWeapon { props = gun.props, aimMode = SpaceWeaponAimMode.PointDefense,
+                    pdTargets = SpaceObjectTag.Shuttle };
+                AddFixtureComponents(secondConsole.parent, pd);
+                secondEnemy.member.Combat.weaponsArmed = true;
+                secondEnemy.pose.velocity = new Vector2(0f, .25f);
+            }
+            own.pose = origin; own.pose.velocity = new Vector2(8f, 0f);
+            bool arrived = false;
+            var planner = new BomberAttackPlanner(universe, drone.Vessel.Identity);
+            universe.Autopilot.NavigateToReference(drone.Vessel.Identity, _ => port, () => true,
+                () => arrived = true, reason => throw new Exception(reason),
+                trajectoryPlanner: planned ? planner.PlanReturn : null, trajectoryEnded: planner.ResetReturn);
+            float exposure = 0f; int tick, exposedTicks = 0;
+            long navigationTime = 0;
+            using var csv = new System.IO.StreamWriter(System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, $"danger-return-{planned}-{scenario.moving}.csv"));
+            csv.WriteLine("tick,x,y,speed,damageRate");
+            for (tick = 0; tick < 7200 && !arrived; tick++)
+            {
+                Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+                if (scenario.moving) port.position = OrbitSphere.Move(port.position, port.velocity / 60f);
+                if (secondEnemy != null)
+                {
+                    ShipPhysics.Integrate(secondEnemy, secondEnemy.layout, Vector2.zero, 0f, 1f / 60f, false, false, false);
+                    if (tick % 6 == 0)
+                    {
+                        samples.Clear();
+                        CombatWeaponThreat.CaptureRaw(enemy.member, enemy, 0f, samples, own);
+                        CombatWeaponThreat.CaptureRaw(secondEnemy.member, secondEnemy, 0f, samples, own);
+                    }
+                    if (tick == 300)
+                    {
+                        universe.Autopilot.Detach(drone.Vessel.Identity);
+                        Check(!universe.Autopilot.IsActive(drone.Vessel.Identity), "cancel releases return navigation");
+                        var cleared = (CombatTrajectoryIntent)AccessTools.Field(typeof(BomberAttackPlanner), "returning").GetValue(planner);
+                        Check(cleared.flightPath == null, "cancel releases the controller return curve");
+                        universe.Autopilot.NavigateToReference(drone.Vessel.Identity, _ => port, () => true,
+                            () => arrived = true, reason => throw new Exception(reason),
+                            trajectoryPlanner: planner.PlanReturn, trajectoryEnded: planner.ResetReturn);
+                    }
+                }
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                universe.Autopilot.Tick();
+                navigationTime += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+                float rate = 0f;
+                foreach (var threat in samples)
+                {
+                    threat.Score(own.pose.position, own.pose.velocity, CombatWeaponThreat.HullHalfExtents(drone.Vessel),
+                        own.pose.angle, Vector2.zero, out float damage, out _);
+                    rate += damage;
+                }
+                exposure += rate / 60f;
+                if (rate > .01f) exposedTicks++;
+                if (tick % 6 == 0)
+                {
+                    var offset = OrbitSphere.Offset(origin.position, own.pose.position);
+                    csv.WriteLine($"{tick},{offset.x:R},{offset.y:R},{own.pose.velocity.magnitude:R},{rate:R}");
+                }
+            }
+            Check(arrived, $"danger return reaches matching reference planned={planned} moving={scenario.moving}");
+            Console.WriteLine($"RETURN CPU planned={planned} moving={scenario.moving} ms/tick={navigationTime * 1000d / System.Diagnostics.Stopwatch.Frequency / tick:F4}");
+            results.Add((exposure, exposedTicks, tick));
+        }
+        Console.WriteLine($"RETURN baseline={results[0]} planned={results[1]}");
+        Check(results[0].exposure > 0f && results[1].exposure < results[0].exposure,
+            "planned return reduces integrated fire exposure versus direct docking");
+        Check(results[1].exposedTicks < results[0].exposedTicks, "planned return spends less time in enemy fire coverage");
+    }
+
+    static void ConfigureHeavyDroneMotion(ManeuverMotionObject frame, CompEscortDrone drone)
+    {
+        var xml = XDocument.Load("1.6/Defs/SpaceCombat/DeltaV_EscortDrone.xml").Root.Element("ThingDef");
+        var layout = xml.Element("comps").Elements("li").Single(e => (string)e.Attribute("Class") == "DeltaV.CompProperties_EscortDrone");
+        Vector2 Vector(string text)
+        {
+            var parts = text.Trim('(', ')').Split(',');
+            return new Vector2(float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture),
+                float.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
+        }
+        ((CompProperties_EscortDrone)drone.props).virtualThrusters = layout.Element("virtualThrusters").Elements("li")
+            .Select(e => new ShuttleThrusterConfig { position = Vector((string)e.Element("position")), force = Vector((string)e.Element("force")) }).ToList();
+        Vector2 size = Vector((string)xml.Element("size"));
+        float mass = float.Parse((string)xml.Element("statBases").Element("Mass"), System.Globalization.CultureInfo.InvariantCulture);
+        var moments = new ShipPhysics.MassMoments();
+        moments.AddBuilding(new CellRect(0, 0, (int)size.x, (int)size.y), size * .5f, mass);
+        moments.WriteTo(frame.layout);
+        frame.layout.thrusters.Clear();
+        frame.layout.thrusters.AddRange(drone.Vessel.CreateVirtualThrusters());
+        Check(frame.layout.thrusters.Count == 6 && frame.layout.mass == mass, "drone fixture uses production mass and thruster layout");
+    }
+
+    static void CheckHeavyDroneSorties(UniverseManager universe, Faction player, Faction hostile, bool shielded, bool movingCarrier = false)
     {
         var patch = new Harmony("DeltaV.Regression.DroneRecoveryScene");
         patch.Patch(AccessTools.Method(typeof(Building), nameof(Building.DeSpawn)),
             prefix: new HarmonyMethod(typeof(Program), nameof(DespawnHangarFixture)));
         try
         {
-            RunHeavyDroneSorties(universe, player, hostile, shielded, false);
+            RunHeavyDroneSorties(universe, player, hostile, shielded, false, movingCarrier: movingCarrier);
             if (shielded)
             {
                 var fresh = CreateMapWorld();
@@ -39,7 +217,8 @@ internal static partial class Program
     }
 
     static void RunHeavyDroneSorties(UniverseManager universe, Faction player, Faction hostile,
-        bool shielded, bool fast, bool recallOnly = false)
+        bool shielded, bool fast, bool recallOnly = false, bool movingCarrier = false, int denseCount = 0,
+        bool mirrored = false, bool reverseOrder = false, bool progressOnly = false)
     {
         using var fixture = new EngagementFixturePatch(editTerrain: true);
         Set(hostile, "relations", new List<FactionRelation> { new FactionRelation { other = player, kind = FactionRelationKind.Hostile } });
@@ -47,16 +226,18 @@ internal static partial class Program
         var origin = new SpacePose(Vector3.forward, 0);
         var carrier = new MapSpaceObject(165001, TestMap(165001, 15), origin);
         universe.RegisterObject(carrier);
+        if (movingCarrier) { carrier.pose.velocity = new Vector2(2f, mirrored ? 1f : -1f); carrier.pose.angularVelocity = mirrored ? -.02f : .02f; }
+        var carrierMass = new ShipPhysics.MassReport { mass = 1000f, inertia = 10000f };
         var console = AddTestConsole(carrier.map, player, 165002);
         MoveCombatFixture(console.parent, new IntVec3(7, 0, 7));
         SetEngagementFoundation(carrier.map, new CellRect(5, 5, 5, 5), EngagementFoundation(), console.shipId);
         var hangar = new CompDroneHangar { parent = console.parent, props = new CompProperties_DroneHangar() };
         AddFixtureComponents(console.parent, hangar);
-        var enemy = new ManeuverMotionObject(165011, TestMap(165011, 31),
-            new SpacePose(OrbitSphere.Move(origin.position, new Vector2(100, 0)), 0));
+        var enemy = new ManeuverMotionObject(165011, TestMap(165011, denseCount > 0 ? 55 : 31),
+            new SpacePose(OrbitSphere.Move(origin.position, new Vector2(denseCount > 0 ? 230 : 100, 0)), 0));
         var enemyConsole = AddTestConsole(enemy.map, hostile, 165012);
         MoveCombatFixture(enemyConsole.parent, enemy.map.Center);
-        SetEngagementFoundation(enemy.map, new CellRect(13, 13, 5, 5), EngagementFoundation(), enemyConsole.shipId);
+        SetEngagementFoundation(enemy.map, denseCount > 0 ? new CellRect(12, 12, 31, 31) : new CellRect(13, 13, 5, 5), EngagementFoundation(), enemyConsole.shipId);
         enemy.member = enemyConsole.Vessel;
         universe.RegisterObject(enemy);
         var leader = console.Vessel;
@@ -71,6 +252,13 @@ internal static partial class Program
         var defender = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon { projectileDef = shell,
             range = 160, fireArcDeg = 360, topTurret = true, intrinsicAimSkill = 12 } };
         AddFixtureComponents(enemyConsole.parent, defender);
+        if (denseCount > 0)
+        {
+            var outerGun = AddTestBuilding(enemy.map, hostile, 165016, TestBuildingDef("denseOuterGun"),
+                new CompSpaceWeapon { props = defender.props });
+            MoveCombatFixture(outerGun, enemy.map.Center + new IntVec3(-14, 0, 0));
+            ShipStructureChanges.Notify(enemy.map);
+        }
         enemy.member.Combat.weaponsArmed = true;
         enemy.member.Combat.fireControlMode = ShipFireControlMode.Automatic;
         var drones = new List<CompEscortDrone>();
@@ -89,7 +277,15 @@ internal static partial class Program
         var secondPort = shielded ? AddTestBuilding(carrier.map, player, 165007, TestBuildingDef("secondHangar"),
             new CompDroneHangar { props = new CompProperties_DroneHangar() }) : (Building)console.parent;
         if (shielded) MoveCombatFixture(secondPort, new IntVec3(6, 0, 7));
-        for (int index = 0; index < (shielded ? 6 : 1); index++)
+        var densePorts = new List<Building> { (Building)console.parent };
+        for (int index = 1; index < (denseCount + 2) / 3; index++)
+        {
+            var port = AddTestBuilding(carrier.map, player, 167000 + index, TestBuildingDef("denseHangar" + index),
+                new CompDroneHangar { props = new CompProperties_DroneHangar() });
+            MoveCombatFixture(port, new IntVec3(5 + (index - 1) % 5, 0, 5 + (index - 1) / 5));
+            densePorts.Add(port);
+        }
+        for (int index = 0; index < (denseCount > 0 ? denseCount : shielded ? 6 : 1); index++)
         {
             int id = 165021 + index * 11;
             var hull = new ManeuverMotionObject(id, TestMap(id, 7),
@@ -99,6 +295,10 @@ internal static partial class Program
             MoveCombatFixture(drone.parent, hull.map.Center);
             drone.parent.stackCount = 1;
             hull.member = drone.Vessel;
+            ConfigureHeavyDroneMotion(hull, drone);
+            if (denseCount > 0)
+                hull.pose = new SpacePose(OrbitSphere.Move(origin.position, denseCount == 2 ? Vector2.zero :
+                    new Vector2(-6f * (index % 3), (mirrored ? -1 : 1) * ((index / 3 - (denseCount - 1) / 6f) * 5f + (index % 3) * 1.6f))), 0);
             var gun = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon { projectileDef = shell,
                 range = 24, fireArcDeg = 360, topTurret = true, intrinsicAimSkill = 12 } };
             var mag = new CompSpaceWeaponMagazine { props = new CompProperties_SpaceWeaponMagazine { ammoPerShot = 1 } };
@@ -113,7 +313,7 @@ internal static partial class Program
             var behavior = FleetBehaviorGraphFile.Load("Common/FleetBehaviors/" + CompEscortDrone.BehaviorPath).graph;
             drone.Vessel.FleetCommand.behavior = behavior;
             drone.Vessel.FleetCommand.activeStateId = behavior.InitialStateId;
-            drone.Deploy(index < 3 ? (Building)console.parent : secondPort);
+            drone.Deploy(denseCount > 0 ? densePorts[index / 3] : index < 3 ? (Building)console.parent : secondPort);
             if (recallOnly) drone.Vessel.Combat.weaponsArmed = false;
             ((List<HangarBerth>)drone.Home.Berths).Add(new HangarBerth {
                 body = (Building)drone.parent, state = HangarBerthState.Flying });
@@ -122,6 +322,7 @@ internal static partial class Program
             universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, leader.Identity, drone.Vessel.Identity);
             drones.Add(drone);
         }
+        if (reverseOrder) drones.Reverse();
         foreach (var drone in drones)
             drone.Vessel.FleetCommand.behavior.State("engage").config.hostileResponse = FleetHostileResponse.Ignore;
         universe.FleetPlanner.PlanStrategy(leader, fire.Target);
@@ -137,6 +338,8 @@ internal static partial class Program
         Check(drones.All(d => universe.FleetPlanner.TryGetFireCommand(d.Vessel.Identity, out var command)
                 && command.Target.Ship == enemy.member.Identity),
             "only the active cooperative node receives the carrier target");
+        if (denseCount == 2) CheckBomberPairBlocked(universe, drones, enemy);
+        if (progressOnly) { CheckBomberPassProgress(universe, drones[0], enemy); return; }
         if (shielded)
         {
             enemy.pose.velocity = new Vector2(1.5f, 1f);
@@ -145,13 +348,21 @@ internal static partial class Program
         var released = new HashSet<CompEscortDrone>();
         var recovered = new HashSet<CompEscortDrone>();
         var furthestSide = drones.ToDictionary(d => d, d => 0f);
+        var entrySpeed = new Dictionary<CompEscortDrone, float>();
+        var minimumAttackSpeed = drones.ToDictionary(d => d, d => float.PositiveInfinity);
+        var previousPoses = drones.ToDictionary(d => d, d => universe.FrameForShip(d.Vessel).pose);
+        var previousEnemy = enemy.pose;
         bool reloaded = false, counterfire = false;
+        int lastShotTick = 0, lastRecoveryTick = 0;
+        long totalControlTime = 0;
+        var tickTimes = new List<double>();
         using var track = new System.IO.StreamWriter(System.IO.Path.Combine(
             RegressionCaseRunner.DirectoryForCase, $"heavy-track-{shielded}-{fast}-{recallOnly}.csv"));
-        track.WriteLine("tick,ship,node,x,y,rounds");
-        for (int i = 0; i < 9000 && recovered.Count < drones.Count; i++)
+        track.WriteLine("tick,ship,node,x,y,rounds,vx,vy,pathSeconds,brake");
+        for (int i = 0; i < (denseCount > 0 ? 18000 : 9000) && recovered.Count < drones.Count; i++)
         {
             Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+            if (movingCarrier) ShipPhysics.Integrate(carrier, carrierMass, Vector2.zero, 0f, 1f / 60f, false, false, false);
             if (recallOnly && i == 300)
             {
                 hangar.Recall();
@@ -177,12 +388,23 @@ internal static partial class Program
                 }
             }
             if (shielded) ShipPhysics.Integrate(enemy, enemy.layout, Vector2.zero, 0f, 1f / 60f, false, false, false);
+            if (denseCount > 0)
+            {
+                float t = i / 60f;
+                Vector2 desired = new Vector2(6f * Mathf.Sin(t * .16f), (mirrored ? -1 : 1) * 4f * Mathf.Sin(t * .23f));
+                Vector2 acceleration = Vector2.ClampMagnitude((desired - enemy.pose.velocity) * .8f, 2f);
+                ShipPhysics.Integrate(enemy, enemy.layout,
+                    SpaceTransform.RotateInverse(acceleration * enemy.layout.mass, enemy.pose.angle),
+                    ((mirrored ? -1 : 1) * Mathf.Sin(t * .2f) * .15f - enemy.pose.angularVelocity) * enemy.layout.inertia,
+                    1f / 60f, false, false, false);
+            }
+            long controlStart = System.Diagnostics.Stopwatch.GetTimestamp();
             universe.FleetPlanner.PlanStrategy(leader, CombatTarget.ForShip(enemy.member.Identity));
             foreach (var drone in drones)
             {
                 if (!drone.parent.Spawned)
                 {
-                    recovered.Add(drone);
+                    if (recovered.Add(drone)) lastRecoveryTick = i;
                     continue;
                 }
                 var ship = drone.Vessel;
@@ -191,12 +413,29 @@ internal static partial class Program
                 var frame = universe.FrameForShip(ship);
                 var targetPose = ShipRegistry.ShipPose(enemy.member);
                 var offset = OrbitSphere.Offset(targetPose.position, frame.pose.position);
+                if ((!shielded || denseCount > 0) && !recallOnly && offset.magnitude < 44f && drone.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount > 0)
+                {
+                    float speed = (SpaceTransform.TransportVelocity(frame.pose, targetPose.position) - targetPose.velocity).magnitude;
+                    if (!entrySpeed.ContainsKey(drone)) entrySpeed[drone] = speed;
+                    minimumAttackSpeed[drone] = Mathf.Min(minimumAttackSpeed[drone], speed);
+                }
                 var near = OrbitSphere.Offset(targetPose.position, ShipRegistry.ShipPose(leader).position).normalized;
                 float normal = Vector2.Dot(offset, near);
                 float lateral = Vector2.Dot(offset, new Vector2(-near.y, near.x));
                 furthestSide[drone] = Mathf.Max(furthestSide[drone], Mathf.Abs(lateral));
-                if (normal <= 0f) throw new Exception($"actual hull crossed enemy: {ship.Identity} tick={i} normal={normal}");
-                if (i % 30 == 0) track.WriteLine($"{i},{ship.Identity.key},{ship.FleetCommand.activeStateId},{normal},{lateral},{drone.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount}");
+                var ownMotion = new SpaceCollision.HullMotion(SpaceCollision.TargetView.Of(frame), previousPoses[drone], frame.pose);
+                var enemyMotion = new SpaceCollision.HullMotion(SpaceCollision.TargetView.Of(enemy), previousEnemy, enemy.pose);
+                ownMotion.RefreshSurface(); enemyMotion.RefreshSurface();
+                if (SpaceCollision.TryHullPair(ownMotion, enemyMotion, 0f, (_, _) => true, out _))
+                    throw new Exception($"actual hull crossed enemy: {ship.Identity} tick={i} distance={offset.magnitude}");
+                previousPoses[drone] = frame.pose;
+                if (i % 30 == 0)
+                {
+                    var planner = universe.Controls.ForFleetCommand(ship).AutoManeuver.PlannerFor(ship);
+                    string field = ship.FleetCommand.activeStateId == "engage" ? "attack" : "returning";
+                    var reference = (CombatTrajectoryIntent)AccessTools.Field(typeof(BomberAttackPlanner), field).GetValue(planner);
+                    track.WriteLine($"{i},{ship.Identity.key},{ship.FleetCommand.activeStateId},{normal},{lateral},{drone.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount},{frame.pose.velocity.x:R},{frame.pose.velocity.y:R},{reference.flightPath?.duration:R},{reference.holdCurrent}");
+                }
                 if (!reloaded && i == 150)
                 {
                     var path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "heavy-policy.xml");
@@ -225,10 +464,22 @@ internal static partial class Program
                 bool interception = false;
                 control.TickCombat(ref interception, false);
                 if (drone.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount == 0)
-                    released.Add(drone);
+                    if (released.Add(drone)) lastShotTick = i;
             }
             universe.Autopilot.Tick();
+            previousEnemy = enemy.pose;
+            long elapsedControl = System.Diagnostics.Stopwatch.GetTimestamp() - controlStart;
+            totalControlTime += elapsedControl;
+            if (denseCount > 0 && i > 120 && i <= 1800) tickTimes.Add(elapsedControl * 1000d / System.Diagnostics.Stopwatch.Frequency);
             Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+        }
+        if (denseCount > 0)
+        {
+            tickTimes.Sort();
+            Console.WriteLine($"DENSE count={denseCount} fired={released.Count} recovered={recovered.Count} lastShotTick={lastShotTick} lastRecoveryTick={lastRecoveryTick} cpuMs={totalControlTime * 1000d / System.Diagnostics.Stopwatch.Frequency:F2} mean={tickTimes.Average():F3} p95={tickTimes[(int)(tickTimes.Count * .95)]:F3}");
+            foreach (var drone in drones)
+                Console.WriteLine($"SPEED ship={drone.Vessel.Identity} entry={entrySpeed.GetValueOrDefault(drone):F3} min={minimumAttackSpeed[drone]:F3}");
+            Check(released.Count == denseCount && lastShotTick <= 10800, "dense fleet releases all bombs within 180 seconds");
         }
         Check(reloaded && released.Count == (recallOnly ? 0 : drones.Count) && recovered.Count == drones.Count,
             $"full sorties: fired={released.Count} recovered={recovered.Count} count={drones.Count}");
@@ -236,12 +487,20 @@ internal static partial class Program
             "every original hull returns to its own berth");
         Check(drones.All(d => d.Home.GetDirectlyHeldThings().Contains(d.parent)),
             "recovery physically stores every hull");
+        if (!shielded && !recallOnly)
+            foreach (var drone in drones)
+            {
+                Check(entrySpeed.TryGetValue(drone, out float entry) && entry > 1f
+                    && minimumAttackSpeed[drone] >= (denseCount > 0 ? Mathf.Max(5f, entry * .7f) : entry * .7f),
+                    $"attack pass retains speed entry={entry:F3} min={minimumAttackSpeed[drone]:F3}");
+            }
         Check(drones.All(d => d.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount == (recallOnly ? 1 : 0)),
             "recovered ammunition matches actual fire or loaded recall");
         if (shielded) Check(counterfire, "enemy can still engage the represented drones");
         Check(drones.Where(d => !shielded || d != drones[0]).All(d => furthestSide[d] > 3f),
             "actual flight develops a lateral approach");
         if (shielded) { shieldPatch.UnpatchAll(shieldPatch.Id); return; }
+        if (denseCount > 0) return;
         foreach (int degrees in new[] { -6, 6, -15, 15 })
         {
             var world = CreateMapWorld();

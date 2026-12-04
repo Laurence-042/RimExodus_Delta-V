@@ -13,7 +13,7 @@ namespace DeltaV
     internal static class ShipFireSafety
     {
         internal static bool ClearAutomaticAllies(UniverseManager universe, ShipBase attacker,
-            Vector3 muzzle, Vector3 aim)
+            Vector3 muzzle, Vector3 aim, System.Func<SpaceObject, SpacePose> prediction = null)
         {
             if (universe == null || attacker?.IsValid != true || attacker.Faction == null
                 || attacker.Combat?.avoidFriendlyFire != true
@@ -30,9 +30,10 @@ namespace DeltaV
             {
                 if (candidate == null || candidate.IsTransient
                     || candidate.IsScattered || candidate.map?.Disposed == true) continue;
-                Vector2 offset = OrbitSphere.Offset(muzzle, candidate.pose.position);
+                SpacePose pose = prediction?.Invoke(candidate) ?? candidate.pose;
+                Vector2 offset = OrbitSphere.Offset(muzzle, pose.position);
                 float centerAlong = Vector2.Dot(offset, direction);
-                SpaceCollision.TargetView view = SpaceCollision.TargetView.Of(candidate);
+                SpaceCollision.TargetView view = SpaceCollision.TargetView.Of(candidate).AtPose(pose);
                 if (!view.Valid) continue;
                 float radius = Mathf.Max(.5f, view.OriginBoundsRadius);
                 if (centerAlong + radius <= 0f || centerAlong - radius >= firstAlong
@@ -69,7 +70,7 @@ namespace DeltaV
             bool protectedFaction = hitFaction != null && (hitFaction == attacker.Faction
                 || hitFaction.RelationKindWith(attacker.Faction) == FactionRelationKind.Ally);
             if (!protectedFaction) return true;
-            if (DeltaVLog.Enabled(DeltaVLogModule.Combat))
+            if (prediction == null && DeltaVLog.Enabled(DeltaVLogModule.Combat))
                 DeltaVLog.Message(DeltaVLogModule.Combat,
                     $"fire-safety blocked attacker={attacker.Identity} object={firstObject.objectId} "
                     + $"faction={hitFaction.Name} along={firstAlong:F1}");

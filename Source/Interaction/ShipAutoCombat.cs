@@ -62,9 +62,7 @@ namespace DeltaV
                 Clear(ship); return;
             }
             bool bomber = ship.Anchor?.TryGetComp<CompEscortDrone>()?.Home != null;
-            if (attackPlanner == null || bomber != (attackPlanner is BomberAttackPlanner))
-                attackPlanner = bomber ? new BomberAttackPlanner(universe, ownerId)
-                    : new FoundationAttackPlanner(PlanTacticTrajectory);
+            PlannerFor(ship);
 
             if (anchorTarget != target)
             {
@@ -120,6 +118,22 @@ namespace DeltaV
             anchorDistance = 0f;
             turnDirection = 0;
             Boarding = false;
+        }
+
+        internal ShipAttackPlanner PlannerFor(ShipBase ship)
+        {
+            bool bomber = ship.Anchor?.TryGetComp<CompEscortDrone>()?.Home != null;
+            if (attackPlanner == null || bomber != (attackPlanner is BomberAttackPlanner))
+                attackPlanner = bomber ? new BomberAttackPlanner(universe, ownerId)
+                    : new FoundationAttackPlanner(PlanTacticTrajectory);
+            return attackPlanner;
+        }
+
+        internal bool TryBomberPass(out CombatTarget target, out BomberPass pass)
+        {
+            target = anchorTarget; pass = default;
+            return universe.Autopilot.IsCombatOrbit(ownerId) && attackPlanner is BomberAttackPlanner bomber
+                && bomber.TryPass(out pass);
         }
 
         private void ClearFixedAim()
