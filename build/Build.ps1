@@ -17,7 +17,7 @@ $framework = [IO.Path]::GetFullPath((Join-Path $root '../RimExodusFramework'))
 $frameworkBuild = Join-Path $framework 'build/Build.ps1'
 if (!(Test-Path -LiteralPath $frameworkBuild)) { throw "Sibling REF build script missing: $frameworkBuild" }
 $localSdk = Join-Path $root '.local-tools/dotnet/dotnet.exe'
-if (!$env:DOTNET_EXE -and $Version -eq '1.7' -and (Test-Path -LiteralPath $localSdk)) {
+if (!$env:DOTNET_EXE -and (Test-Path -LiteralPath $localSdk)) {
     $env:DOTNET_EXE = $localSdk
 }
 $sdk = if ($env:DOTNET_EXE) { $env:DOTNET_EXE } else { 'dotnet' }

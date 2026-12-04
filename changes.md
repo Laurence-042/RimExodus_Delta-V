@@ -56,6 +56,8 @@ This file records player-visible changes in released versions and the near-term 
 
 ### 未发布 / Unreleased
 
+### 0.2.0 — 2026-12-05
+
 #### 核心开发路线进度 / Core development progress
 
 - 添加舰队系统，可以在底部「舰队」标签中以树状视图管理飞船的主从关系
