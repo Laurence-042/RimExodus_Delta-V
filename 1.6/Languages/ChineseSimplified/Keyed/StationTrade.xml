@@ -15,6 +15,9 @@
   <DeltaV_DevYes>是</DeltaV_DevYes>
   <DeltaV_DevNo>否</DeltaV_DevNo>
   <DeltaV_DevCargoAddSample>DEV：加入样例货物</DeltaV_DevCargoAddSample>
+  <DeltaV_DevCargoChooseContainer>请点击要装填的货柜。</DeltaV_DevCargoChooseContainer>
+  <DeltaV_DevCargoAlreadyFull>货柜已满。</DeltaV_DevCargoAlreadyFull>
+  <DeltaV_DevCargoFillResult>已装入{0} × {1}。</DeltaV_DevCargoFillResult>
   <DeltaV_DevCargoInspect>DEV：查看货柜内容</DeltaV_DevCargoInspect>
   <DeltaV_DevCargoOpen>DEV：瞬间解锁货箱</DeltaV_DevCargoOpen>
   <DeltaV_DevCargoLock>DEV：锁定货柜（需要骇入）</DeltaV_DevCargoLock>

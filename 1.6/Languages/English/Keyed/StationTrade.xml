@@ -15,6 +15,9 @@
   <DeltaV_DevYes>yes</DeltaV_DevYes>
   <DeltaV_DevNo>no</DeltaV_DevNo>
   <DeltaV_DevCargoAddSample>DEV: Add sample goods</DeltaV_DevCargoAddSample>
+  <DeltaV_DevCargoChooseContainer>Click a cargo container to fill it.</DeltaV_DevCargoChooseContainer>
+  <DeltaV_DevCargoAlreadyFull>This cargo container is full.</DeltaV_DevCargoAlreadyFull>
+  <DeltaV_DevCargoFillResult>Loaded {0} × {1}.</DeltaV_DevCargoFillResult>
   <DeltaV_DevCargoInspect>DEV: Inspect cargo</DeltaV_DevCargoInspect>
   <DeltaV_DevCargoOpen>DEV: Unlock cargo</DeltaV_DevCargoOpen>
   <DeltaV_DevCargoLock>DEV: Lock cargo (requires hacking)</DeltaV_DevCargoLock>

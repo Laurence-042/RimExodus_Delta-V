@@ -53,6 +53,54 @@ namespace DeltaV
             ShipTestScene.Create();
         }
 
+        [DebugAction("Delta-V", "Fill cargo container with item...", allowedGameStates = AllowedGameStates.PlayingOnMap)]
+        private static List<DebugActionNode> FillCargoContainerWithItem()
+        {
+            var options = new List<DebugActionNode>();
+            foreach (ThingDef def in DefDatabase<ThingDef>.AllDefs)
+            {
+                if (def.category == ThingCategory.Item && def.stackLimit >= 1 && DebugThingPlaceHelper.IsDebugSpawnable(def))
+                    options.Add(new DebugActionNode(def.defName, DebugActionType.ToolMap, () => FillCargoAtMouse(def, false)));
+                if (def.Minifiable)
+                    options.Add(new DebugActionNode(def.defName + " (minified)", DebugActionType.ToolMap, () => FillCargoAtMouse(def, true)));
+            }
+            return options.OrderBy(option => option.label).ToList();
+        }
+
+        private static void FillCargoAtMouse(ThingDef def, bool minified)
+        {
+            Map map = Find.CurrentMap;
+            IntVec3 cell = UI.MouseCell();
+            if (map == null || !cell.InBounds(map) || !(cell.GetEdifice(map) is ISpaceCargoContainer cargo))
+            {
+                Messages.Message("DeltaV_DevCargoChooseContainer".Translate(), MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+
+            int freeSlots = cargo.CurrentSlotLimit - cargo.Contents.Count;
+            if (freeSlots <= 0)
+            {
+                Messages.Message("DeltaV_DevCargoAlreadyFull".Translate(), MessageTypeDefOf.RejectInput, false);
+                return;
+            }
+
+            long added = 0;
+            for (int i = 0; i < freeSlots; i++)
+            {
+                Thing stack = ThingMaker.MakeThing(def, GenStuff.RandomStuffFor(def));
+                stack.TryGetComp<CompQuality>()?.SetQuality(QualityUtility.GenerateQualityRandomEqualChance(), ArtGenerationContext.Colony);
+                if (minified) stack = stack.MakeMinified();
+                int count = stack.stackCount = stack.def.stackLimit;
+                if (!cargo.TryStore(stack))
+                {
+                    stack.Destroy();
+                    break;
+                }
+                added += count;
+            }
+            Messages.Message("DeltaV_DevCargoFillResult".Translate(def.LabelCap, added.ToString()), MessageTypeDefOf.TaskCompletion, false);
+        }
+
         // 通用地图 prefab 导出：把当前聚焦图居住区（Home Area 掩码）导出为
         // RimWorld 用户数据 DeltaV/Prefabs/ 下的时间戳文件，供 MapPrefab.Spawn 重建（无需重启）。
         [DebugAction("Delta-V", "Prefab: export home area as timestamped file", actionType = DebugActionType.Action, allowedGameStates = AllowedGameStates.PlayingOnMap)]
