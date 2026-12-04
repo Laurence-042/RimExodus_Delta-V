@@ -3,10 +3,64 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeltaV;
+using HarmonyLib;
 using Verse;
 
 internal static partial class Program
 {
+    static bool UseOfflineModRoot(ref string __result)
+    {
+        __result = Directory.GetCurrentDirectory();
+        return false;
+    }
+
+    static void CheckNewPersonnelDefaults()
+    {
+        var universe = CreateMapWorld();
+        var fixture = new Harmony("DeltaV.Regression.PersonnelPresetDirectory");
+        var root = AccessTools.PropertyGetter(typeof(DeltaVResourceCatalog), nameof(DeltaVResourceCatalog.ModRootDirectory));
+        fixture.Patch(root, prefix: new HarmonyMethod(typeof(Program), nameof(UseOfflineModRoot)));
+        try
+        {
+            PawnSpaceflightShip CreateMember(int id)
+            {
+                var pawn = (Pawn)Raw(typeof(Pawn));
+                pawn.thingIDNumber = id;
+                pawn.def = TestBuildingDef("fleetPersonnel" + id);
+                pawn.def.category = ThingCategory.Pawn;
+                pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+                pawn.health = new Pawn_HealthTracker(pawn);
+                var comp = new CompPawnFleetCommand { parent = pawn };
+                comp.PostPostMake();
+                return comp.Vessel;
+            }
+
+            var member = CreateMember(159810);
+            var other = CreateMember(159811);
+            FleetBehaviorConfig Rules(ShipBase ship) =>
+                ship.FleetCommand.behavior.State(ship.FleetCommand.activeStateId).config;
+            var rules = Rules(member);
+            Check(ShipControlService.FleetSelected(member)
+                && rules.movement == FleetMovementMode.FollowTarget
+                && rules.movementTarget.kind == FleetTargetSelectorKind.Leader
+                && rules.hostileResponse == FleetHostileResponse.CoordinateWithLeader
+                && rules.launch == FleetLaunchMode.FollowLeaderLaunch
+                && rules.docking == FleetDockingMode.FollowLeaderDocking,
+                "new personnel select fleet automation with coordinated fire and leader deployment and boarding");
+            rules.hostileResponse = FleetHostileResponse.Ignore;
+            Check(Rules(other).hostileResponse == FleetHostileResponse.CoordinateWithLeader,
+                "each new pawn owns an independently editable personnel policy");
+            universe.Controls.PrepareNonFoundationLaunch(member, automatic: false);
+            Check(member.Control.controlMode == ShipControlMode.Manual
+                && member.Combat.fireControlMode == ShipFireControlMode.Manual,
+                "explicit personnel departure takes manual flight and fire control even with Fleet selected");
+            universe.Controls.PrepareNonFoundationLaunch(other, automatic: true);
+            Check(ShipControlService.FleetSelected(other) && other.Combat.fireControlMode == ShipFireControlMode.Automatic,
+                "a new member leaving with the leader retains Fleet and uses automatic fire control");
+        }
+        finally { fixture.Unpatch(root, HarmonyPatchType.Prefix, fixture.Id); }
+    }
+
     static void CheckFleetBundledGraphs()
     {
         string[] bundledGraphs = Directory.GetFiles("Common/FleetBehaviors", "*.xml",
@@ -109,6 +163,7 @@ internal static partial class Program
         Check(first.activeStateId == parked.id && second.activeStateId == flying.id,
             "empty and supplied wings sharing one policy evaluate the same batch independently");
         CheckFleetWeaponReserves();
+        CheckNewPersonnelDefaults();
         string damageOverride = System.Xml.Linq.XDocument
             .Load("1.6/Defs/Misc/DeltaV_FleetJobs.xml")
             .Root?.Element("JobDef")?.Element("checkOverrideOnDamage")?.Value;

@@ -17,6 +17,14 @@ namespace DeltaV
 
         public PawnSpaceflightShip Vessel => vessel ??= new PawnSpaceflightShip(this);
         internal Pawn Pawn => parent as Pawn;
+
+        public override void PostPostMake()
+        {
+            base.PostPostMake();
+            Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
+            FleetCommandService.InstallPolicy(command, PersonnelFleetPreset.CreateGraph());
+        }
+
         public override void PostExposeData()
         {
             base.PostExposeData();
@@ -30,6 +38,18 @@ namespace DeltaV
                 Current.Game?.GetComponent<UniverseManager>()?.Fleets.NotifyPermanentlyDestroyed(subject, command);
             base.PostDestroy(mode, previousMap);
         }
+    }
+
+    [StaticConstructorOnStartup]
+    internal static class PersonnelFleetPreset
+    {
+        // Load outside Pawn creation so generating a crew never opens a nested Scribe session.
+        private static readonly FleetBehaviorGraph template = FleetBehaviorGraphFile.Load(
+            System.IO.Path.Combine(DeltaVResourceCatalog.ModRootDirectory, "Common", "FleetBehaviors",
+                "Personnel", "FollowAndBoard.xml")).graph;
+
+        static PersonnelFleetPreset() { }
+        internal static FleetBehaviorGraph CreateGraph() => template.Clone();
     }
 
     [StaticConstructorOnStartup]

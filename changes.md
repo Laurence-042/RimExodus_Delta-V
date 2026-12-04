@@ -87,6 +87,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 开发测试反馈：新人员挂接队长后还要手动选任务、换策略图。现在挂接即可随队出舱、协同攻击和登舰。玩家主动出舱并聚焦时仍手动驾驶、手动开火。
+  Development feedback: newly attached personnel required manual task and policy selection. They now deploy, coordinate attacks, and board with their leader by default. Taking a selected pawn outside and focusing them retains manual flight and fire control.
+
 - 开发测试反馈：聚焦母舰时，人员和无人机飞入月池看起来像从船底钻入。独立飞行的人员、EVA、穿梭机和无人机现从甲板上方进出月池。
   Development feedback: personnel and drones appeared to enter the moon pool from beneath the hull when the carrier was in focus. Personnel, EVA suits, shuttles, and drones in free flight now appear above the deck as they enter or leave the moon pool.
 
