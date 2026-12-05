@@ -296,6 +296,8 @@ internal static partial class Program
         Check(Rounds(protein).Count == 4, "Protein opens fire once its own lane clears");
 
         var guard = Crew("Guard", 61690, new Vector2(200, 0));
+        Check(universe.Fleets.Attach(Faction.OfPlayer, agent.Identity, guard.Identity).Accepted,
+            "rifle shooter joins the same fleet before firing");
         guard.Combat.fireControlMode = ShipFireControlMode.Automatic;
         var guardController = universe.Controls.For(guard);
         Check(guard.CanAutoAttack(protein) && protein.ActiveFrame.InterceptionTargetTag == SpaceObjectTag.Personnel,
@@ -314,6 +316,9 @@ internal static partial class Program
         CaptureRounds(guard);
         Check(missile.map == null && Rounds(guard).Count == 1,
             "automatic personnel rifle launches its own round at a hostile mapless missile");
+        Check(universe.Fleets.Detach(Faction.OfPlayer, guard.Identity).Accepted,
+            "shooter leaves its original fleet while the round is in flight");
+        agent.ActiveFrame.pose.position = OrbitSphere.Move(guardPosition, Vector2.right * 4f);
         for (int i = 0; i < 30 && missileBody.HitPoints == 40; i++)
         {
             Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
@@ -323,7 +328,12 @@ internal static partial class Program
             Call(universe, "RunFrameActions");
         }
         Check(missileBody.HitPoints == 40 - (int)bulletProps.Element("damageAmountBase") && Rounds(guard).Count == 0,
-            $"personnel rifle round hits the mapless missile once, remaining HP={missileBody.HitPoints}");
+            $"rifle passes the launch fleet's personnel and hits the missile once, remaining HP={missileBody.HitPoints}");
+        var pool = ((System.Collections.IEnumerable)AccessTools.Field(typeof(SpaceProjectileService), "projectilePool")
+            .GetValue(universe.Projectiles)).Cast<object>().ToList();
+        Check(pool.Count > 0 && pool.All(item =>
+                ((DriveSubject)AccessTools.Field(item.GetType(), "fleetRoot").GetValue(item)).key == 0),
+            "returned projectile records release their firing fleet");
     }
     sealed class PersonnelHitFrame : MapSpaceObject
     {

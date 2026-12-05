@@ -53,7 +53,8 @@ namespace DeltaV
                 if (direction.magnitude < info.MinRange || direction.magnitude > info.Range) return false;
                 if (weapon.CoverageError(Mathf.Atan2(direction.y, direction.x) - source.angle) > .05f) return false;
                 return ShipFireSafety.ClearAutomaticAllies(universe, ship, muzzle, lead,
-                    frame => frame == own ? source : BomberAttackTraffic.Predict(universe, frame, seconds));
+                    frame => frame == own ? source : BomberAttackTraffic.Predict(universe, frame, seconds),
+                    passesFleet: weapon.WeaponProps.topTurret);
             }
             return new ExternalTargets(victim.Ship).TrySelect(rule.part, Reachable);
         }
@@ -454,7 +455,8 @@ namespace DeltaV
                             || !weapon.Covers(own, lead, aim.Muzzle)
                             || !ShipFireSafety.HasClearAimPath(weapon, own, lead)) return false;
                         if (ship.Anchor?.TryGetComp<CompEscortDrone>()?.Home != null
-                            && !ShipFireSafety.ClearAutomaticAllies(universe, ship, aim.Muzzle, lead)) return false;
+                            && !ShipFireSafety.ClearAutomaticAllies(universe, ship, aim.Muzzle, lead,
+                                passesFleet: weapon.WeaponProps.topTurret)) return false;
                         aimPoint = CombatTarget.ForShip(member.Identity, part?.thingIDNumber ?? 0);
                         return true;
                     }

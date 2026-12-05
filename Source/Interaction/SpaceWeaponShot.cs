@@ -247,7 +247,8 @@ namespace DeltaV
                 Vector2 direction = source.DirectionToUniverse(source.ToLocal(muzzleMap),
                     SpaceTransform.Rotate(Vector2.right, launchMapAngle));
                 Vector3 end = OrbitSphere.Move(muzzleUniverse, direction.normalized * delta.magnitude);
-                if (!ShipFireSafety.ClearAutomaticAllies(universe, owner, muzzleUniverse, end))
+                if (!ShipFireSafety.ClearAutomaticAllies(universe, owner, muzzleUniverse, end,
+                    passesFleet: weapon.WeaponProps.topTurret))
                     return Reject(WeaponReject.Safety);
             }
             foreach (ThingComp comp in CapabilityComps())

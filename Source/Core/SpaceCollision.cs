@@ -40,6 +40,12 @@ namespace DeltaV
             /// <summary>发射容器。舰炮在该容器内按实际归属区分本舰和同图其他船。</summary>
             public SpaceObject excludeContainer;
             internal DriveSubject selfFire;
+            internal DriveSubject fleetRoot;
+            internal FleetCommandService fleets;
+            internal bool SameFleet(DriveSubject member) => member.key > 0 && fleetRoot.key > 0
+                && fleets.RootOf(member) == fleetRoot;
+            internal bool PassesFleetHull(TargetView target, RayContact hit) =>
+                selfFire.key == 0 && fleetRoot.key > 0 && SameFleet(target.ContactOwner(hit));
             /// <summary>指定撞击对象；侵入式 shuttle 只与已选目标结算，其他弹体为 null。</summary>
             public SpaceObject requiredDefender;
             /// <summary>
@@ -452,6 +458,7 @@ namespace DeltaV
             for (int b = 0; b < bodies.Count; b++)
             {
                 SweptBody body = bodies[b];
+                body.fleets = body.fleetRoot.key > 0 ? universe.Fleets : null;
                 body.schedulingClearance = float.PositiveInfinity;
                 if (body.dead || body.attacker == null
                     || body.attacker.Payload is AbstractMissile { InterceptionBody: null }) continue;
@@ -556,9 +563,15 @@ namespace DeltaV
                 }
 
                 RayContact ray = first.ray;
-                bool skipOwn = ray.line == null && ray.guard == null && first.defender == source && first.target.BelongsTo(firingShip, ray)
-                    && (body.selfFire.key == 0 || first.target.map != null
-                        && (ray.building == body.launcher || ray.kind == SpaceCellKind.Substructure));
+                bool skipOwn = false;
+                if (ray.line == null && ray.guard == null && (first.defender == source || body.fleetRoot.key > 0 && body.selfFire.key == 0))
+                {
+                    DriveSubject member = first.target.ContactOwner(ray);
+                    skipOwn = first.defender == source && firingShip.key > 0 && member == firingShip
+                        && (body.selfFire.key == 0 || first.target.map != null
+                            && (ray.building == body.launcher || ray.kind == SpaceCellKind.Substructure))
+                        || body.selfFire.key == 0 && body.SameFleet(member);
+                }
                 if (!skipOwn && (first.timedFuse || ray.kind == SpaceCellKind.Empty
                     || SpaceImpactEffects.HitTest(body.projectileDef, ray.kind, ray.building, first.effect)))
                 {
@@ -623,6 +636,7 @@ namespace DeltaV
                     out Vector2 localDirection)) continue;
                 if (firingFrame && target.BelongsTo(body.damageSource.Attacker, ray)
                     && (body.selfFire.key == 0 || ray.building == body.launcher)) continue;
+                if (body.PassesFleetHull(target, ray)) continue;
                 if (found && defender.objectId >= contact.defender.objectId) continue;
                 found = true;
                 contact = new SweepContact
@@ -763,18 +777,18 @@ namespace DeltaV
             Vector2 lineStart = default, lineEnd = default;
             if (projectileProps?.ignoresShields != true)
             {
-                if (TryFindLineHit(surface, fromLocal, dir, length, projectileProps,
+                if (surface.lineShields.Count > 0 && TryFindLineHit(surface, fromLocal, dir, length, projectileProps,
                     out CompSpaceShield line, out Vector2 linePoint, out Vector2 lineNormal,
-                    out float lineAlong, out lineStart, out lineEnd, sourceStructure
+                    out float lineAlong, out lineStart, out lineEnd, sourceStructure || body.fleetRoot.key > 0
                         ? shield => shield.State == SpaceShieldState.LineActive
-                            && ShipRegistry.ShipOf(shield.parent).Identity != body.damageSource.Attacker : null))
+                            && !IgnoreShield(shield.parent) : null))
                 {
                     sampleLength = lineAlong;
                     ray = new RayContact(linePoint, lineNormal, IntVec3.Invalid, SpaceCellKind.Empty, line.parent, line: line);
                 }
-                if (TryFindArcHit(surface, fromLocal, dir, length, out ShieldArc arc, out Vector2 point, out float arcAlong,
-                    sourceStructure ? shield => CompSpaceShield.CanAbsorbGuard(shield.interceptor) && shield.interceptor.Active
-                        && ShipRegistry.ShipOf(shield.building).Identity != body.damageSource.Attacker : null)
+                if (surface.arcs.Count > 0 && TryFindArcHit(surface, fromLocal, dir, length, out ShieldArc arc, out Vector2 point, out float arcAlong,
+                    sourceStructure || body.fleetRoot.key > 0 ? shield => CompSpaceShield.CanAbsorbGuard(shield.interceptor) && shield.interceptor.Active
+                        && !IgnoreShield(shield.building) : null)
                     && arcAlong < sampleLength)
                 {
                     sampleLength = arcAlong;
@@ -784,6 +798,11 @@ namespace DeltaV
             }
 
             Vector2 footprintDirection = dir;
+            bool IgnoreShield(Thing shield)
+            {
+                DriveSubject member = ShipRegistry.ShipOf(shield).Identity;
+                return sourceStructure && member == body.damageSource.Attacker || body.SameFleet(member);
+            }
             if (body.noseHalfWidth > 0f && body.attackerBuilding != null)
             {
                 Vector2 forward = SpaceTransform.Rotate(Vector2.right,
@@ -958,7 +977,8 @@ namespace DeltaV
                     if (defenderPart?.kind == ImpactEffectKind.DamageMap && defenderPart.penetrates
                         && TrySameCellContinuation(defMap, ray, out RayContact next)
                         && !(body.weapon != null && body.damageSource.IsValid && body.selfFire.key == 0
-                            && target.BelongsTo(body.damageSource.Attacker, next)))
+                            && target.BelongsTo(body.damageSource.Attacker, next))
+                        && !body.PassesFleetHull(target, next))
                     {
                         contact.ray = next;
                         contact.effect = SpaceImpactEffects.Resolve(body.projectileDef, next.building?.def);

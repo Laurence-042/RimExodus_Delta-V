@@ -110,6 +110,7 @@ namespace DeltaV
 
         private void Deactivate(ShipBase ship)
         {
+            ship?.CancelImmediateDockOrder(universe);
             active = false;
             enteringNode = false;
             foreach (IDisposable subscription in contextSubscriptions) subscription.Dispose();
@@ -129,6 +130,7 @@ namespace DeltaV
         {
             if (ship?.IsValid != true) return;
             ship.CancelFleetLaunch(universe);
+            ship.CancelImmediateDockOrder(universe);
             universe.HardDocking.CancelFleetOrder(ship);
             ship.FleetCommand.nodeFacts = null;
         }

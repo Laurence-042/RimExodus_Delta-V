@@ -83,6 +83,7 @@ namespace DeltaV
         }
         public override void PostDestroy(DestroyMode mode, Map previousMap)
         {
+            Universe?.FleetDrones.Remove(this);
             foreach (var berth in berths)
             {
                 if (berth.state != HangarBerthState.Flying || berth.body is not { Destroyed: false } body) continue;
@@ -230,6 +231,7 @@ namespace DeltaV
             {
                 if (berth.body == null || berth.body.Destroyed)
                 {
+                    if (berth.body != null) Universe.FleetDrones.Forget(this, berth.body);
                     berth.body = null;
                     berth.state = HangarBerthState.Empty;
                     vacancy ??= berth;
@@ -255,12 +257,16 @@ namespace DeltaV
             if (powered && ++fabricationTicks >= Settings.buildTicks)
             {
                 var drone = (Building)ThingMaker.MakeThing(droneDef);
-                drone.GetComp<CompEscortDrone>().BindToHangar(this);
                 drone.SetFactionDirect(parent.Faction);
                 if (!stored.TryAdd(drone, false)) throw new InvalidOperationException("Failed to store fabricated heavy drone.");
                 vacancy.body = drone;
                 vacancy.state = HangarBerthState.Servicing;
                 vacancy.remainingTicks = 0;
+                Universe.FleetDrones.Register(this);
+                var command = drone.GetComp<CompEscortDrone>().fleetCommand;
+                command.activeStateId = Policy.Graph.InitialStateId;
+                command.nodeFacts = null;
+                command.Touch();
                 fabricationTicks = 0;
                 steel.ConsumeFuel(steelPerDrone);
             }

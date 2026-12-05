@@ -437,6 +437,46 @@ internal static partial class Program
             remnant.faction = enemy;
             Check(universe.Weapons.ApplyControl(testGun, gunFrame, command) && universe.Projectiles.InFlightCount == shots + 1,
                 "automatic shot fires through safety check for hostile remnant");
+            var escortMap = TestMap(1988, 7);
+            var escort = AddTestHull(escortMap, player, 1989);
+            MoveCombatFixture(escort.parent, escortMap.Center);
+            var escortFrame = new MapSpaceObject(1988, escortMap,
+                new SpacePose(OrbitSphere.Move(gunFrame.pose.position, new Vector2(-8, 0)), 0));
+            universe.RegisterObject(escortFrame);
+            bool Clear(bool top) => ShipFireSafety.ClearAutomaticAllies(universe, gunHull.Vessel,
+                gunFrame.pose.position, remnant.pose.position, passesFleet: top);
+            Check(!Clear(true), "a different friendly fleet blocks a top mount");
+            Check(universe.Fleets.Attach(player, gunHull.Vessel.Identity, escort.Vessel.Identity).Accepted,
+                "escort enters the firing ship's fleet");
+            Check(Clear(true) && !Clear(false), "only the top mount passes its escort");
+            remnant.faction = player;
+            Check(!Clear(true), "a friendly remnant behind the fleet escort still blocks fire");
+            var rear = AddTestHull(escortMap, enemy, 1990);
+            MoveCombatFixture(rear.parent, new IntVec3(1, 0, 3));
+            escort.parent.def.passability = rear.parent.def.passability = Traversability.Impassable;
+            ShipStructureChanges.Notify(escortMap);
+            DriveSubject launchRoot = universe.Fleets.RootOf(gunHull.Vessel.Identity);
+            Thing FirstImpact(bool top)
+            {
+                var view = SpaceCollision.TargetView.Of(escortFrame);
+                Thing hit = null;
+                var sweep = new SpaceCollision.SweptBody {
+                    attacker = new SpaceObject(1991, escortFrame.pose), weapon = testGun,
+                    projectileDef = projectileDef, requiredDefender = escortFrame, fleetRoot = launchRoot,
+                    selfFire = top ? default : gunHull.Vessel.Identity,
+                    damageSource = SpaceDamageSource.From(gunHull.Vessel, gunFrame),
+                    from = view.BackendToUniverse(new Vector2(6.5f, 3.5f)),
+                    to = view.BackendToUniverse(new Vector2(.5f, 3.5f)), sweepRadius = 0f,
+                    onStructureImpact = (_, thing, _, _, _) => { hit = thing; return true; }
+                };
+                SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { sweep });
+                return hit;
+            }
+            Check(FirstImpact(true) == rear.parent && FirstImpact(false) == escort.parent,
+                "mixed map resolves the enemy behind the escort for top mounts and the escort for low mounts");
+            Check(universe.Fleets.Detach(player, escort.Vessel.Identity).Accepted && FirstImpact(true) == escort.parent,
+                "a shot with the same launch root now hits the former escort");
+            universe.UnregisterObject(escortFrame);
             universe.UnregisterObject(remnant);
             universe.UnregisterObject(gunFrame);
         }

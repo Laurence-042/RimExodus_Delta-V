@@ -126,7 +126,7 @@ namespace DeltaV
                 Vector3 muzzle = SpaceTransform.MapPointToUniverse(container, pawn.Map,
                     new Vector2(pawn.DrawPos.x, pawn.DrawPos.z));
                 Vector3 aim = SpaceTransform.MapPointToUniverse(container, pawn.Map, mapPoint);
-                if (!ShipFireSafety.ClearAutomaticAllies(universe, vessel, muzzle, aim)) return false;
+                if (!ShipFireSafety.ClearAutomaticAllies(universe, vessel, muzzle, aim, passesFleet: true)) return false;
             }
 
             // The real Verb only needs a legal local placeholder. Universe aim is carried
@@ -143,7 +143,7 @@ namespace DeltaV
                 * Mathf.Max(1, verb.verbProps.ticksBetweenBurstShots) + 60);
             universe.Projectiles.AuthorizeNativeFire(verb, null, pawn.Map, direction,
                 verb.EffectiveRange, new Vector2(placeholder.x, placeholder.z),
-                verb.EffectiveRange, authorizationTicks);
+                verb.EffectiveRange, authorizationTicks, damageSource: SpaceDamageSource.From(vessel, container));
             try
             {
                 started = verb.TryStartCastOn(targetCell, surpriseAttack: false,

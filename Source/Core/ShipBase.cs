@@ -100,6 +100,9 @@ namespace DeltaV
         }
         internal virtual void RequestFleetLaunch(UniverseManager universe, FleetEventEnvelope cause) { }
         internal virtual void CancelFleetLaunch(UniverseManager universe) { }
+        // True reserves the command for this vessel, including while its destination is unavailable.
+        internal virtual bool TakeImmediateDockOrder(UniverseManager universe, ShipController controller) => false;
+        internal virtual void CancelImmediateDockOrder(UniverseManager universe) { }
 
         internal void FleetLaunchBlocked(UniverseManager universe, FleetEventEnvelope cause, string detail)
             => universe.FleetEvents.Publish(FleetEventKind.ExecutionBlocked, Identity, cause.subject,

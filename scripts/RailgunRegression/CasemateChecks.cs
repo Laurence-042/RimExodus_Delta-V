@@ -168,6 +168,9 @@ internal static partial class Program
             Check(muzzleAtLaunch.x >= wall.Position.x + 1f, "the extended barrel reaches through the adjacent wall");
             foreach (object record in records)
             {
+                Check((DriveSubject)AccessTools.Field(record.GetType(), "fleetRoot").GetValue(record) == ship.Identity
+                    && (DriveSubject)AccessTools.Field(record.GetType(), "selfFire").GetValue(record) == ship.Identity,
+                    "each low-mounted pellet carries its launch fleet and can hit the firing fleet");
                 var obj = (SpaceObject)AccessTools.Property(record.GetType(), "container").GetValue(record);
                 Check(Math.Abs(obj.pose.velocity.magnitude - 60) < .001f
                     && Math.Abs((float)AccessTools.Field(record.GetType(), "mass").GetValue(record) - .2f) < .0001f,

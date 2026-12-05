@@ -79,16 +79,18 @@ namespace DeltaV
                     : map != null && !map.Disposed);
             internal bool HasEntity => Valid && entityBacked;
 
-            internal bool BelongsTo(DriveSubject ship, RayContact hit)
+            internal DriveSubject ContactOwner(RayContact hit)
             {
                 if (hit.building != null)
                 {
                     ShipBase member = ShipRegistry.ShipOf(hit.building);
-                    if (member.IsValid) return member.Identity == ship;
+                    if (member.IsValid) return member.Identity;
                 }
-                return map != null && hit.cell.IsValid && ship.kind == DriveSubjectKind.Foundation
-                    && SubstructureOwnership.TryGet(map)?.OwnerAt(hit.cell) == ship.key;
+                int key = map != null && hit.cell.IsValid ? SubstructureOwnership.TryGet(map)?.OwnerAt(hit.cell) ?? 0 : 0;
+                return key > 0 ? new DriveSubject(owner.objectId, key) : default;
             }
+            internal bool BelongsTo(DriveSubject ship, RayContact hit) =>
+                ship.key > 0 && ContactOwner(hit) == ship;
             internal bool HasRigidStructure => Valid && map != null && !entityBacked;
             internal bool CanHullContact => HasRigidStructure && !owner.projectileRoleOverride && !owner.IsScattered;
             internal Vector2 ToLocal(Vector2 backendPoint) => map != null

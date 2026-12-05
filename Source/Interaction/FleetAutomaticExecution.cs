@@ -18,20 +18,11 @@ namespace DeltaV
                 if (config.launch == FleetLaunchMode.LaunchImmediately) controller.RequestFleetLaunch(cause);
                 return;
             }
-            var drone = ship.Anchor?.TryGetComp<CompEscortDrone>();
-            if (config.docking == FleetDockingMode.DockImmediately && drone?.Home != null)
+            if (config.docking == FleetDockingMode.DockImmediately && ship.TakeImmediateDockOrder(universe, controller))
             {
-                universe.FleetPlanner.Clear(ship.Identity);
-                universe.FleetFormation.Release(ship.Identity);
-                if (controller is NpcShipController returning) returning.SetCombatReady(false);
-                else controller.AutoManeuver.Clear(ship);
-                if (drone.ReturnToHangar(universe))
-                {
-                    LogIntent(ship, state, "hangar", cause);
-                    return;
-                }
+                LogIntent(ship, state, "vessel-docking", cause);
+                return;
             }
-            else drone?.CancelReturn(universe);
             SpacePose? holdPose = null;
             if (config.movement == FleetMovementMode.Stay && own != null)
             {

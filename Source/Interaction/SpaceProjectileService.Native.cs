@@ -63,6 +63,7 @@ namespace DeltaV
             internal float spreadReferenceRange;
             internal float syntheticSpreadAngle;
             internal bool authorized;
+            internal DriveSubject fleetRoot;
             internal float timedFuseDistance = -1f;
             internal SpaceDamageSource damageSource;
         }
@@ -364,7 +365,8 @@ namespace DeltaV
                 syntheticSpreadAngle = syntheticSpreadAngle,
                 authorized = authorization != null,
                 timedFuseDistance = authorization?.timedFuseDistance ?? -1f,
-                damageSource = authorization?.damageSource ?? default
+                damageSource = authorization?.damageSource ?? default,
+                fleetRoot = universe.Fleets.RootOf(authorization?.damageSource.Attacker ?? default)
             };
             nativePendingCount++;
             pendingNativeProjectiles.Add(projectile, record);
@@ -482,7 +484,8 @@ namespace DeltaV
             flight.launcher = record.launcher;
             flight.weapon = record.weapon;
             flight.sourceContainer = source;
-            flight.selfFire = default;
+            flight.selfFire = record.weapon?.WeaponProps.topTurret == false ? record.damageSource.Attacker : default;
+            flight.fleetRoot = record.fleetRoot;
             flight.launchSweepStart = null;
             flight.reflectedByShield = false;
             flight.target = default;

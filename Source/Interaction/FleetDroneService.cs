@@ -11,20 +11,54 @@ namespace DeltaV
     }
 
     /// <summary>
-    /// Deployment transaction scheduler only. It imposes no unit-count limit and owns no
-    /// behavior state. Mapless hosts may all deploy in one tick; map-creating launches are
+    /// Tracks registered hangar berths and schedules deployments.
+    /// Mapless hosts may all deploy in one tick; map-creating launches are
     /// staggered solely to avoid a one-frame generation spike.
     /// </summary>
     internal sealed class FleetDroneService
     {
         private readonly Queue<IFleetDeploymentHost> pending = new();
         private readonly HashSet<DriveSubject> queued = new();
-        private readonly HashSet<CompDroneHangar> hangars = new();
-        internal void Register(CompDroneHangar hangar) => hangars.Add(hangar);
-        internal void Unregister(CompDroneHangar hangar) => hangars.Remove(hangar);
+        private readonly Dictionary<int, CompDroneHangar> hangars = new();
+        // A berth survives a temporary despawn without retaining either unloaded map.
+        private readonly Dictionary<int, int> homes = new();
+        internal bool HasBerth(Building body) => body != null && homes.ContainsKey(body.thingIDNumber);
+        internal CompDroneHangar HomeOf(Building body) =>
+            body != null && homes.TryGetValue(body.thingIDNumber, out int id)
+            && hangars.TryGetValue(id, out var hangar) ? hangar : null;
+
+        internal void Register(CompDroneHangar hangar)
+        {
+            int id = hangar.parent.thingIDNumber;
+            hangars[id] = hangar;
+            foreach (var berth in hangar.Berths)
+            {
+                if (berth.body is not { Destroyed: false } body) continue;
+                homes[body.thingIDNumber] = id;
+                body.GetComp<CompEscortDrone>().fleetCommand.BindPolicy(hangar.Policy, true);
+            }
+        }
+
+        internal void Forget(CompDroneHangar hangar, Building body)
+        {
+            if (body != null && homes.TryGetValue(body.thingIDNumber, out int id)
+                && id == hangar.parent.thingIDNumber) homes.Remove(body.thingIDNumber);
+        }
+
+        internal void Unregister(CompDroneHangar hangar)
+        {
+            int id = hangar.parent.thingIDNumber;
+            if (hangars.TryGetValue(id, out var current) && current == hangar) hangars.Remove(id);
+        }
+
+        internal void Remove(CompDroneHangar hangar)
+        {
+            Unregister(hangar);
+            foreach (var berth in hangar.Berths) Forget(hangar, berth.body);
+        }
         internal IEnumerable<CompDroneHangar> HangarsOf(DriveSubject carrier)
         {
-            foreach (var hangar in hangars)
+            foreach (var hangar in hangars.Values)
                 if (hangar.parent.Spawned && hangar.Carrier.Identity == carrier) yield return hangar;
         }
 
@@ -53,7 +87,7 @@ namespace DeltaV
             }
         }
 
-        internal void Reset() { pending.Clear(); queued.Clear(); }
+        internal void Reset() { pending.Clear(); queued.Clear(); homes.Clear(); hangars.Clear(); }
 
         internal void Cancel(DriveSubject subject)
         {

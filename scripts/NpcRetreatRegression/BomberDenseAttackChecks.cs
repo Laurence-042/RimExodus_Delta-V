@@ -79,15 +79,22 @@ internal static partial class Program
             "cancellation releases both the published path and MPC attack reference");
     }
 
-    static void CheckBomberPairBlocked(UniverseManager universe, System.Collections.Generic.List<CompEscortDrone> drones, SpaceObject enemy)
+    static void CheckBomberPairFireSafety(UniverseManager universe, System.Collections.Generic.List<CompEscortDrone> drones, SpaceObject enemy)
     {
-        foreach (var drone in drones)
+        bool Clear(CompEscortDrone drone)
         {
             var weapon = drone.parent.GetComp<CompSpaceWeapon>();
             var source = universe.FrameForShip(drone.Vessel);
-            Check(!ShipFireSafety.ClearAutomaticAllies(universe, drone.Vessel,
-                SpaceWeaponService.AimInfo(weapon, source).Muzzle, enemy.pose.position),
-                "overlapping pair starts with reciprocal blocked firing rays");
+            return ShipFireSafety.ClearAutomaticAllies(universe, drone.Vessel,
+                SpaceWeaponService.AimInfo(weapon, source).Muzzle, enemy.pose.position,
+                passesFleet: weapon.WeaponProps.topTurret);
         }
+        var member = drones[1].Vessel;
+        var leader = universe.Fleets.RootOf(member.Identity);
+        Check(drones.TrueForAll(Clear), "both top mounts pass their carrier and overlapping fleetmate");
+        Check(universe.Fleets.Detach(member.Faction, member.Identity).Accepted
+            && drones.TrueForAll(drone => !Clear(drone)), "different friendly fleets block both shots");
+        Check(universe.Fleets.Attach(member.Faction, leader, member.Identity).Accepted && drones.TrueForAll(Clear),
+            "rejoining restores the firing lanes for the sortie");
     }
 }

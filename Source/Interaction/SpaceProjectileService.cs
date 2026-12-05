@@ -102,6 +102,7 @@ namespace DeltaV
             public CompSpaceWeapon weapon;
             private int sourceContainerId;
             public DriveSubject selfFire;
+            public DriveSubject fleetRoot;
             public SpaceObject sourceContainer { get => Current.Game?.GetComponent<UniverseManager>()?.ObjectById(sourceContainerId); set => sourceContainerId = value?.objectId ?? 0; }
             public bool reflectedByShield;
             public CombatTarget target;
@@ -364,6 +365,7 @@ namespace DeltaV
             projectile.weapon = weapon;
             projectile.sourceContainer = source;
             projectile.selfFire = launchSpec.selfFire;
+            projectile.fleetRoot = universe.Fleets.RootOf(launchSpec.damageSource.Attacker);
             projectile.launchSweepStart = null;
             projectile.reflectedByShield = false;
             projectile.target = missileTarget;
@@ -548,6 +550,7 @@ namespace DeltaV
             p.launcher = body;
             p.sourceContainer = null;
             p.selfFire = default;
+            p.fleetRoot = default;
             p.launchSweepStart = null;
             p.reflectedByShield = false;
             p.target = default;
@@ -1042,6 +1045,7 @@ namespace DeltaV
             body.attackerBuilding = p.building;
             body.excludeContainer = p.reflectedByShield ? null : p.sourceContainer;
             body.selfFire = p.selfFire;
+            body.fleetRoot = p.fleetRoot;
             body.requiredDefender = p.hardDockingActive ? targetContainer : null;
             body.ignoreNonHostileProjectiles = !p.reflectedByShield;
             body.launcher = p.launcher;
@@ -1373,6 +1377,8 @@ namespace DeltaV
             p.body.attackerBuilding = null;
             p.body.excludeContainer = null;
             p.body.selfFire = default;
+            p.body.fleets = null;
+            p.fleetRoot = p.body.fleetRoot = default;
             p.body.hullSource = null;
             p.body.hullSourceMap = null;
             p.body.defenderStart = null;

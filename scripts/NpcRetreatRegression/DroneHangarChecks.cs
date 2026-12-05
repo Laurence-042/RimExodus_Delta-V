@@ -289,6 +289,9 @@ internal static partial class Program
         var patch = new Harmony("DeltaV.Regression.DroneRecoveryScene");
         patch.Patch(AccessTools.Method(typeof(Building), nameof(Building.DeSpawn)),
             prefix: new HarmonyMethod(typeof(Program), nameof(DespawnHangarFixture)));
+        patch.Patch(AccessTools.Method(typeof(Messages), nameof(Messages.Message),
+            new[] { typeof(string), typeof(MessageTypeDef), typeof(bool) }),
+            prefix: new HarmonyMethod(typeof(Program), nameof(IgnoreMaterializationMessage)));
         try
         {
             RunHeavyDroneSorties(universe, player, hostile, shielded, false, movingCarrier: movingCarrier);
@@ -411,11 +414,12 @@ internal static partial class Program
             var home = port.GetComp<CompDroneHangar>();
             if (home.Berths.Count == 0)
                 home.ApplyBehavior(FleetBehaviorGraphFile.Load("Common/FleetBehaviors/" + CompEscortDrone.BehaviorPath).graph);
-            drone.BindToHangar(home);
+            ((List<HangarBerth>)home.Berths).Add(new HangarBerth {
+                body = (Building)drone.parent, state = HangarBerthState.Flying });
+            universe.FleetDrones.Register(home);
+            drone.fleetCommand.activeStateId = home.Policy.Graph.InitialStateId;
             drone.Deploy();
             if (recallOnly) drone.Vessel.Combat.weaponsArmed = false;
-            ((List<HangarBerth>)drone.Home.Berths).Add(new HangarBerth {
-                body = (Building)drone.parent, state = HangarBerthState.Flying });
             Check(universe.Fleets.Attach(player, leader.Identity, drone.Vessel.Identity).Accepted, "released drone attaches to carrier");
             universe.Controls.For(drone.Vessel);
             universe.FleetEvents.Publish(FleetEventKind.ReleaseRequested, leader.Identity, drone.Vessel.Identity);
@@ -438,7 +442,7 @@ internal static partial class Program
         Check(drones.All(d => universe.FleetPlanner.TryGetFireCommand(d.Vessel.Identity, out var command)
                 && command.Target.Ship == enemy.member.Identity),
             "only the active cooperative node receives the carrier target");
-        if (denseCount == 2) CheckBomberPairBlocked(universe, drones, enemy);
+        if (denseCount == 2) CheckBomberPairFireSafety(universe, drones, enemy);
         if (progressOnly) { CheckBomberPassProgress(universe, drones[0], enemy); return; }
         if (shielded)
         {
@@ -469,7 +473,54 @@ internal static partial class Program
                 Check(drones.Take(3).All(d => d.Vessel.FleetCommand.activeStateId == "docked")
                     && drones.Skip(3).All(d => d.Vessel.FleetCommand.activeStateId == "engage"),
                     "one hangar recall reaches only its own three craft");
+                var ship = drones[0].Vessel;
+                var frame = universe.FrameForShip(ship);
+                var behavior = universe.Fleets.BehaviorFor(ship.Identity);
+                frame.pose = hangar.PortPose(carrier);
+                behavior.Decide(ship);
+                FlightValue<Action>(RecoveryFlight(universe.Autopilot, ship.Identity), "onArrived")();
+                behavior.SetActive(ship, false);
+                behavior.SetActive(ship, true);
+                Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+                Check(ship.IsValid && !hangar.GetDirectlyHeldThings().Contains(ship.Anchor),
+                    "an arrival queued before cancellation cannot store the hull after the order is reissued");
+                universe.FleetDrones.Unregister(hangar);
+                var facts = ship.FleetCommand.FactsForCurrentNode();
+                facts.dockObjectId = carrier.objectId;
+                facts.dockCell = carrier.map.Center;
+                Check(universe.HardDocking.ResumeFleetOrder(ship) && universe.HardDocking.IsActive(frame),
+                    "the friendly carrier accepts the old ordinary fleet docking operation");
+                for (int decision = 0; decision < 3; decision++)
+                {
+                    facts.dockObjectId = carrier.objectId;
+                    behavior.Decide(ship);
+                    Check(!universe.HardDocking.IsActive(frame) && facts.dockObjectId == 0 &&
+                        !universe.Autopilot.IsActive(ship.Identity) && drones[0].Home == null,
+                        "the berthed craft waits instead of resuming or requesting a deck landing");
+                }
+                // Re-registration can precede the carrier's own space representation.
+                universe.FleetDrones.Register(hangar);
+                Map carrierMap = carrier.map;
+                carrier.map = null;
+                try
+                {
+                    facts.dockObjectId = carrier.objectId;
+                    behavior.Decide(ship);
+                    Check(drones[0].Home == hangar && universe.FrameForShip(hangar.Carrier) == null
+                        && facts.dockObjectId == 0 && !universe.HardDocking.IsActive(frame),
+                        "a registered berth waits while its carrier lacks a navigable frame");
+                }
+                finally { carrier.map = carrierMap; }
+                universe.FleetDrones.Remove(hangar);
+                facts.dockObjectId = carrier.objectId;
+                behavior.Decide(ship);
+                Check(universe.HardDocking.IsActive(frame),
+                    "the independent drone uses ordinary docking after its berth is released");
+                universe.HardDocking.CancelFleetOrder(ship);
+                universe.FleetDrones.Register(hangar);
+                universe.FleetDrones.Unregister(hangar);
             }
+            if (recallOnly && i == 330) universe.FleetDrones.Register(hangar);
             if (recallOnly && i == 360)
             {
                 universe.FleetEvents.Publish(FleetEventKind.RecallRequested, leader.Identity);
@@ -533,7 +584,9 @@ internal static partial class Program
                 {
                     var planner = universe.Controls.ForFleetCommand(ship).AutoManeuver.PlannerFor(ship);
                     string field = ship.FleetCommand.activeStateId == "engage" ? "attack" : "returning";
-                    var reference = (CombatTrajectoryIntent)AccessTools.Field(typeof(BomberAttackPlanner), field).GetValue(planner);
+                    var reference = planner is BomberAttackPlanner
+                        ? (CombatTrajectoryIntent)AccessTools.Field(typeof(BomberAttackPlanner), field).GetValue(planner)
+                        : default;
                     track.WriteLine($"{i},{ship.Identity.key},{ship.FleetCommand.activeStateId},{normal},{lateral},{drone.parent.GetComp<CompSpaceWeaponMagazine>().HeadCount},{frame.pose.velocity.x:R},{frame.pose.velocity.y:R},{reference.flightPath?.duration:R},{reference.holdCurrent}");
                 }
                 if (!reloaded && i == 150)
@@ -794,9 +847,10 @@ internal static partial class Program
             return pair;
         }
         var saved = Fixture(159680);
-        saved.drone.BindToHangar(saved.home);
+        FixtureUniverse.FleetDrones.Register(saved.home);
         saved.home.Policy.Graph.State("engage").label = "custom sortie";
         saved.drone.fleetCommand.activeStateId = "engage";
+        saved.drone.fleetCommand.FactsForCurrentNode().hasHoldPose = true;
         var loaded = Fixture(159690);
         loaded.home.parent.thingIDNumber = saved.home.parent.thingIDNumber;
         loaded.home.parent.def = saved.home.parent.def;
@@ -805,6 +859,7 @@ internal static partial class Program
         try
         {
             Scribe.saver.InitSaving(path, "pair"); saved.ExposeData(); Scribe.saver.FinalizeSaving();
+            Check(!XDocument.Load(path).Descendants("homeHangar").Any(), "the berth is the only saved home reference");
             Scribe.loader.InitLoading(path);
             Scribe.loader.curParent = loaded;
             loaded.ExposeData();
@@ -817,10 +872,17 @@ internal static partial class Program
             Scribe.loader.FinalizeLoading();
         }
         finally { Scribe.ForceStop(); }
+        FixtureUniverse.FleetDrones.Register(loaded.home);
+        FixtureUniverse.FleetDrones.Unregister(loaded.home);
+        Check(loaded.drone.Home == null && FixtureUniverse.FleetDrones.HasBerth((Building)loaded.drone.parent),
+            "an unavailable hangar retains the berth without providing a navigation target");
+        FixtureUniverse.FleetDrones.Register(loaded.home);
+        FixtureUniverse.FleetDrones.Register(loaded.home);
         var command = loaded.drone.fleetCommand;
         Check(loaded.drone.Home == loaded.home && loaded.home.Berths.Single().body == loaded.drone.parent &&
             command.Policy == loaded.home.Policy && command.Policy != saved.home.Policy &&
-            command.activeStateId == "engage" && command.behavior.State("engage").label == "custom sortie",
+            command.activeStateId == "engage" && command.nodeFacts?.hasHoldPose == true
+            && command.behavior.State("engage").label == "custom sortie",
             "Scribe restores the hangar's own graph, sortie binding and saved cursor on fresh components");
         loaded.home.ApplyBehavior(loaded.home.Policy.Graph.Clone());
         Check(command.activeStateId == "docked", "restored sortie receives the next policy change");
@@ -925,10 +987,10 @@ internal static partial class Program
             FixtureUniverse.objects.Add(new MapSpaceObject(id, map, new SpacePose(Vector3.forward, 0)));
             AddTestBuilding(map, player, ++id, droneDef, drone, body);
             AddFixtureComponents(body, new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() });
-            drone.BindToHangar(home);
+            ((List<HangarBerth>)home.Berths).Add(new HangarBerth { state = HangarBerthState.Flying, body = body });
+            FixtureUniverse.FleetDrones.Register(home);
             drone.Deploy();
             drone.Vessel.FleetCommand.activeStateId = state;
-            ((List<HangarBerth>)home.Berths).Add(new HangarBerth { state = HangarBerthState.Flying, body = body });
             return body;
         }
         foreach (var mode in new[] { DestroyMode.KillFinalize, DestroyMode.KillFinalizeLeavingsOnly,

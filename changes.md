@@ -73,6 +73,12 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 开发测试反馈：无人机落在母舰甲板上，原泊位却仍显示飞行中。有泊位的舰载机现在只回原库，读档后也能找到原泊位；原库暂不可用时会等待并重试。
+  Development feedback: drones could land on the carrier deck while their berth still showed them in flight. Assigned craft now return to their original hangar, including after a reload, and retry when it is unavailable.
+
+- 开发测试反馈：射击中心线畅通时，散射弹仍会误伤队友。顶置炮和舱外人员发射的弹丸现在可以穿过同一根主舰下的舰队成员，炮廓炮和轨道炮仍可能命中队友。
+  Development feedback: scattered shots could hit fleetmates even with a clear line of aim. Rounds from top-mounted guns and EVA personnel now pass through members under the same fleet root. Casemates and railguns can still hit them.
+
 - 开发测试反馈：主舰停稳时，中间舰倒车回位会让末级纵列翻到前方。普通跟随中的中间舰现带着自己的队员沿上级编队方向排队。
   Development feedback: when the flagship stopped, a reversing wing leader could swing its column out in front. During formation following, the column now stays centered on its own leader and inherits the parent formation’s heading.
 

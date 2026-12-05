@@ -78,6 +78,7 @@ internal static partial class Program
             && universe.Fleets.Attach(faction, b.Identity, c.Identity).Accepted,
             "fleet tree stores nested A-to-B-to-C direct relationships");
         Check(universe.Fleets.TryGetParent(b.Identity, out DriveSubject parentB) && parentB == a.Identity
+            && universe.Fleets.RootOf(c.Identity) == a.Identity
             && universe.Fleets.TryGetParent(c.Identity, out DriveSubject parentC) && parentC == b.Identity,
             "fleet tree derives one parent while preserving the intermediate node's children");
 
@@ -94,6 +95,7 @@ internal static partial class Program
             "fleet tree rejects cross-faction direct members");
 
         Check(universe.Fleets.Detach(faction, b.Identity).Accepted
+            && universe.Fleets.RootOf(c.Identity) == b.Identity
             && ReferenceEquals(behavior, b.FleetCommand.behavior)
             && active == b.FleetCommand.activeStateId
             && a.FleetCommand.followLayout == FleetFollowLayout.Ring
@@ -167,6 +169,7 @@ internal static partial class Program
         ShipStructureChanges.Notify(a.Map);
         universe.Fleets.RebuildAndValidate();
         Check(universe.Fleets.Facts(parentId).Representation == FleetSubjectRepresentation.Archived
+            && universe.Fleets.RootOf(c.Identity) == a.Identity
             && universe.Fleets.TryGetParent(c.Identity, out parentC) && parentC == parentId
             && Display(parentId).SequenceEqual(new[] { spare, c.Identity }),
             "cold archive resolves the middle parent's own saved outgoing edge");
@@ -176,6 +179,7 @@ internal static partial class Program
         archive.fleetAnchors = null;
         universe.Fleets.RebuildAndValidate();
         Check(!universe.Fleets.TryGetParent(parentId, out _) && !universe.Fleets.Children(a.Identity).Contains(parentId)
+            && universe.Fleets.RootOf(c.Identity) == parentId
             && universe.Fleets.Children(parentId).SequenceEqual(direct),
             "rebuilding from the archived anchor does not restore the removed inbound edge");
         universe.objects.Remove(archive);
@@ -262,10 +266,12 @@ internal static partial class Program
         FleetBehaviorGraph behavior = b.FleetCommand.behavior;
         universe.Fleets.NotifyPermanentlyDestroyed(b.Identity, b.FleetCommand);
         FleetRecoveryProposal proposal = universe.Fleets.Recoveries.SingleOrDefault();
-        Check(proposal != null && !universe.Fleets.TryGetParent(c.Identity, out _),
+        Check(proposal != null && !universe.Fleets.TryGetParent(c.Identity, out _)
+            && universe.Fleets.RootOf(c.Identity) == c.Identity,
             "destroying a player intermediate node creates one pending splice proposal");
         Check(universe.Fleets.ResolveRecovery(proposal, reconnect: true).Accepted
             && universe.Fleets.TryGetParent(c.Identity, out DriveSubject parentC) && parentC == a.Identity
+            && universe.Fleets.RootOf(c.Identity) == a.Identity
             && ReferenceEquals(behavior, b.FleetCommand.behavior),
             "accepting recovery atomically splices direct survivors while preserving their state");
 

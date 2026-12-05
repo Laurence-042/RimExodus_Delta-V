@@ -105,6 +105,9 @@ namespace DeltaV
     {
         private readonly UniverseManager universe;
         private readonly Dictionary<DriveSubject, DriveSubject> parents = new();
+        private readonly Dictionary<DriveSubject, DriveSubject> roots = new();
+        internal DriveSubject RootOf(DriveSubject member) =>
+            roots.TryGetValue(member, out var root) ? root : member;
         private readonly Dictionary<DriveSubject, List<DriveSubject>> children = new();
         private readonly Dictionary<DriveSubject, ArchivedSpaceObject> archivedOwners = new();
         private readonly HashSet<int> targetObjects = new();
@@ -543,6 +546,20 @@ namespace DeltaV
                     {
                         command.members = valid;
                         command.Touch();
+                    }
+                }
+                roots.Clear();
+                var pending = new Stack<DriveSubject>();
+                foreach (var root in children.Keys)
+                {
+                    if (parents.ContainsKey(root)) continue;
+                    pending.Push(root);
+                    while (pending.Count > 0)
+                    {
+                        var member = pending.Pop();
+                        roots[member] = root;
+                        if (children.TryGetValue(member, out var members))
+                            foreach (var child in members) pending.Push(child);
                     }
                 }
                 foreach (var node in facts.Values)

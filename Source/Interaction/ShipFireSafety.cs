@@ -13,7 +13,8 @@ namespace DeltaV
     internal static class ShipFireSafety
     {
         internal static bool ClearAutomaticAllies(UniverseManager universe, ShipBase attacker,
-            Vector3 muzzle, Vector3 aim, System.Func<SpaceObject, SpacePose> prediction = null)
+            Vector3 muzzle, Vector3 aim, System.Func<SpaceObject, SpacePose> prediction = null,
+            bool passesFleet = false)
         {
             if (universe == null || attacker?.IsValid != true || attacker.Faction == null
                 || attacker.Combat?.avoidFriendlyFire != true
@@ -23,6 +24,7 @@ namespace DeltaV
             if (length < .01f) return true;
             Vector2 direction = ray / length;
             SpaceObject own = universe.FrameForShip(attacker);
+            DriveSubject root = passesFleet ? universe.Fleets.RootOf(attacker.Identity) : default;
             SpaceObject firstObject = null;
             SpaceCollision.RayContact firstContact = default;
             float firstAlong = length + 1f;
@@ -44,15 +46,22 @@ namespace DeltaV
                 var ownDeck = candidate == own && attacker.Identity.kind == DriveSubjectKind.Foundation
                     ? attacker.StructuralState?.Foundation : null;
                 HashSet<Thing> passed = null;
-                while (query.NextLocal(from, localDirection, length, null, 0f, passed, ownDeck,
+                var passedCells = ownDeck;
+                while (query.NextLocal(from, localDirection, length, null, 0f, passed, passedCells,
                     _ => false, _ => false, out SpaceCollision.RayContact contact))
                 {
                     // A second ship can occupy even the same deck cell. Exclude only the
                     // contacted building, then let the collision query resolve that cell again.
-                    if (candidate == own && contact.building is Thing building
-                        && (building == attacker.Anchor || ShipRegistry.ShipOf(building).Identity == attacker.Identity))
+                    if (candidate == own && contact.building != null && contact.building == attacker.Anchor
+                        || (candidate == own || passesFleet) && IsTransparent(contact))
                     {
-                        (passed ??= new HashSet<Thing>()).Add(building);
+                        if (contact.building != null) (passed ??= new HashSet<Thing>()).Add(contact.building);
+                        else
+                        {
+                            if (passedCells == ownDeck)
+                                passedCells = ownDeck == null ? new HashSet<IntVec3>() : new HashSet<IntVec3>(ownDeck);
+                            passedCells.Add(contact.cell);
+                        }
                         continue;
                     }
                     float along = OrbitSphere.ArcCells(muzzle, view.ToUniverse(contact.point));
@@ -63,6 +72,12 @@ namespace DeltaV
                         firstContact = contact;
                     }
                     break;
+                }
+                bool IsTransparent(SpaceCollision.RayContact hit)
+                {
+                    DriveSubject member = view.ContactOwner(hit);
+                    return member == attacker.Identity || passesFleet && member.key > 0
+                        && universe.Fleets.RootOf(member) == root;
                 }
             }
             if (firstObject == null) return true;
