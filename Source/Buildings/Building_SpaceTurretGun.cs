@@ -24,15 +24,7 @@ namespace DeltaV
         private Material[,] heatMaterials;
         private Texture2D topTexture, topMask;
 
-        private bool GroundFireEnabled
-        {
-            get
-            {
-                CompSpaceWeapon weapon = this.TryGetComp<CompSpaceWeapon>();
-                return weapon?.GroundModeEnabled == true && weapon.Operational
-                    && weapon.OwnerShip.EffectiveFireControlMode != ShipFireControlMode.Disabled;
-            }
-        }
+        private bool GroundFireEnabled => this.TryGetComp<CompSpaceWeapon>()?.GroundModeEnabled == true;
 
         protected override bool CanSetForcedTarget => GroundFireEnabled && base.CanSetForcedTarget;
 
@@ -89,32 +81,11 @@ namespace DeltaV
 
         protected override void BeginBurst()
         {
-            if (GroundFireEnabled && AttackVerb.Available()) base.BeginBurst();
+            if (GroundFireEnabled) base.BeginBurst();
         }
 
         protected override float BurstCooldownTime() =>
             (this.TryGetComp<CompSpaceWeapon>()?.ShotInterval ?? 60) / 60f;
-
-        public void NotifyEngagementModeChanged()
-        {
-            CompSpaceWeapon weapon = this.TryGetComp<CompSpaceWeapon>();
-            int now = Find.TickManager.TicksGame;
-            if (GroundFireEnabled)
-            {
-                burstCooldownTicksLeft = weapon?.Tuning != null ? weapon.CooldownTicksLeft
-                    : Mathf.Max(burstCooldownTicksLeft, weapon?.CooldownTicksLeft ?? 0);
-                return;
-            }
-            if (AttackVerb.state == VerbState.Bursting)
-                burstCooldownTicksLeft = Mathf.Max(burstCooldownTicksLeft,
-                    def.building.turretBurstCooldownTime.SecondsToTicks());
-            if (weapon != null)
-                weapon.cooldownUntilTick = Mathf.Max(weapon.cooldownUntilTick,
-                    now + burstCooldownTicksLeft);
-            OrderAttack(LocalTargetInfo.Invalid);
-            currentTargetInt = LocalTargetInfo.Invalid;
-            burstWarmupTicksLeft = 0;
-        }
 
         public override IEnumerable<Gizmo> GetGizmos()
         {

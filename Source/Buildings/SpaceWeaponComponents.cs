@@ -80,7 +80,6 @@ namespace DeltaV
         private float currentAngle;
         [Unsaved] private float angleAtTickStart;
         [Unsaved] private int rotationTick = -1;
-        [Unsaved] private int spaceCommandTick = -1;
 
         public CompProperties_SpaceWeaponTraverse TraverseProps =>
             (CompProperties_SpaceWeaponTraverse)props;
@@ -99,7 +98,7 @@ namespace DeltaV
         {
             base.PostSpawnSetup(respawningAfterLoad);
             if (!respawningAfterLoad) InitializeFacing();
-            ApplyToVanillaTop();
+            if (parent.TryGetComp<CompSpaceWeapon>()?.GroundModeEnabled != true) ApplyToVanillaTop();
         }
 
         public override void PostExposeData()
@@ -108,16 +107,10 @@ namespace DeltaV
             Scribe_Values.Look(ref currentAngle, "currentAngle", 0f);
         }
 
-        public void AimAt(float mapAngle)
+        internal void TakeOverHeading(TurretTop top)
         {
-            spaceCommandTick = Find.TickManager.TicksGame;
-            AdvanceToward(mapAngle);
-        }
-
-        public void AimAtVanilla(float mapAngle)
-        {
-            if (spaceCommandTick == Find.TickManager.TicksGame) return;
-            AdvanceToward(mapAngle);
+            currentAngle = SpaceTransform.WrapAngle((90f - top.CurRotation) * Mathf.Deg2Rad);
+            rotationTick = -1;
         }
 
         public bool AlignedTo(float mapAngle)
@@ -126,13 +119,7 @@ namespace DeltaV
                 <= TraverseProps.fireToleranceDeg * Mathf.Deg2Rad;
         }
 
-        public static float MapAngleTo(LocalTargetInfo target, Thing turret)
-        {
-            Vector3 delta = target.Cell.ToVector3Shifted() - turret.DrawPos;
-            return Mathf.Atan2(delta.z, delta.x);
-        }
-
-        private void AdvanceToward(float mapAngle)
+        public void AimAt(float mapAngle)
         {
             CompSpaceWeapon weapon = parent.TryGetComp<CompSpaceWeapon>();
             if (weapon != null ? !weapon.Operational

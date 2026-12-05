@@ -11,8 +11,7 @@ namespace DeltaV
         {
             return caster is Building_SpaceTurretGun turret
                 && turret.TryGetComp<CompSpaceWeapon>() is CompSpaceWeapon weapon
-                && weapon.GroundModeEnabled && weapon.Operational
-                && weapon.OwnerShip.EffectiveFireControlMode != ShipFireControlMode.Disabled
+                && weapon.GroundModeEnabled && weapon.HardwareOperational
                 && weapon.CooldownTicksLeft == 0
                 && weapon.MagazineAvailable(weapon.SelectMagazine())
                 && SpaceWeaponBallistics.HasBaseShotEnergy(weapon)

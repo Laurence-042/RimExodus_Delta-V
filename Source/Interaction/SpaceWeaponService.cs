@@ -54,7 +54,7 @@ namespace DeltaV
 
         internal void ApplyPowerRequest(CompPowerTrader power, CompSpaceWeapon weapon)
         {
-            if (power == null) return;
+            if (power == null || weapon?.GroundModeEnabled == true) return;
             float watts = weapon?.CombatPowerEnabled == true || power.Props.idlePowerDraw < 0f
                 ? power.Props.PowerConsumption : power.Props.idlePowerDraw;
             if (Mathf.Abs(power.powerOutputInt + watts) > .01f) power.PowerOutput = -watts;
@@ -75,7 +75,7 @@ namespace DeltaV
         {
             if (!ship.IsValid) return;
             foreach (var weapon in RegisteredWeapons(ship.Map))
-                if (weapon.OwnerShip.Identity == ship.Identity && (!set.HasValue
+                if (weapon.SpaceModeEnabled && weapon.OwnerShip.Identity == ship.Identity && (!set.HasValue
                     || weapon.salvoSet == set && weapon.GroupEnabled(changedMask))) SyncPowerRequest(weapon);
         }
 
@@ -317,7 +317,7 @@ namespace DeltaV
             int count = 0;
             foreach (Pawn pawn in map.mapPawns.FreeColonistsSpawned)
             {
-                if (SpaceWeaponManning.WeaponFor(pawn.CurJob) != null) count++;
+                if (SpaceWeaponManning.BattleStationFor(pawn.CurJob) != null) count++;
             }
             return count;
         }
@@ -329,7 +329,7 @@ namespace DeltaV
             var colonists = new List<Pawn>(map.mapPawns.FreeColonistsSpawned);
             foreach (Pawn pawn in colonists)
             {
-                CompSpaceWeapon weapon = SpaceWeaponManning.WeaponFor(pawn.CurJob);
+                CompSpaceWeapon weapon = SpaceWeaponManning.BattleStationFor(pawn.CurJob);
                 if (pawn.Faction != faction || weapon == null
                     || !ownerIds.Contains(weapon.OwnerShip.Identity)) continue;
                 released++;
@@ -339,7 +339,7 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// 玩家/NPC 共用炮手分配。全部可用武器都参与；激活组优先、同优先级内有可用
+        /// 玩家/NPC 共用太空炮手分配。激活组优先、同优先级内有可用
         /// 预留炮手者优先，再按 thingId 稳定排序。断电窗口不征用，恢复后事件补分配。
         /// </summary>
         internal int DispatchGunners(Map map, Faction faction, DriveSubject ownerId)
@@ -352,7 +352,7 @@ namespace DeltaV
             // 任一状态边沿都重走同一判定；先释放失效岗位，再用同一候选集补位。
             foreach (Pawn pawn in map.mapPawns.AllPawnsSpawned.ToList())
             {
-                CompSpaceWeapon assigned = SpaceWeaponManning.WeaponFor(pawn.CurJob);
+                CompSpaceWeapon assigned = SpaceWeaponManning.BattleStationFor(pawn.CurJob);
                 if (pawn.Faction != faction || assigned == null
                     || !ownerIds.Contains(assigned.OwnerShip.Identity)) continue;
                 if (CanStaff(assigned, map, faction, ownerIds, alreadyAssigned: true)) continue;
@@ -387,7 +387,7 @@ namespace DeltaV
             HashSet<DriveSubject> ownerIds, bool alreadyAssigned)
         {
             // 自瞄只阻止征用新炮手，不取消已经下达的岗位（包括玩家右键操作）。
-            if (weapon?.parent == null || !weapon.parent.Spawned || weapon.parent.Destroyed
+            if (weapon?.SpaceModeEnabled != true || !weapon.parent.Spawned || weapon.parent.Destroyed
                 || weapon.parent.Map != map || weapon.parent.Faction != faction
                 || !ownerIds.Contains(weapon.OwnerShip.Identity) || weapon.Mannable == null
                 || !weapon.Armed || !alreadyAssigned && weapon.AutoAimEffective) return false;

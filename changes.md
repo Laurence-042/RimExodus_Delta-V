@@ -56,6 +56,13 @@ This file records player-visible changes in released versions and the near-term 
 
 ### 未发布 / Unreleased
 
+#### 用户反馈解决 / User feedback resolved
+
+@mikechu：反馈一个问题，不知道是不是我没找到正确的使用姿势，但是我在原版地面上发现迫击炮无法强制攻击了，炮弹上膛了，人就一直坐在那里，瞄准的扇形都出不来。开启了地面模式，没开点防，没动过角度设置。并且我disable这个模组之后就能用了。希望能有所帮助。
+
+- 修复原版迫击炮在地面模式下装弹、有人操作后仍无法强制攻击的问题。舰炮在地面模式下按原版炮塔逻辑索敌和开火，由炮塔自己的停火开关控制。舰船解除武装、停用武器组或下令停火时，地面炮手仍会留岗。
+  Fixed an issue that prevented a loaded, manned vanilla mortar from firing at a forced target in ground mode. Ground-mode ship turrets now acquire targets and fire using vanilla turret behavior and obey their own hold-fire toggle. Ground gunners stay at their posts when the ship is disarmed, their weapon group is disabled, or the ship is ordered to hold fire.
+
 ### 0.2.0 — 2026-12-05
 
 #### 核心开发路线进度 / Core development progress

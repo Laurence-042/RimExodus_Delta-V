@@ -93,21 +93,8 @@ namespace DeltaV
     {
         public static bool Prefix(Building_Turret ___parentTurret)
         {
-            CompSpaceWeaponTraverse traverse =
-                (___parentTurret as ThingWithComps)?.TryGetComp<CompSpaceWeaponTraverse>();
-            if (traverse == null) return true;
-            if (___parentTurret is Building_Turret generated
-                && AutoSpaceWeaponTurretBridge.IsAdapted(generated))
-            {
-                if (generated.TryGetComp<CompSpaceWeapon>()?.GroundModeEnabled == true) return true;
-                return false;
-            }
-            LocalTargetInfo target = ___parentTurret.CurrentTarget;
-            if (target.IsValid)
-            {
-                traverse.AimAtVanilla(CompSpaceWeaponTraverse.MapAngleTo(target, ___parentTurret));
-            }
-            return false;
+            return ___parentTurret.TryGetComp<CompSpaceWeapon>()?.SpaceModeEnabled != true
+                || ___parentTurret.TryGetComp<CompSpaceWeaponTraverse>() == null;
         }
     }
 
@@ -134,15 +121,7 @@ namespace DeltaV
                         adaptedTraverse.CurrentAngle);
                 return true;
             }
-            CompSpaceWeaponTraverse traverse = __instance.TryGetComp<CompSpaceWeaponTraverse>();
-            if (traverse == null || !__instance.CurrentTarget.IsValid) return true;
-            Verb verb = __instance.AttackVerb;
-            if (verb == null) return true;
-            float angle = CompSpaceWeaponTraverse.MapAngleTo(__instance.CurrentTarget, __instance);
-            traverse.AimAtVanilla(angle);
-            CompSpaceWeapon weapon = __instance.TryGetComp<CompSpaceWeapon>();
-            float tolerance = weapon?.fireDeviationDeg ?? traverse.TraverseProps.fireToleranceDeg;
-            return SpaceWeaponGeometry.WithinFireDeviation(angle, traverse.CurrentAngle, tolerance);
+            return true;
         }
     }
 

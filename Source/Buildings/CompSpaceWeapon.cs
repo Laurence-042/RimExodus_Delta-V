@@ -284,7 +284,8 @@ namespace DeltaV
             cooldownUntilTick = tick + interval;
         }
         public float ShotEnergy => WeaponProps.shotEnergy * (Tuning?.power ?? 1);
-        public int CooldownTicksLeft => Tuning?.RemainingTicks ?? Mathf.Max(0, cooldownUntilTick - Find.TickManager.TicksGame);
+        public int CooldownTicksLeft => Mathf.Max(Tuning?.RemainingTicks ?? 0,
+            cooldownUntilTick > 0 ? cooldownUntilTick - Find.TickManager.TicksGame : 0);
 
         public CompProperties_SpaceWeapon WeaponProps => (CompProperties_SpaceWeapon)props;
 
@@ -300,6 +301,8 @@ namespace DeltaV
             if (!WeaponProps.groundModeAvailable || engagementMode == mode) return false;
             engagementMode = mode;
             AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(this);
+            if (GroundModeEnabled && parent.Spawned) Component<CompPowerTrader>()?.SetUpPowerVars();
+            else SyncPowerRequest();
             Universe?.Weapons?.NotifyWeaponModeChanged(this);
             return true;
         }
@@ -375,7 +378,9 @@ namespace DeltaV
         internal bool CombatPowerEnabled => Armed && GroupActive;
 
         /// <summary>转向和射击共用的硬件启用口径；弹药、冷却、射界与武器组另行判定。</summary>
-        public bool Operational => CombatPowerEnabled && HasFireControl
+        public bool Operational => CombatPowerEnabled && HardwareOperational;
+
+        internal bool HardwareOperational => HasFireControl
             && parent.TryGetComp<CompFlickable>() is not { SwitchIsOn: false }
             && Component<CompPowerTrader>() is not { PowerOn: false };
 
@@ -481,11 +486,11 @@ namespace DeltaV
             Universe?.Weapons?.QueuePower(this);
             int ownerId = SpaceWeaponGeometry.OwnerIdOf(parent);
             CompDeltaVPilotConsole primary = ShipRegistry.MainConsoleForOwner(parent.Map, ownerId);
-            bool modeChanged = primary?.operationalMode == ShipOperationalMode.Ground
+            bool modeChanged = !respawningAfterLoad && primary?.operationalMode == ShipOperationalMode.Ground
                 && SetEngagementMode(SpaceWeaponEngagementMode.Ground);
             if (!modeChanged && SpaceModeEnabled && parent is Building_Turret turret
                 && AutoSpaceWeaponTurretBridge.IsAdapted(turret))
-                AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(this);
+                AutoSpaceWeaponTurretBridge.NotifyEngagementModeChanged(this, changingMode: false);
             if (respawningAfterLoad) return;
             Universe?.Controls?.NotifyGunnerAvailabilityChanged(parent.Map);
         }

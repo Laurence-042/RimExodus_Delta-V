@@ -172,7 +172,7 @@ namespace DeltaV
     {
         private static void Postfix(JobDriver __instance)
         {
-            CompSpaceWeapon weapon = SpaceWeaponManning.WeaponFor(__instance.job);
+            CompSpaceWeapon weapon = SpaceWeaponManning.BattleStationFor(__instance.job);
             if (weapon == null) return;
             ShipControlService.NotifyGunnerChange(weapon.parent.Map ?? __instance.pawn?.Map);
         }
@@ -201,7 +201,9 @@ namespace DeltaV
 
         private static bool Prefix(Thing __0, ref bool __result)
         {
-            if (__0.TryGetComp<CompSpaceWeapon>() == null) return true;
+            CompSpaceWeapon weapon = __0.TryGetComp<CompSpaceWeapon>();
+            if (weapon == null || weapon.GroundModeEnabled && __0 is Building_TurretGun gun
+                && gun.gun?.TryGetComp<CompChangeableProjectile>() != null) return true;
             __result = false;
             return false;
         }

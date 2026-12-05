@@ -32,7 +32,7 @@ namespace DeltaV
 
             WorkTags required = weapon.Mannable.Props.manWorkType;
             if (required != WorkTags.None && pawn.WorkTagIsDisabled(required)) return false;
-            if (pawn.jobs == null || WeaponFor(pawn.CurJob) != null
+            if (pawn.jobs == null || pawn.CurJob?.def == JobDefOf.ManTurret
                 || pawn.CurJob?.playerForced == true || pawn.jobs.jobQueue.AnyPlayerForced)
             {
                 return false;
@@ -43,17 +43,22 @@ namespace DeltaV
 
         internal static CompSpaceWeapon WeaponFor(Job job)
         {
-            return job?.def == JobDefOf.ManTurret
+            return job != null && job.def == JobDefOf.ManTurret
                 ? job.targetA.Thing?.TryGetComp<CompSpaceWeapon>() : null;
         }
 
-        // 仅替换炮塔 Tick 的开火门禁；不能让 MannedNow 假报有人而 ManningPawn 仍为空。
+        internal static CompSpaceWeapon BattleStationFor(Job job)
+        {
+            var weapon = WeaponFor(job);
+            return weapon?.SpaceModeEnabled == true ? weapon : null;
+        }
+
+        // 原版 Tick 只在自有地面舰炮有有效自瞄时允许空岗继续预热。
         internal static bool CanFire(CompMannable mannable)
         {
-            CompSpaceWeapon weapon = mannable.parent.TryGetComp<CompSpaceWeapon>();
-            if (weapon == null) return mannable.MannedNow;
-            return weapon.Operational
-                && weapon.OwnerShip.EffectiveFireControlMode != ShipFireControlMode.Disabled;
+            return mannable.MannedNow
+                || mannable.parent is Building_SpaceTurretGun turret
+                && turret.TryGetComp<CompSpaceWeapon>() is { GroundModeEnabled: true, AutoAimEffective: true };
         }
 
         internal static void DrawInteractionCells(ThingDef def, IntVec3 center, Rot4 rotation, Thing thing)
@@ -101,7 +106,7 @@ namespace DeltaV
         // 只过滤绘制读取，绝不修改 Job.targetA；后续排队命令仍由原版连线。
         internal static bool HasSelectionLine(Job job)
         {
-            return WeaponFor(job) == null && job.targetA.IsValid;
+            return BattleStationFor(job) == null && job.targetA.IsValid;
         }
     }
 }

@@ -88,10 +88,6 @@ namespace DeltaV
             AccessTools.FieldRefAccess<Building_TurretGun, LocalTargetInfo>("currentTargetInt");
         private static readonly AccessTools.FieldRef<Building_Turret, LocalTargetInfo> ForcedTarget =
             AccessTools.FieldRefAccess<Building_Turret, LocalTargetInfo>("forcedTarget");
-        private static readonly AccessTools.FieldRef<CompSpaceWeaponTraverse, float> TraverseAngle =
-            AccessTools.FieldRefAccess<CompSpaceWeaponTraverse, float>("currentAngle");
-        private static readonly AccessTools.FieldRef<CompSpaceWeaponTraverse, int> TraverseTick =
-            AccessTools.FieldRefAccess<CompSpaceWeaponTraverse, int>("rotationTick");
         private static readonly Dictionary<Type, FieldInfo> NativeCooldownFields =
             new Dictionary<Type, FieldInfo>();
         private static readonly Dictionary<Type, FieldInfo> NativeTopFields =
@@ -433,53 +429,45 @@ namespace DeltaV
             GenDraw.DrawLineBetween(start3, end3, warmupIndicatorCore, .10f);
         }
 
-        public static void NotifyEngagementModeChanged(CompSpaceWeapon weapon)
+        public static void NotifyEngagementModeChanged(CompSpaceWeapon weapon, bool changingMode = true)
         {
-            if (weapon?.parent is Building_SpaceTurretGun native)
-            {
-                native.NotifyEngagementModeChanged();
-                return;
-            }
-            if (weapon?.parent is not Building_Turret turret || !IsAdapted(turret)) return;
+            if (weapon?.parent is not Building_Turret turret
+                || turret is not Building_SpaceTurretGun && !IsAdapted(turret)) return;
 
+            Verb verb = turret is Building_TurretGun { gun: null } ? null : turret.AttackVerb;
+            if (IsNativeAdapted(turret.def))
+                weapon.Universe?.Projectiles.CancelNativeFire(verb, weapon);
+            bool wasBursting = verb?.state == VerbState.Bursting;
+            if (verb != null && verb.state != VerbState.Idle)
+            {
+                // Reset also clears the source turret's BurstComplete callback.
+                var onComplete = verb.castCompleteCallback;
+                verb.Reset();
+                verb.castCompleteCallback = onComplete;
+            }
             if (turret is not Building_TurretGun gun)
             {
-                if (weapon.GroundModeEnabled) turret.AttackVerb?.Reset();
+                if (turret.ForcedTarget.IsValid || turret.CurrentTarget.IsValid)
+                    turret.OrderAttack(LocalTargetInfo.Invalid);
                 return;
             }
 
-            int now = Find.TickManager.TicksGame;
-            if (weapon.GroundModeEnabled)
-            {
-                BurstCooldown(gun) = weapon.Tuning != null
-                    ? weapon.CooldownTicksLeft
-                    : Math.Max(BurstCooldown(gun), weapon.CooldownTicksLeft);
-                CurrentTarget(gun) = LocalTargetInfo.Invalid;
-                BurstWarmup(gun) = 0;
-                return;
-            }
-
-            if (turret.TryGetComp<CompSpaceWeaponTraverse>() is { } traverse)
-            {
-                TraverseAngle(traverse) = SpaceTransform.WrapAngle(
-                    (90f - gun.Top.CurRotation) * Mathf.Deg2Rad);
-                TraverseTick(traverse) = -1;
-            }
-            int cooldown = Math.Max(1, Math.Max(BurstCooldown(gun), weapon.CooldownTicksLeft));
-            Verb attackVerb = gun.AttackVerb;
-            if (attackVerb?.state == VerbState.Bursting)
-            {
-                cooldown = Math.Max(cooldown,
-                    gun.def.building.turretBurstCooldownTime.SecondsToTicks());
-                attackVerb.Reset();
-            }
-            if (weapon.Tuning != null)
-                weapon.Tuning.CommitShot(0f, cooldown);
-            else
-                weapon.cooldownUntilTick = Math.Max(weapon.cooldownUntilTick, now + cooldown);
-            gun.OrderAttack(LocalTargetInfo.Invalid);
+            int cooldown = weapon.CooldownTicksLeft;
+            if (weapon.SpaceModeEnabled || IsNativeAdapted(turret.def))
+                cooldown = Math.Max(cooldown, BurstCooldown(gun));
+            if (wasBursting)
+                cooldown = Math.Max(cooldown, gun.def.building.turretBurstCooldownTime.SecondsToTicks());
+            ForcedTarget(gun) = LocalTargetInfo.Invalid;
             CurrentTarget(gun) = LocalTargetInfo.Invalid;
             BurstWarmup(gun) = 0;
+            if (weapon.GroundModeEnabled)
+            {
+                BurstCooldown(gun) = Math.Max(1, cooldown);
+                return;
+            }
+            if (changingMode)
+                turret.TryGetComp<CompSpaceWeaponTraverse>()?.TakeOverHeading(gun.Top);
+            weapon.cooldownUntilTick = Find.TickManager.TicksGame + Math.Max(1, cooldown);
         }
     }
 }

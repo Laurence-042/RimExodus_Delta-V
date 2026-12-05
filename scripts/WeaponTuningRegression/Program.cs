@@ -21,6 +21,8 @@ internal static partial class Program
     {
         AssemblyLoadContext.Default.Resolving += (_, name) => {
             string path = Path.Combine(args[0], name.Name + ".dll");
+            if (name.Name == "0Harmony" && !File.Exists(path))
+                path = Path.GetFullPath(Path.Combine(args[0], "../../workshop/content/294100/2009463077/1.7/Assemblies/0Harmony.dll"));
             return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
         };
         try {
@@ -342,11 +344,10 @@ internal static partial class Program
             var power = body.GetComp<CompPowerTrader>();
             ticks.SetValue(Find.TickManager, 1);
             traverse.AimAt(1f);
-            ticks.SetValue(Find.TickManager, 2);
-            traverse.AimAtVanilla(1f);
-            Check(traverse.CurrentAngle == 0f, "unpowered manual and vanilla aiming preserve turret heading");
+            Check(traverse.CurrentAngle == 0f, "unpowered space aiming preserves turret heading");
             powered.SetValue(power, true);
-            traverse.AimAtVanilla(1f);
+            ticks.SetValue(Find.TickManager, 2);
+            traverse.AimAt(1f);
             Check(traverse.CurrentAngle > 0f, "power restoration resumes turning without waiting for a new target");
             float stopped = traverse.CurrentAngle;
             powered.SetValue(power, false);

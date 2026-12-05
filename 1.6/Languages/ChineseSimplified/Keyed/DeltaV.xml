@@ -401,10 +401,10 @@
   <DeltaV_FireControlManual>手动集火</DeltaV_FireControlManual>
   <DeltaV_ManualFireStandard>常规</DeltaV_ManualFireStandard>
   <DeltaV_ManualFirePrecisionStrike>精确打击</DeltaV_ManualFirePrecisionStrike>
-  <DeltaV_PanelFireControlTip>武装启用后选择自动、手动集火或停火。手动集火下拉可选常规或精确打击；精确打击会在鼠标指定距离尝试命中非太空地形。手动时左键射击主套激活组，右键射击副套激活组。停火仍保持武装、供电和炮手岗位，但停止所有武器，包括点防和持续工具；武器组设置不变。人员与 EVA 也支持自动火控。</DeltaV_PanelFireControlTip>
+  <DeltaV_PanelFireControlTip>武装启用后选择自动、手动集火或停火。手动集火下拉可选常规或精确打击；精确打击会在鼠标指定距离尝试命中非太空地形。手动时左键射击主套激活组，右键射击副套激活组。舰船停火会停止太空武器、点防和持续工具，保留武装、供电、岗位和分组。地面炮可在炮塔上单独停火。人员与 EVA 也支持自动火控。</DeltaV_PanelFireControlTip>
   <DeltaV_PanelAutoManeuver>自动战斗机动：{0}</DeltaV_PanelAutoManeuver>
   <DeltaV_PanelAutoManeuverTip>自动围绕敌对飞船选择战斗站位。开启时替换现有自动驾驶任务（包括对接或航点制导），但保留对接计划；驾驶键可接管手操。读档后此开关复位。</DeltaV_PanelAutoManeuverTip>
-  <DeltaV_PanelWeaponGroupTip>{0}套 第 {1} 组。点击切换该组是否激活；只有激活组会被射击，人手不足时也会优先分配炮手。</DeltaV_PanelWeaponGroupTip>
+  <DeltaV_PanelWeaponGroupTip>{0}套 第 {1} 组。点击切换该组的太空射击。人手不足时，激活组优先分配炮手。</DeltaV_PanelWeaponGroupTip>
   <DeltaV_WeaponSetMain>主</DeltaV_WeaponSetMain>
   <DeltaV_WeaponSetSecondary>副</DeltaV_WeaponSetSecondary>
   <DeltaV_PanelCombat>战斗</DeltaV_PanelCombat>
@@ -412,11 +412,11 @@
   <DeltaV_PanelWeaponsDisarmedState>已解除武装</DeltaV_PanelWeaponsDisarmedState>
   <DeltaV_PanelAdvancedCombatOptions>高级战斗选项</DeltaV_PanelAdvancedCombatOptions>
   <DeltaV_PanelWeaponsArm>启用武装</DeltaV_PanelWeaponsArm>
-  <DeltaV_PanelWeaponsArmTip>启用本船武装并按预留与激活组自动分配炮手。只有已启用武装、有供电且具备炮手或自瞄火控的武器才会待机耗电、转动和射击。</DeltaV_PanelWeaponsArmTip>
+  <DeltaV_PanelWeaponsArmTip>启用本船太空武器，按预留人选和激活组分配太空炮手。地面模式炮塔由本炮控制。</DeltaV_PanelWeaponsArmTip>
   <DeltaV_PanelGunnersReassign>重新分配炮手</DeltaV_PanelGunnersReassign>
   <DeltaV_PanelGunnersReassignTip>解除并重新分配本船炮手岗位；人手不足时优先激活武器组。</DeltaV_PanelGunnersReassignTip>
   <DeltaV_PanelWeaponsDisarm>解除武装</DeltaV_PanelWeaponsDisarm>
-  <DeltaV_PanelWeaponsDisarmTip>停止本船武器、切断待机耗电并释放炮手；保留火控模式与武器组设置。</DeltaV_PanelWeaponsDisarmTip>
+  <DeltaV_PanelWeaponsDisarmTip>停止本船太空武器，切回空闲功耗并撤下太空炮手。地面炮继续工作。火控模式与分组设置保留。</DeltaV_PanelWeaponsDisarmTip>
   <DeltaV_WeaponsArmed>武装已启用，{0} 名炮手就位。</DeltaV_WeaponsArmed>
   <DeltaV_GunnersReassigned>已重新分配炮手，{0} 人就位。</DeltaV_GunnersReassigned>
   <DeltaV_WeaponsDisarmed>武装已解除，{0} 名炮手返回正常工作。</DeltaV_WeaponsDisarmed>
@@ -428,7 +428,7 @@
   <DeltaV_BattleStationsOn>{0} 名炮手已进入战斗位置。</DeltaV_BattleStationsOn>
   <DeltaV_BattleStationsOff>已退出战斗位置，{0} 名炮手返回原工作。</DeltaV_BattleStationsOff>
   <DeltaV_WeaponGroupGizmo>武器组：{0}{1}</DeltaV_WeaponGroupGizmo>
-  <DeltaV_WeaponGroupGizmoTip>为这件武器选择主武器组或副武器组，以及组号（1–6）。在左侧面板中启用对应组后即可使用。</DeltaV_WeaponGroupGizmoTip>
+  <DeltaV_WeaponGroupGizmoTip>为这件武器选择主武器组或副武器组，以及组号（1–6）。武器组控制太空模式下的射击。</DeltaV_WeaponGroupGizmoTip>
   <DeltaV_WeaponGroupMenuTitle>武器组指派</DeltaV_WeaponGroupMenuTitle>
   <DeltaV_WeaponGroupEntry>{0} · 第 {1} 组</DeltaV_WeaponGroupEntry>
   <DeltaV_WeaponPdgizmo>点防御</DeltaV_WeaponPdgizmo>
@@ -458,7 +458,7 @@
   <DeltaV_StatRange>太空射程（格）</DeltaV_StatRange>
   <DeltaV_StatMinRange>太空最小射程（格）</DeltaV_StatMinRange>
   <DeltaV_GroundMode>地面模式</DeltaV_GroundMode>
-  <DeltaV_GroundModeTip>开启后，只攻击当前地图上的目标；关闭后，攻击太空中的其他飞船。点防武器仍会拦截来袭弹体。</DeltaV_GroundModeTip>
+  <DeltaV_GroundModeTip>开启后，炮塔独立攻击同图敌人，可在炮塔上强制攻击或停火。关闭后由舰船火控指挥太空射击。</DeltaV_GroundModeTip>
   <DeltaV_StatAttachmentSlots>插件槽位</DeltaV_StatAttachmentSlots>
   <DeltaV_StatAmmoPerShot>每发弹药消耗</DeltaV_StatAmmoPerShot>
   <DeltaV_StatArmorPenetrationScale>护甲穿透倍率</DeltaV_StatArmorPenetrationScale>

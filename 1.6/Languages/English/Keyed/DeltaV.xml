@@ -401,10 +401,10 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_FireControlManual>Manual focus fire</DeltaV_FireControlManual>
   <DeltaV_ManualFireStandard>Standard</DeltaV_ManualFireStandard>
   <DeltaV_ManualFirePrecisionStrike>Precision strike</DeltaV_ManualFirePrecisionStrike>
-  <DeltaV_PanelFireControlTip>Once weapons are armed, choose automatic, manual focus fire, or hold fire. The manual dropdown selects standard fire or precision strike; precision strike attempts to hit non-space terrain at the mouse-designated distance. Manual uses LMB for active main groups and RMB for active secondary groups. Hold fire keeps weapons armed, powered, and staffed but stops all weapons, including point defense and continuous tools. Weapon groups stay unchanged. Personnel and EVA support automatic fire control.</DeltaV_PanelFireControlTip>
+  <DeltaV_PanelFireControlTip>Once weapons are armed, choose automatic, manual focus fire, or hold fire. The manual dropdown selects standard fire or precision strike; precision strike attempts to hit non-space terrain at the mouse-designated distance. Manual uses LMB for active main groups and RMB for active secondary groups. Ship hold fire stops space weapons, point defense and continuous tools while keeping power, crew and groups assigned. Ground turrets have their own hold-fire command. Personnel and EVA support automatic fire control.</DeltaV_PanelFireControlTip>
   <DeltaV_PanelAutoManeuver>Auto combat maneuver: {0}</DeltaV_PanelAutoManeuver>
   <DeltaV_PanelAutoManeuverTip>Orbit a hostile ship using automatic combat positioning. Enabling replaces the current autopilot task, including docking or waypoint guidance, but keeps the docking plan. A flight key takes manual control. This setting resets after loading.</DeltaV_PanelAutoManeuverTip>
-  <DeltaV_PanelWeaponGroupTip>{0} set, group {1}. Click to toggle whether this group is active. Only active groups fire, and they receive gunner priority when crew is short.</DeltaV_PanelWeaponGroupTip>
+  <DeltaV_PanelWeaponGroupTip>{0} set, group {1}. Toggle this group's space fire. Active groups receive gunner priority when crew is short.</DeltaV_PanelWeaponGroupTip>
   <DeltaV_WeaponSetMain>Main</DeltaV_WeaponSetMain>
   <DeltaV_WeaponSetSecondary>Secondary</DeltaV_WeaponSetSecondary>
   <DeltaV_PanelCombat>Combat</DeltaV_PanelCombat>
@@ -412,11 +412,11 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_PanelWeaponsDisarmedState>Disarmed</DeltaV_PanelWeaponsDisarmedState>
   <DeltaV_PanelAdvancedCombatOptions>Advanced combat options</DeltaV_PanelAdvancedCombatOptions>
   <DeltaV_PanelWeaponsArm>Arm weapons</DeltaV_PanelWeaponsArm>
-  <DeltaV_PanelWeaponsArmTip>Arms this ship and automatically assigns gunners by reservation and active-group priority. Only an armed, powered weapon with a gunner or auto-aim fire control draws standby power, traverses, and fires.</DeltaV_PanelWeaponsArmTip>
+  <DeltaV_PanelWeaponsArmTip>Arms space weapons and assigns their gunners by reservation and active-group priority. Ground-mode turrets operate independently.</DeltaV_PanelWeaponsArmTip>
   <DeltaV_PanelGunnersReassign>Reassign gunners</DeltaV_PanelGunnersReassign>
   <DeltaV_PanelGunnersReassignTip>Releases and reassigns this ship's gunner posts; active weapon groups receive priority when crew is short.</DeltaV_PanelGunnersReassignTip>
   <DeltaV_PanelWeaponsDisarm>Disarm</DeltaV_PanelWeaponsDisarm>
-  <DeltaV_PanelWeaponsDisarmTip>Stops this ship's weapons, removes their standby load, and releases gunners. Fire-control mode and weapon groups are preserved.</DeltaV_PanelWeaponsDisarmTip>
+  <DeltaV_PanelWeaponsDisarmTip>Stops space weapons, returns them to idle power and releases their gunners. Ground turrets continue to operate. Fire-control mode and weapon groups are preserved.</DeltaV_PanelWeaponsDisarmTip>
   <DeltaV_WeaponsArmed>Weapons armed; {0} gunner(s) assigned.</DeltaV_WeaponsArmed>
   <DeltaV_GunnersReassigned>Gunners reassigned; {0} post(s) manned.</DeltaV_GunnersReassigned>
   <DeltaV_WeaponsDisarmed>Weapons disarmed; {0} gunner(s) returned to normal work.</DeltaV_WeaponsDisarmed>
@@ -428,7 +428,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_BattleStationsOn>{0} gunners manned battle stations.</DeltaV_BattleStationsOn>
   <DeltaV_BattleStationsOff>Battle stations released; {0} gunners return to work.</DeltaV_BattleStationsOff>
   <DeltaV_WeaponGroupGizmo>Weapon group: {0} {1}</DeltaV_WeaponGroupGizmo>
-  <DeltaV_WeaponGroupGizmoTip>Opens a menu to assign this weapon's salvo set and group (Main/Secondary 1-6). Activation is toggled per group on the left panel.</DeltaV_WeaponGroupGizmoTip>
+  <DeltaV_WeaponGroupGizmoTip>Opens a menu to assign this weapon's salvo set and group (Main/Secondary 1-6). Group activation controls firing in space mode.</DeltaV_WeaponGroupGizmoTip>
   <DeltaV_WeaponGroupMenuTitle>Assign weapon group</DeltaV_WeaponGroupMenuTitle>
   <DeltaV_WeaponGroupEntry>{0} set · group {1}</DeltaV_WeaponGroupEntry>
   <DeltaV_WeaponPdgizmo>Point defense</DeltaV_WeaponPdgizmo>
@@ -458,7 +458,7 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_StatRange>Space range (cells)</DeltaV_StatRange>
   <DeltaV_StatMinRange>Minimum space range (cells)</DeltaV_StatMinRange>
   <DeltaV_GroundMode>Ground mode</DeltaV_GroundMode>
-  <DeltaV_GroundModeTip>When enabled, the vanilla turret attacks targets on this map only. When disabled, it fires across space containers; point-defense mode can still intercept incoming projectiles.</DeltaV_GroundModeTip>
+  <DeltaV_GroundModeTip>In ground mode the turret attacks hostiles on its own map. Use the turret’s commands to force a target or hold fire. Switch ground mode off for ship-controlled space fire.</DeltaV_GroundModeTip>
   <DeltaV_StatAttachmentSlots>Attachment slots</DeltaV_StatAttachmentSlots>
   <DeltaV_StatAmmoPerShot>Ammunition per shot</DeltaV_StatAmmoPerShot>
   <DeltaV_StatArmorPenetrationScale>Armor penetration multiplier</DeltaV_StatArmorPenetrationScale>

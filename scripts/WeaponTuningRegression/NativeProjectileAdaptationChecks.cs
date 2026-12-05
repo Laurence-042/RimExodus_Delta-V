@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using DeltaV;
 using RimWorld;
 using UnityEngine;
@@ -16,8 +18,30 @@ internal static partial class Program
         public bool OwnsCommit(SpaceWeaponShot shot) => true;
     }
 
+    private sealed class GroundTestTurret : Building_SpaceTurretGun
+    {
+        public override Verb AttackVerb { get; } = new Verb_SpaceTurretGround();
+        public int Warmup => burstWarmupTicksLeft;
+        public void SetTarget(LocalTargetInfo target) => forcedTarget = target;
+    }
+
+    private sealed class AdaptedTestTurret : Building_TurretGun
+    {
+        public override Verb AttackVerb { get; } = new Verb_Shoot();
+        public void StartTestBurst(Thing target)
+        {
+            forcedTarget = currentTargetInt = target;
+            burstWarmupTicksLeft = 12;
+            AttackVerb.state = VerbState.Bursting;
+        }
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "holdFire")]
+    private static extern ref bool HoldFire(Building_TurretGun turret);
+
     static void RunNativeProjectileAdaptationChecks(string repo)
     {
+        CheckTurretManning();
         string nativeService = File.ReadAllText(Path.Combine(repo,
             "Source/Interaction/SpaceProjectileService.Native.cs"));
         string nativePatch = File.ReadAllText(Path.Combine(repo,
@@ -343,6 +367,186 @@ internal static partial class Program
             && !AutoSpaceWeaponPolicy.Enabled(AutoSpaceWeaponModPolicy.Recommended,
                 AutoSpaceWeaponOverride.Inherit, true, AutoSpaceWeaponWarning.CustomFlight, false),
             "recommended policy accepts replayable custom verbs and impacts but rejects unpreserved custom flight ticks");
+    }
+
+    private static void CheckTurretManning()
+    {
+        var canFire = typeof(CompSpaceWeapon).Assembly.GetType("DeltaV.SpaceWeaponManning", true)
+            .GetMethod("CanFire", BindingFlags.Static | BindingFlags.NonPublic)
+            .CreateDelegate<Func<CompMannable, bool>>();
+        Game previous = Current.Game;
+        try
+        {
+            Current.Game = (Game)RuntimeHelpers.GetUninitializedObject(typeof(Game));
+            Current.Game.tickManager = (TickManager)RuntimeHelpers.GetUninitializedObject(typeof(TickManager));
+            Current.Game.components = new List<GameComponent>();
+            typeof(Game).GetField("maps", PrivateInstance).SetValue(Current.Game,
+                new List<Map> { (Map)RuntimeHelpers.GetUninitializedObject(typeof(Map)) });
+            var gunner = new Pawn();
+            gunner.mindState = new Verse.AI.Pawn_MindState(gunner);
+            SetSpawned(gunner, true);
+
+            var mortar = new AdaptedTestTurret();
+            var shipGun = new GroundTestTurret();
+            foreach (Building_TurretGun turret in new Building_TurretGun[] { mortar, shipGun })
+            {
+                turret.def = new ThingDef { thingClass = turret.GetType(), comps = new() {
+                    new CompProperties_Mannable(), new CompProperties_SpaceWeapon {
+                        groundModeAvailable = true, defaultEngagementMode = SpaceWeaponEngagementMode.Ground
+                    }
+                } };
+                if (turret == shipGun)
+                {
+                    turret.def.comps.Add(new CompProperties_SpaceShuttle());
+                    turret.def.comps.Add(new CompProperties_SpaceWeaponTraverse());
+                    turret.def.comps.Add(new CompProperties_Power { compClass = typeof(CompPowerTrader) });
+                }
+                turret.InitializeComps();
+            }
+            mortar.def.modExtensions = new() { new DefModExtension_AutoSpaceWeaponResolved {
+                mode = AutoSpaceWeaponMode.NativeProjectile } };
+            var station = mortar.GetComp<CompMannable>();
+            station.ManForATick(gunner);
+            Check(canFire(station), "manned adapted ground mortar needs no ship to advance vanilla warmup");
+            typeof(TickManager).GetField("ticksGameInt", PrivateInstance).SetValue(Find.TickManager, 2);
+            Check(!canFire(station), "adapted ground mortar stops when vanilla manning expires");
+
+            station = shipGun.GetComp<CompMannable>();
+            var weapon = shipGun.GetComp<CompSpaceWeapon>();
+            Check(!canFire(station), "unmanned ground ship turret without auto-aim waits for a gunner");
+            weapon.WeaponProps.intrinsicAimSkill = 10;
+            Check(canFire(station) && station.ManningPawn == null,
+                "effective ground auto-aim passes the ship turret tick without inventing a gunner");
+            weapon.engagementMode = SpaceWeaponEngagementMode.Space;
+            Check(!canFire(station), "space mode cannot use ground auto-aim to bypass the vanilla manning check");
+            mortar.GetComp<CompSpaceWeapon>().WeaponProps.intrinsicAimSkill = 10;
+            Check(!canFire(mortar.GetComp<CompMannable>()), "auto-aim cannot bypass manning on an adapted turret");
+
+            CheckGroundModeFiring(shipGun);
+            CheckNativeModeChange(mortar, shipGun);
+        }
+        finally { Current.Game = previous; }
+    }
+
+    private static void CheckGroundModeFiring(GroundTestTurret turret)
+    {
+        Map map = Find.Maps[0];
+        map.components = new List<MapComponent>();
+        map.info = new MapInfo { Size = new IntVec3(48, 1, 12) };
+        map.cellIndices = new CellIndices(map);
+        map.events = new MapEvents(map);
+        map.attackTargetsCache = new Verse.AI.AttackTargetsCache(map);
+        map.edificeGrid = new EdificeGrid(map);
+        map.thingGrid = new ThingGrid(map);
+        map.coverGrid = new CoverGrid(map);
+        map.gasGrid = new GasGrid(map);
+        map.fogGrid = new FogGrid(map);
+        map.weatherManager = new WeatherManager(map) { curWeather = new WeatherDef() };
+        var player = (Faction)RuntimeHelpers.GetUninitializedObject(typeof(Faction));
+        player.def = new FactionDef { isPlayer = true };
+        Current.Game.InitData = new GameInitData { playerFaction = player };
+        typeof(Thing).GetField("factionInt", PrivateInstance).SetValue(turret, player);
+        turret.Position = new IntVec3(4, 0, 5);
+        SetSpawned(turret, true);
+        turret.def.building = new BuildingProperties { playTargetAcquiredSound = false,
+            turretBurstWarmupTime = new FloatRange(1f) };
+        turret.gun = new ThingWithComps { def = new ThingDef() };
+        StatDefOf.RangedWeapon_RangeMultiplier ??= new StatDef { defaultBaseValue = 1f };
+        var verb = turret.AttackVerb;
+        verb.caster = turret;
+        verb.verbTracker = new VerbTracker(new CompEquippable { parent = (ThingWithComps)turret.gun });
+        verb.verbProps = new VerbProperties { range = 37f, minRange = 17f,
+            defaultProjectile = new ThingDef { projectile = new ProjectileProperties { damageDef = new DamageDef() } } };
+        var weapon = turret.GetComp<CompSpaceWeapon>();
+        weapon.engagementMode = SpaceWeaponEngagementMode.Ground;
+        var power = turret.GetComp<CompPowerTrader>();
+        Check(!verb.Available(), "an unpowered ground turret cannot fire");
+        typeof(CompPowerTrader).GetField("powerOnInt", PrivateInstance).SetValue(power, true);
+        var ship = weapon.OwnerShip;
+        ship.Combat.fireControlMode = ShipFireControlMode.Disabled;
+        ship.Combat.SetWeaponGroupMask(weapon.salvoSet, 0);
+        ship.Combat.weaponsArmed = true;
+        Check(ship.IsValid && weapon.Armed && !weapon.GroupActive && verb.Available(),
+            "ship hold fire and disabled groups leave the ground Verb available");
+        ship.Combat.weaponsArmed = false;
+        Check(!weapon.Armed && verb.Available(), "disarming the ship leaves the ground Verb available");
+        weapon.WeaponProps.shotEnergy = 1f;
+        Check(!verb.Available(), "a ground weapon still needs its per-shot energy");
+        weapon.WeaponProps.shotEnergy = 0f;
+        Check(Patch_TurretTop_SpaceWeaponTraverse.Prefix(turret)
+            && Patch_BuildingTurretGun_SpaceWeaponAlignment.Prefix(turret),
+            "vanilla ground rotation and burst start bypass space angle controls");
+
+        var hostile = new Faction { def = new FactionDef() };
+        typeof(Faction).GetField("relations", PrivateInstance).SetValue(player,
+            new List<FactionRelation> { new FactionRelation(hostile, FactionRelationKind.Hostile) });
+        var enemy = new Building_TurretGun { def = new ThingDef { building = new BuildingProperties() },
+            Position = new IntVec3(32, 0, 5) };
+        typeof(Thing).GetField("factionInt", PrivateInstance).SetValue(enemy, hostile);
+        SetSpawned(enemy, true);
+        var targets = (Dictionary<Faction, HashSet<Verse.AI.IAttackTarget>>)typeof(Verse.AI.AttackTargetsCache)
+            .GetField("targetsHostileToFaction", PrivateInstance).GetValue(map.attackTargetsCache);
+        targets.Add(player, new() { enemy });
+        turret.TryStartShootSomething(false);
+        Check(turret.CurrentTarget.Thing == enemy && turret.Warmup > 0,
+            "vanilla search acquires the hostile 28 cells away and starts warmup during ship hold fire");
+        HoldFire(turret) = true;
+        turret.TryStartShootSomething(false);
+        Check(!turret.CurrentTarget.IsValid && turret.Warmup == 0,
+            "the turret's own hold-fire order clears its aim and warmup");
+        HoldFire(turret) = false;
+        turret.SetTarget(enemy);
+        turret.TryStartShootSomething(false);
+        turret.Top.CurRotation = 35f;
+        JobDefOf.ManTurret ??= new JobDef();
+        var stationJob = new Verse.AI.Job { def = JobDefOf.ManTurret, targetA = turret };
+        var battleStation = typeof(CompSpaceWeapon).Assembly.GetType("DeltaV.SpaceWeaponManning")
+            .GetMethod("BattleStationFor", BindingFlags.NonPublic | BindingFlags.Static)
+            .CreateDelegate<Func<Verse.AI.Job, CompSpaceWeapon>>();
+        Check(battleStation(stationJob) == null, "ship disarm and reassignment skip a ground manning job");
+        weapon.cooldownUntilTick = Find.TickManager.TicksGame + 15;
+        Check(!verb.Available(), "ground fire observes the remaining hardware cooldown");
+        var setMode = typeof(CompSpaceWeapon).GetMethod("SetEngagementMode", PrivateInstance);
+        setMode.Invoke(weapon, new object[] { SpaceWeaponEngagementMode.Space });
+        Check(battleStation(stationJob) == weapon && !Patch_TurretTop_SpaceWeaponTraverse.Prefix(turret)
+            && Near(turret.GetComp<CompSpaceWeaponTraverse>().CurrentAngle, 55f * Mathf.Deg2Rad),
+            "space takes over the live barrel heading and the existing manning job");
+        Check(!turret.ForcedTarget.IsValid && !turret.CurrentTarget.IsValid && !verb.Available()
+            && turret.Warmup == 0 && weapon.CooldownTicksLeft == 15,
+            "entering space cancels ground targets and warmup and retains the remaining interval");
+        setMode.Invoke(weapon, new object[] { SpaceWeaponEngagementMode.Ground });
+        Check(weapon.CooldownTicksLeft == 15 && !turret.ForcedTarget.IsValid
+            && !turret.CurrentTarget.IsValid && !verb.Available(),
+            "returning to ground does not restore an old target or reset the cooldown");
+        map.fogGrid.Dispose();
+    }
+
+    private static void CheckNativeModeChange(AdaptedTestTurret mortar, Thing target)
+    {
+        SetSpawned(mortar, true);
+        mortar.def.building = new BuildingProperties { turretBurstCooldownTime = 2f };
+        mortar.gun = new ThingWithComps();
+        var weapon = mortar.GetComp<CompSpaceWeapon>();
+        weapon.engagementMode = SpaceWeaponEngagementMode.Space;
+        Verb verb = mortar.AttackVerb;
+        verb.verbProps = new VerbProperties();
+        Action burstComplete = () => { };
+        verb.castCompleteCallback = burstComplete;
+        mortar.StartTestBurst(target);
+        var universe = new UniverseManager(Current.Game);
+        Current.Game.components.Add(universe);
+        var projectiles = universe.Projectiles;
+        typeof(SpaceProjectileService).GetMethod("AuthorizeNativeFire", PrivateInstance).Invoke(projectiles,
+            new object[] { verb, weapon, mortar.Map, Vector2.right, 100f, Vector2.one, 30f, 120, -1f, default(SpaceDamageSource) });
+        var programming = typeof(SpaceProjectileService).GetMethod("TryGetNativeProgramming", PrivateInstance);
+        object[] query = { weapon, 0f, default(SpaceDamageSource) };
+        Check((bool)programming.Invoke(projectiles, query), "the source turret owns an active space firing order");
+        typeof(CompSpaceWeapon).GetMethod("SetEngagementMode", PrivateInstance)
+            .Invoke(weapon, new object[] { SpaceWeaponEngagementMode.Ground });
+        Check(!(bool)programming.Invoke(projectiles, query) && !mortar.CurrentTarget.IsValid
+            && !mortar.ForcedTarget.IsValid && verb.state == VerbState.Idle
+            && verb.castCompleteCallback == burstComplete,
+            "switching a native burst to ground removes space programming and protocol targets and preserves its cooldown callback");
     }
 
     private static bool DynamicPatchClassHasAutomaticAttribute(string source, string className)
