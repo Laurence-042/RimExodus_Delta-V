@@ -68,6 +68,66 @@ internal static partial class Program
             "a removed layer does not leave a reverse lookup or unregister its carrier");
     }
 
+    static void CheckShipMapLayerRenderOrder(UniverseManager universe)
+    {
+        using var odyssey = new FixtureOdyssey();
+        var host = FleetMap(universe, 88909);
+        var other = FleetMap(universe, 88907);
+        var earlier = FleetMap(universe, 88905);
+        var shuttle = FleetMap(universe, 88901);
+        AddTestHull(shuttle.map, Faction.OfPlayer, 88920);
+        ShipStructureChanges.Notify(shuttle.map);
+        var personnel = FleetMap(universe, 88902);
+        var pawn = (Pawn)Raw(typeof(Pawn));
+        pawn.def = TestBuildingDef("renderOrderPilot");
+        pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+        pawn.health = new Pawn_HealthTracker(pawn);
+        pawn.thingIDNumber = 88921;
+        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(personnel.map));
+        Set(typeof(ThingWithComps), pawn, "comps", new List<ThingComp> { new CompPawnFleetCommand { parent = pawn } });
+        personnel.SetPersonnel(pawn, null);
+        var roof = TestMap(88910);
+        host.SetRoofMap(roof);
+        var overlap = new IntVec3(1, 0, 3);
+        int index = host.map.cellIndices.CellToIndex(overlap);
+        var visible = host.map.terrainGrid.topGrid[0];
+        var vacuum = (TerrainDef)Raw(typeof(TerrainDef));
+        vacuum.defName = "renderOrderVoid";
+        vacuum.dontRender = true;
+        earlier.map.terrainGrid.topGrid[index] = visible;
+        other.map.terrainGrid.topGrid[index] = visible;
+        foreach (Map layer in new[] { host.map, roof, other.map, roof })
+        foreach (bool native in new[] { false, true, false })
+        {
+            var order = universe.ShellFrame;
+            var frame = universe.FrameOf(layer);
+            universe.UseNativeMapShellRendering = native;
+            order.Build(universe, frame, layer);
+            SpaceObject upperNeighbor = frame == host ? other : host;
+            Check(order.Host == layer && order.Native == native && order.BackgroundCount == 2
+                && order.Objects.SequenceEqual(new SpaceObject[] { earlier, upperNeighbor, shuttle, personnel }),
+                "both content modes rank ordinary ships below the focused layer and independently flying units above it");
+            Check(frame.map == (layer == roof ? host.map : layer), "the focus resolves its own structural map");
+            if (layer == roof)
+            {
+                host.map.terrainGrid.topGrid[index] = visible;
+                Check(ShellPicking.VisibleShellAtFramePoint(universe, layer, overlap.ToVector3Shifted()) == null,
+                    "an opaque host cell on the roof blocks both background ships");
+                host.map.terrainGrid.topGrid[index] = vacuum;
+                Check(ShellPicking.VisibleShellAtFramePoint(universe, layer, overlap.ToVector3Shifted()) == other,
+                    "a gap exposes the upper ordinary neighbor in either mode");
+                var origin = SpaceTransform.ShipLocalOrigin(layer);
+                var middle = new Vector3(origin.x, 0, origin.y);
+                host.map.terrainGrid.topGrid[layer.cellIndices.CellToIndex(middle.ToIntVec3())] = visible;
+                Check(ShellPicking.VisibleShellAtFramePoint(universe, layer, middle) == personnel,
+                    "a free-flying pawn in front of the host remains pickable over its hull");
+            }
+        }
+        universe.ShellFrame.Clear();
+        Check(universe.ShellFrame.Host == null && universe.ShellFrame.Objects.Count == 0,
+            "discarding a frame releases old layers and candidates");
+    }
+
     static bool SwitchRoofFixtureFocus(SpaceObject target)
     {
         Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(target.map);

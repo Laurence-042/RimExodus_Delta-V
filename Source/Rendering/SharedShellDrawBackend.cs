@@ -8,10 +8,15 @@ namespace DeltaV
     internal sealed class SharedShellDrawBackend : IShellDrawBackend
     {
         private readonly MapDrawBackend backend;
+        private readonly bool foreground;
         internal SharedShellDrawBackend(CameraEvent cameraEvent, string name)
-        { backend = new MapDrawBackend(cameraEvent == CameraEvent.AfterForwardAlpha, name); }
+        {
+            foreground = cameraEvent == CameraEvent.AfterForwardAlpha;
+            backend = new MapDrawBackend(foreground, name);
+        }
         public void EnsureAttached(Camera camera) => backend.Attach(camera);
         public void BeginFrame() => backend.BeginFrame();
+        public void BeginObject(int order) => backend.BeginObject(foreground ? -1 : order);
         public void DrawSorted(List<MapOverlayRenderer.OverlayCommand> commands)
         {
             ShellSurfaceLayer surface = (ShellSurfaceLayer)byte.MaxValue;

@@ -66,6 +66,8 @@ internal static partial class Program
         Type customShells = typeof(UniverseManager).Assembly.GetType("DeltaV.MapOverlayRenderer");
         MethodInfo collectShell = AccessTools.Method(customShells, "CollectShellCommands");
         MethodInfo drawShell = AccessTools.Method(typeof(ShellRenderer), "DrawObjectShell");
+        MethodInfo wholeShell = AccessTools.Method(typeof(ShellRenderer), "DrawMapShell");
+        MethodInfo buildOrder = AccessTools.Method(typeof(ShellRenderer.FrameOrder), "Build");
         MethodInfo drawNativeExtras = AccessTools.Method(typeof(ShellRenderer), "DrawNativeMapExtras");
         MethodInfo drawNonFocused = AccessTools.Method(typeof(ShellRenderer),
             nameof(ShellRenderer.DrawNonFocusedShells));
@@ -79,16 +81,37 @@ internal static partial class Program
             "REF original-map provider always contributes the identity frame-host plan");
         Check(typeof(UniverseManager).GetField("UseNativeMapShellRendering", Private) != null
                 && CollisionCalls(collectFrames).Any(call => call.Name == "TryGetMapDisplayTransform")
-                  && CollisionCalls(collectFrames).Any(call => call.Name == "get_DrawsAboveHostMap"
-                      && call.DeclaringType == typeof(SpaceObject))
-                  && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_DrawsAboveHostMap"
-                      && call.DeclaringType == typeof(SpaceObject)),
+                && CollisionCalls(collectFrames).Contains(buildOrder)
+                && CollisionCalls(buildOrder).Any(call => call.Name == nameof(ShellRenderer.OrderShellsById))
+                && CollisionCalls(collectFrames).Any(call => call.Name == "get_BackgroundCount")
+                && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_BackgroundCount")
+                && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_FrameHost"),
             "the saved display-mode switch adds nonfocused source maps without gating the host frame");
         Check(customShells != null && collectShell != null && drawShell != null
                 && drawNativeExtras != null && drawNonFocused != null
-                && CollisionCalls(drawShell).Any(call => call == collectShell)
+                && CollisionCalls(drawShell).Contains(wholeShell)
+                && CollisionCalls(drawNonFocused).Contains(wholeShell)
+                && CollisionCalls(wholeShell).Contains(collectShell)
+                && CollisionCalls(wholeShell).Any(call => call.Name == "CollectShellFlames")
                 && CollisionCalls(drawNonFocused).Any(call => call == drawShell)
                 && CollisionCalls(drawNonFocused).Any(call => call == drawNativeExtras),
             "nonfocused ships select REF custom shells or REF original maps at one display-policy boundary");
+        Check(CollisionCalls(drawNonFocused).Any(call => call.Name == "get_RoofMap")
+                && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_map")
+                && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_identity" && call.DeclaringType == typeof(UnityEngine.Matrix4x4))
+                && CollisionCalls(AccessTools.Method(typeof(ThrusterEffects), "Draw")).Any(call => call.Name == "get_RoofMap"),
+            "the focused roof draws the main hull at identity and suppresses its separate interior flame path");
+        var refAssembly = typeof(RimExodus.Maps.MapRenderPlan).Assembly;
+        var buffers = refAssembly.GetType("RimExodus.Maps.OrderedMapBuffers", throwOnError: true);
+        foreach (var (patchName, entry) in new[] { ("SubmissionPatch", "DrawMesh"), ("InstancedSubmissionPatch", "DrawMeshInstanced") })
+        {
+            var patch = refAssembly.GetType("RimExodus.Maps.MapShaderState+" + patchName, throwOnError: true);
+            var calls = CollisionCalls(AccessTools.Method(patch, "Prefix"));
+            Check(calls.Any(call => call.Name == "ObjectGroup")
+                && calls.Any(call => call.DeclaringType == buffers && call.Name == "Get")
+                && calls.Any(call => call.DeclaringType == buffers && call.Name == "DrawsOnMapCamera")
+                && calls.Any(call => call.DeclaringType == typeof(UnityEngine.Rendering.CommandBuffer) && call.Name == entry),
+                "1.6 " + entry + " submits to the culled map camera in its assigned object group");
+        }
     }
 }

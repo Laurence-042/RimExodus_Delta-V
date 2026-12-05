@@ -17,7 +17,30 @@ namespace DeltaV
         private static readonly ShellForegroundLayer foregroundLayer = new ShellForegroundLayer();
         private static readonly ShellLayer[] allLayers = { backgroundLayer, foregroundLayer };
 
-        private static readonly List<SpaceObject> LayerOrderScratch = new List<SpaceObject>();
+        internal sealed class FrameOrder
+        {
+            internal readonly List<SpaceObject> Objects = new List<SpaceObject>();
+            internal Map Host { get; private set; }
+            internal int BackgroundCount { get; private set; }
+            internal bool Native { get; private set; }
+
+            internal void Build(UniverseManager universe, SpaceObject frame, Map host)
+            {
+                Host = host;
+                Native = universe.UseNativeMapShellRendering;
+                OrderShellsById(universe, frame, Objects);
+                int firstForeground = Objects.FindIndex(obj => obj.DrawsAboveHostMap);
+                BackgroundCount = firstForeground < 0 ? Objects.Count : firstForeground;
+            }
+
+            internal void Clear()
+            {
+                Host = null;
+                Native = false;
+                Objects.Clear();
+                BackgroundCount = 0;
+            }
+        }
 
         // Render 模块诊断：每秒最多 1 条整壳分层摘要（用户 2026-09-20 约束）。
         // 热路径纪律——先查 DeltaVLog.Enabled 再碰 StringBuilder；节流用
@@ -28,7 +51,9 @@ namespace DeltaV
 
         public static void DrawNonFocusedShells(UniverseManager universe)
         {
-            Map current = Find.CurrentMap;
+            var order = universe.ShellFrame;
+            Map current = RimExodus.Maps.MapRuntime.Current?.Rendering.FrameHost;
+            if (current != order.Host || current?.Disposed == true) current = null;
             SpaceObject frame = current == null ? null : universe.FrameOf(current);
             if (current == null || frame == null || !WorldRendererUtility.DrawingMap)
             {
@@ -45,29 +70,31 @@ namespace DeltaV
                 LayerLogBuf.Append("frame=map#").Append(current.uniqueID).Append("/obj").Append(frame.objectId);
             }
             // 每层按 objectId 升序整组提交，避免透明材质排序拆散同一艘船。
-            OrderShellsById(universe, frame, LayerOrderScratch);
+            var objects = order.Objects;
             long gridStart = universe.Performance.Start();
             int motionSlots = SpaceCoordinateGrid.Emit(universe, frame, current, backgroundLayer, 0);
             universe.Performance.Record(PerformanceStage.Grid, gridStart);
             motionSlots = universe.Projectiles.EmitMotionVisuals(frame, current, backgroundLayer, motionSlots);
             long shellStart = universe.Performance.Start();
-            if (frame is MapSpaceObject owner && owner.RoofMap == current
-                && MapOverlayRenderer.CollectRoofSurface(owner.map, Find.CameraDriver.CurrentViewRect))
-                backgroundLayer.Emit(backgroundLayer.At(motionSlots++), mapShell: true);
             bool backgroundDrawn = motionSlots > 0;
             int nextSlot = 0;
-            for (int i = 0; i < LayerOrderScratch.Count; i++)
+            for (int i = 0; i < objects.Count; i++)
             {
-                SpaceObject obj = LayerOrderScratch[i];
-                bool foreground = obj.DrawsAboveHostMap;
-                ShellLayer.Slot slot = foreground ? foregroundLayer.At(nextSlot) : backgroundLayer.At(i + motionSlots);
-                bool drew = universe.UseNativeMapShellRendering && !foreground
+                SpaceObject obj = objects[i];
+                bool foreground = i >= order.BackgroundCount;
+                ShellLayer.Slot slot = foreground ? foregroundLayer.At(nextSlot)
+                    : backgroundLayer.At(i + motionSlots, i + 1);
+                bool drew = order.Native && !foreground
                     ? DrawNativeMapExtras(universe, obj, frame, current, slot)
                     : DrawObjectShell(universe, obj, frame, current, slot);
                 if (foreground && drew) nextSlot++;
                 if (!foreground && drew) backgroundDrawn = true;
                 if (logBeat) AppendLayerObj((foreground ? "f" : "b") + slot.index, obj, drew);
             }
+            if (frame is MapSpaceObject owner && owner.RoofMap == current)
+                backgroundDrawn |= DrawMapShell(frame, owner.map, Matrix4x4.identity, Quaternion.identity,
+                    Find.CameraDriver.CurrentViewRect.ExpandedBy(4),
+                    backgroundLayer.At(motionSlots + order.BackgroundCount, order.BackgroundCount + 1));
             backgroundLayer.Finish(backgroundDrawn);
             universe.Performance.Record(PerformanceStage.Shells, shellStart);
             // 冷却烟、弹体、激光与瞄准标记接在最后一个前景单位之后。
@@ -137,6 +164,12 @@ namespace DeltaV
             if (!TryGetMapDisplayTransform(frame, frameMap, obj, out Matrix4x4 matrix,
                 out Quaternion rotation)) return false;
             CellRect localView = TransformRectInverse(matrix, Find.CameraDriver.CurrentViewRect).ExpandedBy(4);
+            return DrawMapShell(obj, map, matrix, rotation, localView, target);
+        }
+
+        private static bool DrawMapShell(SpaceObject obj, Map map, Matrix4x4 matrix, Quaternion rotation,
+            CellRect localView, ShellLayer.Slot target)
+        {
             Vector2 localSun = ShellHullVisuals.LocalSun(obj.pose);
             bool drew = MapOverlayRenderer.CollectShellCommands(map, matrix, rotation, localView, null,
                 localSun);

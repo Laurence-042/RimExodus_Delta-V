@@ -22,6 +22,7 @@ namespace DeltaV
         internal static void NotifyModeChanged()
         {
             // 两种显示策略都仍使用 REF；这里只释放各路径的可重建渲染资源。
+            Current.Game?.GetComponent<UniverseManager>()?.ShellFrame.Clear();
             MapRuntime.Current?.Rendering.Clear();
             ShellRenderer.ClearRuntimeCaches();
         }
@@ -29,6 +30,7 @@ namespace DeltaV
         private static void CollectViews(Map host, List<MapRenderPlan> output)
         {
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+            universe?.ShellFrame.Clear();
             if (universe == null || host == null
                 || !WorldRendererUtility.DrawingMap || LongEventHandler.ShouldWaitForEvent) return;
             SpaceObject frame = universe.FrameOf(host);
@@ -36,20 +38,23 @@ namespace DeltaV
 
             CellRect displayView = Find.CameraDriver.CurrentViewRect.ExpandedBy(1);
             output.Add(new MapRenderPlan(host, Matrix4x4.identity, displayView));
-            if (!universe.UseNativeMapShellRendering) return;
+            var order = universe.ShellFrame;
+            order.Build(universe, frame, host);
+            if (!order.Native) return;
 
-            foreach (SpaceObject obj in universe.objects)
+            for (int i = 0; i < order.BackgroundCount; i++)
             {
                 // 独立飞行的一体式单位整壳走前景，宿主计划只绘制一次机体。
-                if (obj == frame || !obj.ParticipatesInOverlays || obj.Payload != null
-                    || obj.DrawsAboveHostMap
+                SpaceObject obj = order.Objects[i];
+                if (obj.Payload != null
                     || !ShellRenderer.HasDrawableMap(universe, obj)
                     || !ShellRenderer.TryGetMapDisplayTransform(frame, host, obj,
                         out Matrix4x4 matrix, out _)) continue;
 
                 CellRect localView = ShellRenderer.TransformRectInverse(matrix, displayView).ExpandedBy(4);
                 if (!localView.Overlaps(CellRect.WholeMap(obj.map))) continue;
-                output.Add(new MapRenderPlan(obj.map, matrix, displayView));
+                output.Add(new MapRenderPlan(obj.map, matrix, displayView,
+                    new MapRenderOptions { BackgroundOrder = i + 1 }));
             }
         }
     }

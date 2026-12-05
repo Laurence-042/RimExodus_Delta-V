@@ -26,6 +26,23 @@ namespace DeltaV
         public static SpaceObject ShellAtFramePoint(UniverseManager universe, Map frameMap,
             Vector3 frameMapPoint, Func<Map, IntVec3, bool> acceptsHiddenCell = null)
         {
+            ShellRenderer.OrderShellsById(universe, universe.FrameOf(frameMap), PickOrderScratch);
+            return Pick(universe, frameMap, frameMapPoint, PickOrderScratch, 0, acceptsHiddenCell);
+        }
+
+        internal static SpaceObject VisibleShellAtFramePoint(UniverseManager universe, Map map, Vector3 point)
+        {
+            var order = universe.ShellFrame;
+            if (map == null || order.Host != map) return null;
+            Map structure = universe.MainMap(map);
+            IntVec3 cell = point.ToIntVec3();
+            bool covered = MapOverlayRenderer.ContainsVisibleContent(structure, cell);
+            return Pick(universe, map, point, order.Objects, covered ? order.BackgroundCount : 0, null);
+        }
+
+        private static SpaceObject Pick(UniverseManager universe, Map frameMap, Vector3 frameMapPoint,
+            List<SpaceObject> objects, int first, Func<Map, IntVec3, bool> acceptsHiddenCell)
+        {
             SpaceObject frame = universe.FrameOf(frameMap);
             if (frame == null)
             {
@@ -35,10 +52,9 @@ namespace DeltaV
                 new Vector2(frameMapPoint.x, frameMapPoint.z));
             // 与 ShellRenderer 绘制同一排序倒序遍历：整壳分层后 ID 大者在视觉最上，
             // 重叠处优先命中玩家看得见的壳；任务状态不改变拾取顺序。
-            ShellRenderer.OrderShellsById(universe, frame, PickOrderScratch);
-            for (int idx = PickOrderScratch.Count - 1; idx >= 0; idx--)
+            for (int idx = objects.Count - 1; idx >= first; idx--)
             {
-                SpaceObject obj = PickOrderScratch[idx];
+                SpaceObject obj = objects[idx];
                 // 每容器一壳（解耦重构：容器图即整壳；多船图不再按船分壳）。
                 if (obj.Payload?.Recoverable == true)
                 {
@@ -53,7 +69,7 @@ namespace DeltaV
                     continue;
                 }
                 Map objectMap = obj.map;
-                if (objectMap == null || objectMap == frameMap) continue;
+                if (objectMap == null || objectMap.Disposed || objectMap == frameMap) continue;
                 // UniverseToMapPoint：universe → 地图坐标（含中心偏移）——
                 // 直接拿 UniverseToShipLocal 的中心系输出当地图坐标是已记录三次的反模式。
                 SpaceObject objectFrame = universe.FrameOf(objectMap);

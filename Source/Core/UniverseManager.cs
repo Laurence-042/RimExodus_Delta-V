@@ -38,6 +38,7 @@ namespace DeltaV
         [NonSerialized] private Dictionary<Map, SpaceObject> objectByMap;
         [NonSerialized] private ShipMapLayers shipLayers;
         internal ShipMapLayers ShipLayers => shipLayers ??= new ShipMapLayers(this);
+        internal readonly ShellRenderer.FrameOrder ShellFrame = new ShellRenderer.FrameOrder();
         internal Map MainMap(Map displayed) => SpaceObjectOnMap(displayed)?.map ?? displayed;
         internal bool Displays(Map displayed, Map main) => main != null
             && (displayed == main || displayed != null && MainMap(displayed) == main);
@@ -1308,8 +1309,9 @@ namespace DeltaV
         /// </summary>
         internal void HandleShellClick()
         {
-            Map current = Find.CurrentMap;
-            if (current == null || !RimWorld.Planet.WorldRendererUtility.DrawingMap)
+            Map current = RimExodus.Maps.MapRuntime.Current?.Rendering.FrameHost;
+            if (current == null || current != Find.CurrentMap || ShellFrame.Host != current
+                || !RimWorld.Planet.WorldRendererUtility.DrawingMap)
             {
                 pendingClickObject = null;
                 return;
@@ -1337,16 +1339,7 @@ namespace DeltaV
                 {
                     return;
                 }
-                // 聚焦图内容遮挡（2026-09-26 用户报障）：背景船壳无条件位于聚焦图内容
-                // 之下——点击处聚焦图自身渲染了内容（甲板/结构；ContainsVisibleContent
-                // 与船壳内容策略同一语义）时，被覆盖的船壳在视觉上不可见，点击不穿透切焦。
-                // 空 Space 格透明（dontRender 不画），照常点击穿通选择后方船壳。
-                if (mouseCell.InBounds(current)
-                    && MapOverlayRenderer.ContainsVisibleContent(current, mouseCell))
-                {
-                    return;
-                }
-                pendingClickObject = ShellPicking.ShellAtFramePoint(this, current, UI.MouseMapPosition());
+                pendingClickObject = ShellPicking.VisibleShellAtFramePoint(this, current, UI.MouseMapPosition());
                 pendingClickScreen = ev.mousePosition;
             }
             else if (rawType == EventType.MouseDrag)
@@ -1363,7 +1356,7 @@ namespace DeltaV
                     || Find.DesignatorManager.SelectedDesignator != null
                     || Pilot.NavigationTargetingActive || Controls.AimSessionOnFocusedMap) return;
                 bool noDrag = (ev.mousePosition - pendingClickScreen).sqrMagnitude < 100f;
-                SpaceObject recheck = ShellPicking.ShellAtFramePoint(this, current, UI.MouseMapPosition());
+                SpaceObject recheck = ShellPicking.VisibleShellAtFramePoint(this, current, UI.MouseMapPosition());
                 if (noDrag && recheck == target)
                 {
                     if (target.Payload?.Recoverable == true)

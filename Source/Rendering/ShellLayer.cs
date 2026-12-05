@@ -26,16 +26,18 @@ namespace DeltaV
             public readonly ShellLayer layer;
             public readonly int index;
 
-            public Slot(ShellLayer layer, int index)
+            internal readonly int objectOrder;
+            public Slot(ShellLayer layer, int index, int objectOrder)
             {
                 this.layer = layer;
                 this.index = index;
+                this.objectOrder = objectOrder;
             }
         }
 
-        public Slot At(int index)
+        public Slot At(int index, int objectOrder = 0)
         {
-            return new Slot(this, index);
+            return new Slot(this, index, objectOrder);
         }
 
         /// <summary>确保当前绘制后端绑定地图相机。</summary>
@@ -74,6 +76,7 @@ namespace DeltaV
             {
                 Log.WarningOnce($"[DeltaV] ShellLayer 收到外层槽位：{BufferName} <- {slot.layer.BufferName}", 0x4D31A02 + (int)Event * 2);
             }
+            Backend.BeginObject(slot.objectOrder);
             MapOverlayRenderer.EmitShellCommands(Backend, mapShell);
         }
 

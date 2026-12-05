@@ -9,6 +9,7 @@ namespace DeltaV
     {
         void EnsureAttached(Camera camera);
         void BeginFrame();
+        void BeginObject(int order);
         void DrawSorted(List<MapOverlayRenderer.OverlayCommand> commands);
         void FinishLayer();
         void Detach();

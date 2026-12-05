@@ -27,8 +27,9 @@ namespace DeltaV
         {
             // 聚焦容器（驾驶船的刚体；未来聚焦敌舰、其 AI 出力时同样在地图内显示
             // 真实火焰，与船壳路径对称）。
-            Map current = Find.CurrentMap;
+            Map current = RimExodus.Maps.MapRuntime.Current?.Rendering.FrameHost ?? Find.CurrentMap;
             SpaceObject frame = universe.FrameOf(current);
+            if (frame is MapSpaceObject owner && owner.RoofMap == current) return;
             if (frame == null || frame.baseTag == SpaceObjectTag.Projectile || !WorldRendererUtility.DrawingMap)
             {
                 return;
