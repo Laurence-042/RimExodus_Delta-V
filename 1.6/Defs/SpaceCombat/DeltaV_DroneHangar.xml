@@ -8,7 +8,8 @@
     <size>(3,4)</size>
     <graphicData><graphicClass>Graphic_Single</graphicClass><texPath>Things/Building/Shuttle/DroneHangar</texPath><drawSize>(3,4)</drawSize><drawRotated>true</drawRotated></graphicData>
     <tickerType>Normal</tickerType>
-    <passability>Impassable</passability>
+    <passability>PassThroughOnly</passability>
+    <fillPercent>0.4</fillPercent>
     <hasInteractionCell>true</hasInteractionCell><interactionCellOffset>(0,0,-2)</interactionCellOffset>
     <designationCategory>Odyssey</designationCategory><uiOrder>2604</uiOrder>
     <statBases><MaxHitPoints>400</MaxHitPoints><WorkToBuild>30000</WorkToBuild><Flammability>0.3</Flammability></statBases>

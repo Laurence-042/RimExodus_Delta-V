@@ -15,8 +15,6 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
-- 重型无人机机库支持在出库前编辑本库共用行为图，待游戏内验收。Heavy drone hangars can set a shared behavior graph before launch. In-game verification pending.
-
 机械体上天
 
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？
@@ -72,18 +70,6 @@ This file records player-visible changes in released versions and the near-term 
    Added a carrier-based craft system. Currently, only one type of bomber is available, though its performance and combat mechanics are still subject to further refinement. (To be honest, this feature has gone through countless iterations—evolving from medium-sized, rapid-fire gunships, to swarms of small, rapid-fire interceptors launched from hangars, to suicide craft that charge straight through enemy fire, and finally to the current bombers. This is precisely why this update took so long to release.)
 
 #### 用户反馈解决 / User feedback resolved
-
-- 开发测试反馈：无人机落在母舰甲板上，原泊位却仍显示飞行中。有泊位的舰载机现在只回原库，读档后也能找到原泊位；原库暂不可用时会等待并重试。
-  Development feedback: drones could land on the carrier deck while their berth still showed them in flight. Assigned craft now return to their original hangar, including after a reload, and retry when it is unavailable.
-
-- 开发测试反馈：射击中心线畅通时，散射弹仍会误伤队友。顶置炮和舱外人员发射的弹丸现在可以穿过同一根主舰下的舰队成员，炮廓炮和轨道炮仍可能命中队友。
-  Development feedback: scattered shots could hit fleetmates even with a clear line of aim. Rounds from top-mounted guns and EVA personnel now pass through members under the same fleet root. Casemates and railguns can still hit them.
-
-- 开发测试反馈：主舰停稳时，中间舰倒车回位会让末级纵列翻到前方。普通跟随中的中间舰现带着自己的队员沿上级编队方向排队。
-  Development feedback: when the flagship stopped, a reversing wing leader could swing its column out in front. During formation following, the column now stays centered on its own leader and inherits the parent formation’s heading.
-
-- 开发测试反馈：两名队员先于人员队长出舱后飞离编队。人员实际离舰后才通知直属队员；队长仍在舰内时，已在外的成员围绕宿主舰编队，并随队长所在位置的速度运动。
-  Development feedback: two squad members left formation after exiting ahead of their leader. Personnel now signal their direct followers on departure. While the leader is aboard, deployed followers form around the carrier and match the velocity at the leader’s berth.
 
 @未知者-RX（bilibili）：无法识别敌我空间站
 @上海最优质的上市公司：能否在详细地图界面显示目标与殖民地的关系情况或者将右边列表里面的敌对派系的名称直接标红
