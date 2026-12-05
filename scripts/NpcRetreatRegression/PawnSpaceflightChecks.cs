@@ -10,6 +10,82 @@ using Verse;
 
 internal static partial class Program
 {
+    static bool completePersonnelCapture;
+    static bool ProbePersonnelCapture(ref SpaceObject __result)
+    {
+        __result = completePersonnelCapture ? new SpaceObject(65180, new SpacePose(Vector3.forward, 0f)) : null;
+        return false;
+    }
+
+    static bool FixturePersonnelExit(Pawn pawn, out PersonnelExitSite site, ref bool __result)
+    {
+        site = new PersonnelExitSite(pawn.Map, pawn.Position, IntVec3.Zero, PersonnelAccessKind.OpenDeck);
+        __result = true;
+        return false;
+    }
+
+    static void CheckPersonnelDepartureNotification(UniverseManager universe, MapSpaceObject frame, Pawn pawn,
+        FleetEventEnvelope cause, FleetEventEnvelope restoredCause, Harmony patch)
+    {
+        pawn.def = TestBuildingDef("departurePawn");
+        pawn.def.category = ThingCategory.Pawn;
+        pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+        pawn.health = new Pawn_HealthTracker(pawn);
+        var holder = new CompPawnFleetCommand { parent = pawn };
+        Set(typeof(ThingWithComps), pawn, "comps", new System.Collections.Generic.List<ThingComp> { holder });
+        Set(typeof(Thing), pawn, "positionInt", new IntVec3(2, 0, 2));
+        InitializeScalePocketTile(frame.map);
+        patch.Patch(AccessTools.Method(typeof(PersonnelAccess), "TryResolveExit"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(FixturePersonnelExit)));
+        patch.Patch(AccessTools.Method(typeof(SpaceScatterService), "PersonnelReleaseWarning"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        patch.Patch(AccessTools.Method(typeof(SpaceScatterService), "CaptureReleasedCargo"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(ProbePersonnelCapture)));
+        var notifications = new System.Collections.Generic.List<FleetEventEnvelope>();
+        using var child = new FleetBehaviorSignalService(universe, universe.FleetEvents,
+            new DriveSubject(0, 65181, DriveSubjectKind.Personnel), () => holder.Vessel.Identity,
+            null, null, notifications.Add);
+        var siblingNotifications = new System.Collections.Generic.List<FleetEventEnvelope>();
+        using var sibling = new FleetBehaviorSignalService(universe, universe.FleetEvents,
+            new DriveSubject(0, 65182, DriveSubjectKind.Personnel), () => holder.Vessel.Identity,
+            null, null, siblingNotifications.Add);
+        var rule = FleetBehaviorGraph.SingleFollowLeader();
+        rule.states[0].config.launch = FleetLaunchMode.FollowLeaderLaunch;
+        child.Bind(new FleetCommandState { behavior = rule });
+        sibling.Bind(new FleetCommandState { behavior = rule.Clone() });
+        var transitions = Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions;
+        foreach (var (automatic, request) in new[] { (true, cause), (true, restoredCause), (false, default(FleetEventEnvelope)) })
+        {
+            holder.Vessel.Control.controlMode = ShipControlMode.Automatic;
+            holder.Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
+            notifications.Clear();
+            siblingNotifications.Clear();
+            completePersonnelCapture = false;
+            Check(universe.Scatter.TryQueuePersonnelRelease(pawn, automatic, cause: request)
+                && notifications.Count == 0, "accepting personnel departure leaves the child waiting");
+            transitions.Run();
+            Check(notifications.Count == 0, "failed personnel transfer produces no child launch");
+            completePersonnelCapture = true;
+            IntVec3 exit = pawn.Position;
+            Check(universe.Scatter.TryQueuePersonnelRelease(pawn, automatic, cause: request),
+                "an available exit accepts the request");
+            Set(typeof(Thing), pawn, "positionInt", exit + IntVec3.East);
+            transitions.Run();
+            Check(notifications.Count == 0, "leaving the requested exit before transfer produces no launch signal");
+            Set(typeof(Thing), pawn, "positionInt", exit);
+            Check(universe.Scatter.TryQueuePersonnelRelease(pawn, automatic, cause: request)
+                && notifications.Count == 0, "retry also waits for the map transaction");
+            transitions.Run();
+            transitions.Run();
+            Check(notifications.Count == 1 && siblingNotifications.Single().eventId == notifications[0].eventId
+                && notifications[0].causeEventId == request.eventId && notifications[0].traceId > 0
+                && (request.eventId == 0 || notifications[0].traceId == request.traceId)
+                && holder.Vessel.Control.controlMode == (automatic ? ShipControlMode.Automatic : ShipControlMode.Manual)
+                && holder.Vessel.Combat.fireControlMode == (automatic ? ShipFireControlMode.Automatic : ShipFireControlMode.Manual),
+                "only successful exit wakes the next generation once and preserves the requested drive and fire modes");
+        }
+    }
+
     static bool LiveFireDrawPosition(Pawn __instance, ref Vector3 __result)
     { __result = __instance.Position.ToVector3Shifted(); return false; }
     static bool RegisterLiveFireRound(Thing newThing, IntVec3 loc, Map map, ref Thing __result)

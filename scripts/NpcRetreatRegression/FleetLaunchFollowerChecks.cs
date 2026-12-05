@@ -34,15 +34,24 @@ internal static partial class Program
             tractorSelector = (Selector)Raw(typeof(Selector));
             var selection = new List<object> { pawn };
             Set(tractorSelector, "selected", selection);
-            JobDriver_FleetPersonnelExit.CaptureLaunchFocus(accepted, pawn, universe);
+            var leader = new DriveSubject(0, 49965, DriveSubjectKind.Personnel);
+            var cause = universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, leader);
+            JobDriver_FleetPersonnelExit.CaptureLaunchRequest(accepted, pawn, universe, cause);
             selection.Clear();
-            JobDriver_FleetPersonnelExit.CaptureLaunchFocus(replacement, pawn, universe);
+            JobDriver_FleetPersonnelExit.CaptureLaunchRequest(replacement, pawn, universe, default);
             selection.Add(pawn);
             Check(((JobDriver_FleetPersonnelExit)accepted.MakeDriver(pawn)).RequestedFocus.Valid
                 && !((JobDriver_FleetPersonnelExit)replacement.MakeDriver(pawn)).RequestedFocus.Valid,
                 "the running exit driver consumes only its own job's original selection after cancellation or reselection");
-            Check(!((JobDriver_FleetPersonnelExit)new Verse.AI.Job { def = def }.MakeDriver(pawn)).RequestedFocus.Valid,
+            var restored = (JobDriver_FleetPersonnelExit)new Verse.AI.Job { def = def }.MakeDriver(pawn);
+            Check(!restored.RequestedFocus.Valid && restored.RequestedCause.eventId == 0,
                 "a restored job without a transient request cannot acquire focus at the exit");
+            var driver = (JobDriver_FleetPersonnelExit)accepted.MakeDriver(pawn);
+            Check(driver.RequestedCause.eventId == cause.eventId
+                && !CollisionCalls(HarmonyLib.AccessTools.Method(typeof(PawnSpaceflightShip), "RequestFleetLaunch"))
+                    .Any(method => method.DeclaringType == typeof(FleetEventHub) && method.Name == "Publish"),
+                "accepting the middle member's exit job retains its cause without notifying the next generation");
+            CheckPersonnelDepartureNotification(universe, frame, pawn, driver.RequestedCause, restored.RequestedCause, harmony);
         }
         finally
         {

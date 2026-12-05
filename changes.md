@@ -73,6 +73,12 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 开发测试反馈：主舰停稳时，中间舰倒车回位会让末级纵列翻到前方。普通跟随中的中间舰现带着自己的队员沿上级编队方向排队。
+  Development feedback: when the flagship stopped, a reversing wing leader could swing its column out in front. During formation following, the column now stays centered on its own leader and inherits the parent formation’s heading.
+
+- 开发测试反馈：两名队员先于人员队长出舱后飞离编队。人员实际离舰后才通知直属队员；队长仍在舰内时，已在外的成员围绕宿主舰编队，并随队长所在位置的速度运动。
+  Development feedback: two squad members left formation after exiting ahead of their leader. Personnel now signal their direct followers on departure. While the leader is aboard, deployed followers form around the carrier and match the velocity at the leader’s berth.
+
 @未知者-RX（bilibili）：无法识别敌我空间站
 @上海最优质的上市公司：能否在详细地图界面显示目标与殖民地的关系情况或者将右边列表里面的敌对派系的名称直接标红
 - 星图和详细星图侧栏的地点名称现在按与殖民地的关系着色：己方与盟友为绿色，中立为天蓝色，无主为白色，敌对为红色。侧栏派系名使用派系自身颜色，地点图标沿用原有配色。

@@ -174,7 +174,11 @@ namespace DeltaV
             if (ship?.IsValid != true || target == null
                 || !universe.Fleets.TryGetParent(ship.Identity, out DriveSubject leader)) return false;
             ShipBase leaderShip = ShipRegistry.ShipByIdentity(leader);
-            if (!leaderShip.IsValid || universe.Fleets.ContainerFor(leader) != target) return false;
+            if (universe.FrameForShip(leaderShip) != target || !ReferenceShip(leaderShip, target).IsValid)
+            {
+                Release(ship.Identity);
+                return false;
+            }
             LeaderFrame frame = Frame(leader);
             PrepareAssignments(leader, leaderShip, frame);
             if (!frame.slots.ContainsKey(ship.Identity)) return false;
@@ -247,14 +251,60 @@ namespace DeltaV
         private SpacePose Reference(FollowOrder order)
         {
             ShipBase leaderShip = ShipRegistry.ShipByIdentity(order.leader);
-            if (!leaderShip.IsValid || !leaders.TryGetValue(order.leader, out LeaderFrame frame)
+            SpaceObject container = universe.FrameForShip(leaderShip);
+            ShipBase anchor = ReferenceShip(leaderShip, container);
+            if (!anchor.IsValid || !leaders.TryGetValue(order.leader, out LeaderFrame frame)
                 || !frame.slots.TryGetValue(order.subject, out Vector2 slot))
                 return ShipRegistry.ShipByIdentity(order.subject) is ShipBase own && own.IsValid
                     ? ShipRegistry.ShipPose(own) : default;
-            SpacePose leaderPose = ShipRegistry.ShipPose(leaderShip);
-            UpdateHeading(leaderPose, frame);
+            SpacePose leaderPose = LeaderPose(leaderShip, anchor, container);
+            LeaderFrame orientation = HeadingFrame(order.leader, leaderPose, frame);
             return FleetFormation.ReferencePose(leaderPose, slot,
-                frame.heading, frame.angularVelocity);
+                orientation.heading, orientation.angularVelocity);
+        }
+
+        private LeaderFrame HeadingFrame(DriveSubject subject, SpacePose pose, LeaderFrame frame)
+        {
+            // Only an active ordinary follow passes its heading down the current fleet tree.
+            while (orders.TryGetValue(subject, out FollowOrder follow)
+                && universe.Autopilot.IsFollowing(subject, follow.reference)
+                && universe.Fleets.TryGetParent(subject, out DriveSubject parent) && parent == follow.leader)
+            {
+                ShipBase leader = ShipRegistry.ShipByIdentity(parent);
+                SpaceObject container = universe.FrameForShip(leader);
+                ShipBase anchor = ReferenceShip(leader, container);
+                if (!anchor.IsValid || !leaders.TryGetValue(parent, out LeaderFrame upstream)) break;
+                subject = parent;
+                pose = LeaderPose(leader, anchor, container);
+                frame = upstream;
+            }
+            UpdateHeading(pose, frame);
+            return frame;
+        }
+
+        internal static ShipBase ReferenceShip(ShipBase leader, SpaceObject container)
+        {
+            if (container == null || container.IsTransient || container.IsScattered || !leader.IsValid)
+                return ShipBase.Invalid;
+            if (leader.CanDriveIn(container)) return leader;
+            Thing root = ThingOwnerUtility.GetFirstSpawnedParentThing(leader.Anchor);
+            if (root == null || root.Map != container.map) return ShipBase.Invalid;
+            if (root.TryGetComp<CompSpaceShuttle>()?.Vessel is ShipBase shuttle && shuttle.CanDriveIn(container))
+                return shuttle;
+            return ShipRegistry.ShipByThing(root);
+        }
+
+        internal static SpacePose LeaderPose(ShipBase leader, ShipBase anchor, SpaceObject host)
+        {
+            SpacePose pose = ShipRegistry.ShipPose(anchor);
+            if (leader == anchor) return pose;
+            Vector2 center = leader is PawnSpaceflightShip
+                ? new Vector2(leader.Anchor.PositionHeld.x + .5f, leader.Anchor.PositionHeld.z + .5f)
+                : leader.HullCenter;
+            SpacePose aboard = SpaceTransform.RigidPointPose(host.pose,
+                SpaceCollision.TargetView.Of(host).ToLocal(center), 0f);
+            pose.velocity = SpaceTransform.TransportVelocity(aboard, pose.position);
+            return pose;
         }
 
         private void UpdateHeading(SpacePose leaderPose, LeaderFrame frame)
@@ -272,8 +322,8 @@ namespace DeltaV
             if (!universe.Fleets.TryGetParent(order.subject, out DriveSubject leader)
                 || leader != order.leader) return false;
             ShipBase leaderShip = ShipRegistry.ShipByIdentity(order.leader);
-            SpaceObject target = leaderShip.IsValid ? universe.Fleets.ContainerFor(order.leader) : null;
-            return target != null && !target.IsTransient && !target.IsScattered
+            SpaceObject target = universe.FrameForShip(leaderShip);
+            return ReferenceShip(leaderShip, target).IsValid
                 && order.subject.Resolve(universe) is SpaceObject own && own != target;
         }
     }

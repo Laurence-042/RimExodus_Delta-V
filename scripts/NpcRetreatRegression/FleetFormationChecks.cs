@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using DeltaV;
+using RimWorld;
 using UnityEngine;
+using Verse;
 
 internal static partial class Program
 {
@@ -57,10 +59,113 @@ internal static partial class Program
         Check(Math.Abs(FleetFormation.Spacing(12f, 7f, 5f) - 24f) < .00001f
             && Math.Abs(FleetFormation.Spacing(-4f, 7f, 5f) - 12f) < .00001f,
             "formation spacing is an uncapped non-negative hull-clearance setting");
-        string formationSource = System.IO.File.ReadAllText("Source/Interaction/FleetFormation.cs");
-        Check(formationSource.Contains("ShipRegistry.ShipPose(leaderShip)")
-            && formationSource.Contains("ShipFireControl.HullRadius(leaderShip)")
-            && !formationSource.Contains("OriginBoundsRadiusOf(target)"),
-            "ordinary formation geometry follows the leader vessel rather than its shared map container");
+        var universe = CreateMapWorld();
+        using var odyssey = new FixtureOdyssey();
+        var host = FleetMap(universe, 65920);
+        InitializeScalePocketTile(host.map);
+        host.pose = new SpacePose(Vector3.forward, .3f) { velocity = new Vector2(9f, 4f), angularVelocity = .5f };
+        var carrier = AddTestConsole(host.map, Faction.OfPlayer, 65921).Vessel;
+        var shuttle = AddTestHull(host.map, Faction.OfPlayer, 65922).Vessel;
+        var deck = FixtureFoundation("formationDeck");
+        var berth = carrier.Anchor.Position + IntVec3.East;
+        MoveCombatFixture(shuttle.Anchor, berth);
+        SetFixtureFoundation(host.map, carrier.Anchor.Position, deck, carrier.Identity.key);
+        SetFixtureFoundation(host.map, berth, deck, carrier.Identity.key);
+        ShipStructureChanges.Notify(host.map);
+        var pawn = (Pawn)Raw(typeof(Pawn));
+        pawn.def = TestBuildingDef("formationPawn");
+        pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+        pawn.health = new Pawn_HealthTracker(pawn);
+        pawn.thingIDNumber = 65923;
+        Set(typeof(Thing), pawn, "positionInt", berth);
+        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(host.map));
+        var holder = new CompPawnFleetCommand { parent = pawn };
+        Set(typeof(ThingWithComps), pawn, "comps", new List<ThingComp> { holder });
+        foreach (ShipBase aboard in new[] { shuttle, holder.Vessel })
+        {
+            ShipBase anchor = FleetFormationService.ReferenceShip(aboard, host);
+            Check(anchor == carrier, "a parked personnel or shuttle leader uses its physical carrier");
+            SpacePose formation = FleetFormationService.LeaderPose(aboard, anchor, host);
+            SpacePose deckPoint = ShipRegistry.ShipPose(shuttle);
+            Check(OrbitSphere.ArcCells(formation.position, ShipRegistry.ShipPose(carrier).position) < .001f
+                && (formation.velocity - SpaceTransform.TransportVelocity(deckPoint, formation.position)).magnitude < .001f,
+                "the carrier centers the formation and the rotating berth supplies leader velocity");
+            Check(!FleetFormationService.ReferenceShip(aboard, null).IsValid, "loss of the host invalidates the reference");
+        }
+        var flight = FleetMap(universe, 65924);
+        var emptyDeckCell = new IntVec3(4, 0, 4);
+        Set(typeof(Thing), pawn, "positionInt", emptyDeckCell);
+        Check(!FleetFormationService.ReferenceShip(holder.Vessel, host).IsValid,
+            "a mapped leader outside every ship domain cannot use an unrelated carrier");
+        flight.SetPersonnel(pawn, null);
+        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(flight.map));
+        Check(FleetFormationService.ReferenceShip(holder.Vessel, flight) == holder.Vessel,
+            "the same leader supplies its own formation pose after leaving the carrier");
+        var shuttleFlight = FleetMap(universe, 65925);
+        var shuttleComp = shuttle.Anchor.TryGetComp<CompSpaceShuttle>();
+        UnspawnFixture(shuttleComp, host.map);
+        SpawnFixture(shuttleComp, shuttleFlight.map);
+        Check(FleetFormationService.ReferenceShip(shuttle, shuttleFlight) == shuttle,
+            "a released shuttle switches from its carrier to its independent flight position");
+        CheckNestedFormationHeading(universe);
+    }
+
+    static void CheckNestedFormationHeading(UniverseManager universe)
+    {
+        var (root, hull) = FleetFlightPair(universe);
+        ShipBase middle = hull.Vessel;
+        var rootFrame = universe.FrameForShip(root);
+        var middleFrame = universe.FrameForShip(middle);
+        var leafFrame = FleetMap(universe, 65930);
+        ShipBase leaf = AddTestHull(leafFrame.map, Faction.OfPlayer, 65931).Vessel;
+        var replacementFrame = FleetMap(universe, 65932);
+        ShipBase replacement = AddTestConsole(replacementFrame.map, Faction.OfPlayer, 65933).Vessel;
+        ShipStructureChanges.Notify(leafFrame.map);
+        ShipStructureChanges.Notify(replacementFrame.map);
+        middle.FleetCommand.followLayout = FleetFollowLayout.Column;
+        universe.Fleets.RebuildAndValidate();
+        Check(universe.Fleets.Attach(Faction.OfPlayer, middle.Identity, leaf.Identity).Accepted,
+            "nested column attaches to the middle ship in the root wedge");
+        var formation = universe.FleetFormation;
+        Check(formation.Follow(middle, rootFrame) && formation.Follow(leaf, middleFrame),
+            "both levels have active ordinary-follow references");
+        SpacePose Read(ShipBase ship)
+        {
+            object flight = ActiveAutopilotFlight(universe.Autopilot, ship.Identity);
+            var reference = (Func<SpacePose, SpacePose>)flight.GetType().GetField("reference").GetValue(flight);
+            return reference(ShipRegistry.ShipPose(ship));
+        }
+        void Tick() => Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+        rootFrame.pose.velocity = Vector2.right * 10f;
+        middleFrame.pose.velocity = Vector2.left * 4f;
+        Read(middle);
+        rootFrame.pose.velocity = Vector2.zero;
+        Tick();
+        SpacePose tail = Read(leaf);
+        SpacePose center = ShipRegistry.ShipPose(middle);
+        var offset = OrbitSphere.Offset(center.position, tail.position);
+        Check(tail.angle == Read(middle).angle && offset.x < -1f && Math.Abs(offset.y) < .01f
+            && (tail.velocity - center.velocity).magnitude < .01f,
+            "with the root stopped, the column stays behind its reversing middle ship and follows its translation");
+        rootFrame.pose.velocity = Vector2.up * 10f;
+        Tick();
+        tail = Read(leaf);
+        SpacePose upstream = Read(middle);
+        Check(upstream.angularVelocity > 0f && tail.angle == upstream.angle
+            && tail.angularVelocity == upstream.angularVelocity && Read(leaf).angle == tail.angle,
+            "leaf-first evaluation inherits the same tick's smoothed turning frame without double stepping");
+        Tick();
+        upstream = Read(middle);
+        Check(Read(leaf).angle == upstream.angle, "parent-first evaluation also shares the current heading");
+        universe.Autopilot.Detach(middle.Identity);
+        Tick();
+        Check(Math.Abs(Math.Abs(Read(leaf).angle) - Mathf.PI) < .001f,
+            "an interrupted ordinary follow stops passing down the root heading");
+        replacementFrame.pose.velocity = Vector2.down * 8f;
+        Check(universe.Fleets.Reparent(Faction.OfPlayer, middle.Identity, replacement.Identity).Accepted
+            && formation.Follow(middle, replacementFrame) && formation.Follow(leaf, middleFrame),
+            "the middle ship can follow a new parent with its column intact");
+        Check(Math.Abs(Read(leaf).angle + Mathf.PI / 2f) < .001f,
+            "reparenting in the same tick immediately selects the new upstream heading");
     }
 }

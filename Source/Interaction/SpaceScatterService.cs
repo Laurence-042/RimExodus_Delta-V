@@ -442,7 +442,7 @@ namespace DeltaV
             && TryScatter(thing, thing.Map, thing.Position, null);
 
         internal bool TryQueuePersonnelRelease(Pawn pawn, bool automatic = false,
-            ShipFlightTransitionService.LaunchFocusHandoff launchFocus = default)
+            ShipFlightTransitionService.LaunchFocusHandoff launchFocus = default, FleetEventEnvelope cause = default)
         {
             Map source = pawn?.Map;
             SpaceObject owner = universe.FrameOf(source);
@@ -469,7 +469,6 @@ namespace DeltaV
                 var focus = automatic ? launchFocus
                     : ShipFlightTransitionService.LaunchFocusHandoff.CapturePersonnel(universe, pawn);
                 universe.Controls.PrepareNonFoundationLaunch(vessel, automatic);
-                if (!automatic) universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, subject);
                 universe.QueueMapTransition(() =>
                 {
                     bool sourceValid = !source.Disposed && universe.FrameOf(source) == owner;
@@ -482,6 +481,8 @@ namespace DeltaV
                     if (released != null)
                     {
                         if (focus.Valid) universe.Personnel.RequestLaunchFocus(released, focus);
+                        universe.FleetEvents.Publish(FleetEventKind.LaunchRequested, subject,
+                            traceId: cause.traceId, causeEventId: cause.eventId);
                     }
                 });
             }
