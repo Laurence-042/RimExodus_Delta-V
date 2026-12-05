@@ -11,6 +11,8 @@ namespace DeltaV
     public sealed class Dialog_FleetBehaviorGraph : Window
     {
         private readonly DriveSubject subject;
+        private readonly CompDroneHangar hangar;
+        private readonly DriveSubjectKind kind;
         private FleetBehaviorGraph draft;
         private string draftName;
         private string selectedStateId;
@@ -26,10 +28,18 @@ namespace DeltaV
         public override Vector2 InitialSize => new Vector2(1100f, 760f);
 
         public Dialog_FleetBehaviorGraph(DriveSubject subject)
+            : this(subject.kind, Current.Game?.GetComponent<UniverseManager>()?.Fleets.StateFor(subject)?.behavior)
         {
             this.subject = subject;
-            FleetCommandState command = Current.Game?.GetComponent<UniverseManager>()?.Fleets.StateFor(subject);
-            draft = command?.behavior?.Clone() ?? FleetBehaviorGraph.SingleFollowLeader();
+        }
+
+        internal Dialog_FleetBehaviorGraph(CompDroneHangar hangar)
+            : this(DriveSubjectKind.Shuttle, hangar.Policy.Graph) => this.hangar = hangar;
+
+        private Dialog_FleetBehaviorGraph(DriveSubjectKind kind, FleetBehaviorGraph graph)
+        {
+            this.kind = kind;
+            draft = graph?.Clone() ?? FleetBehaviorGraph.SingleFollowLeader();
             draftName = draft.State(draft.InitialStateId)?.DisplayName ?? "FleetBehavior";
             selectedStateId = draft.InitialStateId;
             forcePause = true;
@@ -427,7 +437,7 @@ namespace DeltaV
         {
             if (!Widgets.ButtonText(rect, EnumLabel(current))) return;
             Find.WindowStack.Add(new FloatMenu(Enum.GetValues(typeof(T)).Cast<T>()
-                .Where(value => FleetBehaviorGraph.Supports(subject.kind, value))
+                .Where(value => FleetBehaviorGraph.Supports(kind, value))
                 .Select(value => new FloatMenuOption(EnumLabel(value), () => set(value))).ToList()));
         }
 
@@ -557,7 +567,7 @@ namespace DeltaV
             FleetBehaviorGraph candidate = document.graph.Clone();
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             int repaired = candidate.NormalizeMissingReferences(universe);
-            AcceptanceReport validation = candidate.ValidateFor(subject.kind);
+            AcceptanceReport validation = candidate.ValidateFor(kind);
             if (!validation.Accepted) throw new InvalidDataException(validation.Reason);
             draft = candidate;
             draftName = document.DisplayName;
@@ -575,11 +585,19 @@ namespace DeltaV
                 Messages.Message(validation.Reason, MessageTypeDefOf.RejectInput, false);
                 return;
             }
-            UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            FleetCommandState command = universe?.Fleets.StateFor(subject);
-            if (command == null) return;
-            FleetCommandService.InstallPolicy(command, draft.Clone());
-            universe.Controls.ReconcileOwner(subject);
+            if (hangar != null)
+            {
+                if (hangar.parent.Destroyed || hangar.parent.Faction != Faction.OfPlayer) return;
+                hangar.ApplyBehavior(draft);
+            }
+            else
+            {
+                UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
+                FleetCommandState command = universe?.Fleets.StateFor(subject);
+                if (command == null) return;
+                FleetCommandService.InstallPolicy(command, draft);
+                universe.Controls.ReconcileOwner(subject);
+            }
             Close();
         }
 
@@ -587,7 +605,7 @@ namespace DeltaV
         {
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             draft.NormalizeMissingReferences(universe);
-            return draft.ValidateFor(subject.kind);
+            return draft.ValidateFor(kind);
         }
     }
 

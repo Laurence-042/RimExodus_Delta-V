@@ -241,10 +241,13 @@ namespace DeltaV
             Widgets.Label(new Rect(0f, y, view.width, 26f), "DeltaV_FleetActiveState".Translate(
                 state?.DisplayName ?? "-"));
             y += 32f;
-            if (Widgets.ButtonText(new Rect(0f, y, view.width, 32f),
-                "DeltaV_FleetEditBehavior".Translate(), active: editable))
-                Find.WindowStack.Add(new Dialog_FleetBehaviorGraph(node.Subject));
-            y += 42f;
+            if (ShipRegistry.ShipByIdentity(node.Subject) is not ShuttleShip { Hull: CompEscortDrone })
+            {
+                if (Widgets.ButtonText(new Rect(0f, y, view.width, 32f),
+                    "DeltaV_FleetEditBehavior".Translate(), active: editable))
+                    Find.WindowStack.Add(new Dialog_FleetBehaviorGraph(node.Subject));
+                y += 42f;
+            }
             float half = (view.width - 8f) / 2f;
             if (Widgets.ButtonText(new Rect(0f, y, half, 32f), "DeltaV_FleetAddMember".Translate(), active: editable))
                 ShowAttachMenu(service, node, visibleNodes);

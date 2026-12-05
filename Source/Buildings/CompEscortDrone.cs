@@ -17,9 +17,21 @@ namespace DeltaV
         private System.Func<SpacePose, SpacePose> returnReference;
         private bool recoveryQueued;
         internal CompDroneHangar Home => home?.GetComp<CompDroneHangar>();
-        internal void Deploy(Building hangar)
+        internal void BindToHangar(CompDroneHangar hangar)
         {
-            home = hangar;
+            home = (Building)hangar.parent;
+            fleetCommand.BindPolicy(hangar.Policy, true);
+            fleetCommand.activeStateId = hangar.Policy.Graph.InitialStateId;
+            fleetCommand.nodeFacts = null;
+            fleetCommand.Touch();
+        }
+        internal void DetachFromHangar()
+        {
+            fleetCommand.BindPolicy(new FleetPolicy { Graph = fleetCommand.behavior }, false);
+            home = null;
+        }
+        internal void Deploy()
+        {
             Vessel.Control.controlMode = ShipControlMode.Automatic;
             Vessel.Control.Select(PlayerAutoTaskKind.Fleet);
             Vessel.Combat.fireControlMode = ShipFireControlMode.Automatic;
@@ -77,6 +89,14 @@ namespace DeltaV
         {
             base.PostExposeData();
             Scribe_References.Look(ref home, "homeHangar");
+            if (Scribe.mode == LoadSaveMode.PostLoadInit && Home is { } hangar)
+                fleetCommand.BindPolicy(hangar.Policy, true);
+        }
+
+        public override void PostDestroy(DestroyMode mode, Map previousMap)
+        {
+            if (home != null) DetachFromHangar();
+            base.PostDestroy(mode, previousMap);
         }
 
         // Make initializes a new hull. Spawning also happens during transfers and load.

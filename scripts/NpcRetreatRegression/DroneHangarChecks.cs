@@ -407,10 +407,12 @@ internal static partial class Program
                 hull.pose = new SpacePose(OrbitSphere.Move(enemy.pose.position, new Vector2(-6, 0)), 0);
             else if (fast)
                 hull.pose.velocity = new Vector2(18f, ((id + 1) % 2 == 0 ? -1f : 1f) * 8f);
-            var behavior = FleetBehaviorGraphFile.Load("Common/FleetBehaviors/" + CompEscortDrone.BehaviorPath).graph;
-            drone.Vessel.FleetCommand.behavior = behavior;
-            drone.Vessel.FleetCommand.activeStateId = behavior.InitialStateId;
-            drone.Deploy(denseCount > 0 ? densePorts[index / 3] : index < 3 ? (Building)console.parent : secondPort);
+            var port = denseCount > 0 ? densePorts[index / 3] : index < 3 ? (Building)console.parent : secondPort;
+            var home = port.GetComp<CompDroneHangar>();
+            if (home.Berths.Count == 0)
+                home.ApplyBehavior(FleetBehaviorGraphFile.Load("Common/FleetBehaviors/" + CompEscortDrone.BehaviorPath).graph);
+            drone.BindToHangar(home);
+            drone.Deploy();
             if (recallOnly) drone.Vessel.Combat.weaponsArmed = false;
             ((List<HangarBerth>)drone.Home.Berths).Add(new HangarBerth {
                 body = (Building)drone.parent, state = HangarBerthState.Flying });
@@ -429,8 +431,9 @@ internal static partial class Program
             Check(!universe.FleetPlanner.TryGetFireCommand(drone.Vessel.Identity, out _)
                 && !universe.Autopilot.IsCombatOrbit(drone.Vessel.Identity),
                 "follow-only node does not start an attack when the carrier locks an enemy");
-            drone.Vessel.FleetCommand.behavior.State("engage").config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
         }
+        foreach (var home in drones.Select(d => d.Home).Distinct())
+            home.Policy.Graph.State("engage").config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
         universe.FleetPlanner.PlanStrategy(leader, fire.Target);
         Check(drones.All(d => universe.FleetPlanner.TryGetFireCommand(d.Vessel.Identity, out var command)
                 && command.Target.Ship == enemy.member.Identity),
@@ -713,6 +716,11 @@ internal static partial class Program
         DefDatabase<ThingDef>.Add(def);
         hangar.BindCompartments();
         Check(hangar.Berths.Count == 3 && hangar.Berths.All(b => b.state == HangarBerthState.Empty), "three empty berths");
+        var preset = hangar.Policy.Graph.Clone();
+        preset.State("parked").label = "custom berth order";
+        hangar.ApplyBehavior(preset);
+        var direct = ThingMaker.MakeThing(def).TryGetComp<CompEscortDrone>();
+        Check(direct.Home == null && direct.fleetCommand.activeStateId == "docked", "direct construction keeps its default");
         steel.Refuel(480); shells.Refuel(6);
         for (int i = 0; i < 899; i++) hangar.AdvanceWorkshop(true);
         for (int i = 0; i < 300; i++) hangar.AdvanceWorkshop(false);
@@ -724,7 +732,10 @@ internal static partial class Program
         var body = returning.body;
         var policy = body.GetComp<CompEscortDrone>().Vessel.FleetCommand;
         Check(policy.activeStateId == "parked", "fabrication applies the hangar preset");
-        policy.behavior.State("parked").label = "custom berth order";
+        Check(policy.behavior.State("parked").label == "custom berth order" &&
+            hangar.Berths.All(b => b.body.GetComp<CompEscortDrone>().Home == hangar), "empty hangar edits reach later hulls");
+        hangar.ApplyBehavior(direct.fleetCommand.behavior.Clone());
+        policy.activeStateId = "engage";
         Set(typeof(Thing), body, "hitPointsInt", 422);
         body.GetComp<CompGunSupply>().ConsumeFuel(1);
         returning.state = HangarBerthState.Servicing;
@@ -732,12 +743,18 @@ internal static partial class Program
         for (int i = 0; i < 180; i++) hangar.AdvanceWorkshop(true);
         Check(returning.body == body && body.HitPoints == 422 && returning.Rounds == 1 && shells.Fuel == 2,
             "service loads one shell and preserves the damaged hull");
-        Check(policy.behavior.State("parked").label == "custom berth order" &&
-            hangar.Berths[1].body.GetComp<CompEscortDrone>().Vessel.FleetCommand.behavior.State("parked").label != "custom berth order",
-            "service keeps the hull's edits and sibling policies remain independent");
+        var sibling = hangar.Berths[1].body.GetComp<CompEscortDrone>().fleetCommand;
+        Check(policy.behavior == hangar.Policy.Graph && sibling.behavior == policy.behavior &&
+            policy.activeStateId == "engage" && sibling.activeStateId == "docked",
+            "servicing preserves the shared graph and independent node cursors");
+        AddFixtureComponents(body, new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() });
+        body.GetComp<CompEscortDrone>().Deploy();
+        Check(policy.activeStateId == "engage" && policy.Policy == hangar.Policy,
+            "deploying the serviced hull preserves its cursor and hangar binding");
         returning.state = HangarBerthState.Servicing;
         hangar.AdvanceWorkshop(true);
         Check(shells.Fuel == 2 && returning.Rounds == 1, "recall with the bomb aboard costs no additional shell");
+        CheckHangarPolicySave(player, hull.Map, def);
         CheckHangarDestruction(player, hull.Map, def);
         WithSalvageFixture(FixtureUniverse, (patch, hit, part, material, target, source) =>
         {
@@ -748,6 +765,66 @@ internal static partial class Program
     }
 
     static void AssignWreckageId(Thing __result) => __result.thingIDNumber = Find.UniqueIDsManager.GetNextThingID();
+
+    sealed class HangarPolicySave : IExposable
+    {
+        internal CompDroneHangar home;
+        internal CompEscortDrone drone;
+        public void ExposeData()
+        {
+            Scribe.EnterNode("hangar");
+            try { home.PostExposeData(); }
+            finally { Scribe.ExitNode(); }
+            Scribe.EnterNode("sortie");
+            try { drone.PostExposeData(); }
+            finally { Scribe.ExitNode(); }
+        }
+    }
+
+    static void CheckHangarPolicySave(Faction player, Map map, ThingDef droneDef)
+    {
+        HangarPolicySave Fixture(int id)
+        {
+            var pair = new HangarPolicySave { home = new CompDroneHangar { props = new CompProperties_DroneHangar() },
+                drone = new CompEscortDrone { props = new CompProperties_EscortDrone() } };
+            AddTestBuilding(map, player, id, TestBuildingDef("PolicyHangar"), pair.home);
+            AddTestBuilding(map, player, id + 1, droneDef, pair.drone);
+            ((List<HangarBerth>)pair.home.Berths).Add(new HangarBerth { state = HangarBerthState.Flying,
+                body = (Building)pair.drone.parent });
+            return pair;
+        }
+        var saved = Fixture(159680);
+        saved.drone.BindToHangar(saved.home);
+        saved.home.Policy.Graph.State("engage").label = "custom sortie";
+        saved.drone.fleetCommand.activeStateId = "engage";
+        var loaded = Fixture(159690);
+        loaded.home.parent.thingIDNumber = saved.home.parent.thingIDNumber;
+        loaded.home.parent.def = saved.home.parent.def;
+        loaded.drone.parent.thingIDNumber = saved.drone.parent.thingIDNumber;
+        var path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "hangar-and-sortie.xml");
+        try
+        {
+            Scribe.saver.InitSaving(path, "pair"); saved.ExposeData(); Scribe.saver.FinalizeSaving();
+            Scribe.loader.InitLoading(path);
+            Scribe.loader.curParent = loaded;
+            loaded.ExposeData();
+            var directory = (LoadedObjectDirectory)AccessTools.Field(typeof(CrossRefHandler), "loadedObjectDirectory")
+                .GetValue(Scribe.loader.crossRefs);
+            directory.RegisterLoaded(loaded.home.parent);
+            directory.RegisterLoaded(loaded.drone.parent);
+            Scribe.loader.crossRefs.RegisterForCrossRefResolve(loaded);
+            Scribe.loader.initer.RegisterForPostLoadInit(loaded);
+            Scribe.loader.FinalizeLoading();
+        }
+        finally { Scribe.ForceStop(); }
+        var command = loaded.drone.fleetCommand;
+        Check(loaded.drone.Home == loaded.home && loaded.home.Berths.Single().body == loaded.drone.parent &&
+            command.Policy == loaded.home.Policy && command.Policy != saved.home.Policy &&
+            command.activeStateId == "engage" && command.behavior.State("engage").label == "custom sortie",
+            "Scribe restores the hangar's own graph, sortie binding and saved cursor on fresh components");
+        loaded.home.ApplyBehavior(loaded.home.Policy.Graph.Clone());
+        Check(command.activeStateId == "docked", "restored sortie receives the next policy change");
+    }
 
     sealed class WreckedDrone : Building
     {
@@ -848,8 +925,8 @@ internal static partial class Program
             FixtureUniverse.objects.Add(new MapSpaceObject(id, map, new SpacePose(Vector3.forward, 0)));
             AddTestBuilding(map, player, ++id, droneDef, drone, body);
             AddFixtureComponents(body, new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() });
-            drone.InstallBehavior(CompEscortDrone.BehaviorPath);
-            drone.Deploy((Building)home.parent);
+            drone.BindToHangar(home);
+            drone.Deploy();
             drone.Vessel.FleetCommand.activeStateId = state;
             ((List<HangarBerth>)home.Berths).Add(new HangarBerth { state = HangarBerthState.Flying, body = body });
             return body;
@@ -862,6 +939,12 @@ internal static partial class Program
             var returning = Sortie(home, "docked");
             var lost = Sortie(home, "engage");
             var other = Sortie(Hangar(), "engage");
+            var draft = home.Policy.Graph.Clone();
+            home.ApplyBehavior(draft);
+            Check(attacking.GetComp<CompEscortDrone>().fleetCommand.behavior == draft &&
+                attacking.GetComp<CompEscortDrone>().fleetCommand.activeStateId == "docked" &&
+                other.GetComp<CompEscortDrone>().fleetCommand.activeStateId == "engage",
+                "applying a hangar draft resets only its sorties");
             lost.Kill();
             home.parent.DeSpawn();
             Check(!attacking.Destroyed && !returning.Destroyed, "moving a hangar preserves its sorties");

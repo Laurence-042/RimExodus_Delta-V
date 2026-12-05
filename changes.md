@@ -15,6 +15,8 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+- 重型无人机机库支持在出库前编辑本库共用行为图，待游戏内验收。Heavy drone hangars can set a shared behavior graph before launch. In-game verification pending.
+
 机械体上天
 
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？

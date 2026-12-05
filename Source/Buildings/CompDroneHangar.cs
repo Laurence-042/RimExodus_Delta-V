@@ -42,6 +42,17 @@ namespace DeltaV
         private int steelPerDrone;
         private int fabricationTicks, launchCount, nextLaunchTick;
         private bool launchPending;
+        private FleetPolicy policy = new();
+        internal FleetPolicy Policy
+        {
+            get
+            {
+                policy ??= new FleetPolicy();
+                policy.Graph ??= FleetBehaviorGraphFile.LoadRelative(Settings.behaviorPath).graph;
+                return policy;
+            }
+        }
+        internal void ApplyBehavior(FleetBehaviorGraph graph) => policy.Install(graph);
         private UniverseManager Universe => Current.Game?.GetComponent<UniverseManager>();
         internal ShipBase Carrier => ShipRegistry.ShipOf(parent, true);
         internal CompProperties_DroneHangar Settings => (CompProperties_DroneHangar)props;
@@ -72,14 +83,17 @@ namespace DeltaV
         }
         public override void PostDestroy(DestroyMode mode, Map previousMap)
         {
-            if (mode != DestroyMode.Deconstruct)
-                foreach (var berth in berths)
-                    if (berth.state == HangarBerthState.Flying && berth.body is { Destroyed: false } body)
-                    {
-                        ShowDroneExplosion(body);
-                        using var leavings = CombatLeavingsScope.Enter(body.Map);
-                        body.Kill();
-                    }
+            foreach (var berth in berths)
+            {
+                if (berth.state != HangarBerthState.Flying || berth.body is not { Destroyed: false } body) continue;
+                if (mode == DestroyMode.Deconstruct) body.GetComp<CompEscortDrone>().DetachFromHangar();
+                else
+                {
+                    ShowDroneExplosion(body);
+                    using var leavings = CombatLeavingsScope.Enter(body.Map);
+                    body.Kill();
+                }
+            }
             stored.ClearAndDestroyContents();
             base.PostDestroy(mode, previousMap);
         }
@@ -96,6 +110,7 @@ namespace DeltaV
         public override void PostExposeData()
         {
             base.PostExposeData();
+            Scribe_Deep.Look(ref policy, "dronePolicy");
             Scribe_Deep.Look(ref stored, "storedHeavyDrones", this);
             Scribe_Collections.Look(ref berths, "heavyBerths", LookMode.Deep);
             Scribe_Values.Look(ref fabricationTicks, "fabricationTicks");
@@ -120,6 +135,8 @@ namespace DeltaV
         public override IEnumerable<Gizmo> CompGetGizmosExtra()
         {
             if (parent.Faction != Faction.OfPlayer) yield break;
+            yield return new Command_Action { defaultLabel = "DeltaV_FleetEditBehavior".Translate(),
+                icon = parent.def.uiIcon, action = () => Find.WindowStack.Add(new Dialog_FleetBehaviorGraph(this)) };
             yield return new Command_Action { defaultLabel = "DeltaV_HangarRelease".Translate(), icon = parent.def.uiIcon, action = Release };
             yield return new Command_Action { defaultLabel = "DeltaV_HangarRecall".Translate(), icon = parent.def.uiIcon, action = Recall };
         }
@@ -169,7 +186,7 @@ namespace DeltaV
             {
                 GenSpawn.Spawn(body, map.Center, map, Rot4.North);
                 var drone = body.GetComp<CompEscortDrone>();
-                drone.Deploy((Building)parent);
+                drone.Deploy();
                 using var batch = Universe.FleetEvents.BeginBatch();
                 if (!Universe.Fleets.Attach(parent.Faction, Carrier.Identity, drone.Vessel.Identity).Accepted) return;
                 berth.state = HangarBerthState.Flying;
@@ -238,9 +255,7 @@ namespace DeltaV
             if (powered && ++fabricationTicks >= Settings.buildTicks)
             {
                 var drone = (Building)ThingMaker.MakeThing(droneDef);
-                // MakeThing already installs the directly built hull's default preset.
-                if (Settings.behaviorPath != CompEscortDrone.BehaviorPath)
-                    drone.GetComp<CompEscortDrone>().InstallBehavior(Settings.behaviorPath);
+                drone.GetComp<CompEscortDrone>().BindToHangar(this);
                 drone.SetFactionDirect(parent.Faction);
                 if (!stored.TryAdd(drone, false)) throw new InvalidOperationException("Failed to store fabricated heavy drone.");
                 vacancy.body = drone;
