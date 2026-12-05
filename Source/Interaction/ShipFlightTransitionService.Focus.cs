@@ -64,22 +64,29 @@ namespace DeltaV
         internal readonly struct LaunchFocusHandoff
         {
             private readonly Map source;
+            private readonly Map displayed;
             private readonly DriveSubject selected;
             internal bool Valid => source != null && selected.key > 0;
 
             private LaunchFocusHandoff(Map map, DriveSubject identity)
             {
                 source = map;
+                displayed = Find.CurrentMap;
                 selected = identity;
             }
 
             internal static LaunchFocusHandoff Capture(UniverseManager universe, Map map, DriveSubject identity)
-                => map != null && Find.CurrentMap == map && universe.FrameOf(map) != null
+                => map != null && universe.Displays(Find.CurrentMap, map) && universe.FrameOf(map) != null
                     ? new LaunchFocusHandoff(map, identity) : default;
 
             internal static LaunchFocusHandoff CaptureStructure(UniverseManager universe, Map source)
-                => Find.CurrentMap == source && source != null && ShipStatusPanel.TryGetSelectedStructure(source, out var identity)
+            {
+                if (!universe.Displays(Find.CurrentMap, source)) return default;
+                PilotTarget pilot = universe.Pilot.PilotedTarget(universe);
+                if (pilot.IsValid && pilot.Map == source) return Capture(universe, source, pilot.Identity);
+                return ShipStatusPanel.TryGetSelectedStructure(source, out var identity)
                     ? Capture(universe, source, identity) : default;
+            }
 
             internal static LaunchFocusHandoff CapturePersonnel(UniverseManager universe, Pawn pawn)
                 => pawn?.Map != null && Find.Selector?.IsSelected(pawn) == true
@@ -91,11 +98,14 @@ namespace DeltaV
 
             internal void Apply(UniverseManager universe, SpaceObject destination, DriveSubject identity)
             {
-                if (!Valid || Find.CurrentMap != source || destination?.map == null
+                if (!Valid || Find.CurrentMap != displayed || destination?.map == null
                     || selected.kind == DriveSubjectKind.Personnel && selected != identity) return;
                 if (source == destination.map && identity == selected) return;
                 ShipStatusPanel.SelectStructure(destination.map, identity);
-                if (source != destination.map) universe.SetFocused(destination);
+                if (source == destination.map) return;
+                if (source != displayed && destination is MapSpaceObject owner)
+                    universe.MapTransitions.RequestLayer(owner, true);
+                else universe.SetFocused(destination);
             }
         }
 

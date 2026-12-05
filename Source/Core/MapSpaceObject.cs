@@ -9,7 +9,31 @@ namespace DeltaV
 {
     public class MapSpaceObject : SpaceObject
     {
-        private Map interior;
+        // Layer zero is the structural map. All layers use its origin and SpacePose.
+        private List<Map> layers = new List<Map>();
+        private Map interior
+        {
+            get => layers?.Count > 0 ? layers[0] : null;
+            set
+            {
+                layers ??= new List<Map>();
+                if (layers.Count == 0) layers.Add(value);
+                else layers[0] = value;
+            }
+        }
+        internal Map RoofMap => layers?.Count > 1 ? layers[1] : null;
+        internal bool ContainsLayer(Map candidate) => candidate != null && layers?.Contains(candidate) == true;
+        internal void SetRoofMap(Map value)
+        {
+            if (value == null)
+            {
+                if (layers.Count > 1) layers.RemoveAt(1);
+                return;
+            }
+            if (interior == null || value == interior || value.Size != interior.Size || RoofMap != null)
+                throw new System.InvalidOperationException("Invalid ship roof map");
+            layers.Add(value);
+        }
         private SpaceObjectTag memberTags;
         private bool independentShuttle;
         private IReadOnlyList<ShipBase> members = System.Array.Empty<ShipBase>();
@@ -215,7 +239,8 @@ namespace DeltaV
         {
             if (Scribe.mode == LoadSaveMode.Saving) personnelSnapshot?.CaptureWeaponRuntime();
             base.ExposeData();
-            Scribe_References.Look(ref interior, "map");
+            Scribe_Collections.Look(ref layers, "mapLayers", LookMode.Reference);
+            layers ??= new List<Map>();
             Scribe_References.Look(ref personnelPawn, "personnelPawn");
             Scribe_Deep.Look(ref personnelSnapshot, "personnelFlight");
             if (Scribe.mode == LoadSaveMode.PostLoadInit)

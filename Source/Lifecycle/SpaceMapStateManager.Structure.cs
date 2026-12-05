@@ -15,7 +15,7 @@ namespace DeltaV
             SpaceObject owner = universe.FrameOf(map);
             // Do not discover members/roles while publishing a structural mutation.
             // The full eligibility query belongs at the coalesced frame boundary.
-            if (!UsesStructureRetirement(owner)) return;
+            if (owner?.map != map || !UsesStructureRetirement(owner)) return;
             // Materialization submits the final map for review after it releases the transaction.
             if (IsTransitionPending(owner.objectId, MapTransitionKind.Materialize)) return;
             int version = owner.RepresentationVersion;
@@ -63,13 +63,21 @@ namespace DeltaV
         /// <summary>只在安全帧上下文调用；当前聚焦、玩家 Pawn 或物品均不阻止无承载图回收。</summary>
         internal bool RecycleUnsupportedMap(Map map)
         {
-            SpaceObject owner = universe.FrameOf(map);
-            if (!UsesStructureRetirement(owner) || map.Disposed || !Find.Maps.Contains(map)
+            if (universe.FrameOf(map) is not MapSpaceObject owner || owner.map != map
+                || !UsesStructureRetirement(owner) || map.Disposed || !Find.Maps.Contains(map)
                 || universe.IsResettingScene || universe.Generation?.IsGenerating(map) == true
                 || universe.ShipTransitions.IsAwaitingStrategicTakeoff(map)
                 || universe.ShipTransitions.IsAwaitingDockingCleanup(map) || HasMapSupport(owner)) return false;
 
-            bool wasFocused = Find.CurrentMap == map;
+            bool wasFocused = owner.ContainsLayer(Find.CurrentMap);
+            if (owner.RoofMap is Map roof)
+            {
+                // The roof's walkable terrain is a projection. At retirement every occupant
+                // must leave, even if a queued surface change has not removed that terrain yet.
+                foreach (Thing thing in roof.listerThings.AllThings.Where(SpaceScatterService.IsCargo).ToList())
+                    if (!universe.Scatter.TryScatter(thing)) return false;
+                if (ShipMapLayers.HasContents(roof)) return false;
+            }
             if (!universe.Scatter.ScatterLoose(map)) return false;
             SpaceObject fallback = null;
             if (wasFocused)
@@ -88,6 +96,9 @@ namespace DeltaV
                 }
                 else Current.Game.CurrentMap = null;
             }
+
+            universe.ShipLayers.ReleaseEmpty(owner);
+            if (owner.RoofMap != null) return false;
 
             // Cargo now belongs to independent SpaceObjects. Only the host teardown differs; eligibility,
             // frame-boundary review, loose-content handoff and object retirement stay on this one path.

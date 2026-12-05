@@ -9,6 +9,39 @@ namespace DeltaV
     /// 用户需求）：推进器/船体、武器射界与碰撞各有独立视图开关。
     /// 仅地图视图（worldView = false）显示；状态由游戏组件按原版 Scribe 流程保存。
     /// </summary>
+    [HarmonyPatch(typeof(WidgetRow), nameof(WidgetRow.ToggleableIcon))]
+    internal static class Patch_RoofLayerButton
+    {
+        internal struct State
+        {
+            internal UniverseManager universe;
+            internal MapSpaceObject owner;
+            internal bool previous, roof;
+        }
+
+        private static void Prefix(ref bool toggleable, UnityEngine.Texture2D tex, ref string tooltip, out State __state)
+        {
+            __state = default;
+            if (tex != TexButton.ShowRoofOverlay || tooltip != "ShowRoofOverlayToggleButton".Translate().ToString()) return;
+            var universe = Current.Game?.GetComponent<UniverseManager>();
+            Map current = Find.CurrentMap;
+            if (current == null || universe?.FrameOf(current) is not MapSpaceObject owner
+                || owner.RoofMap == null && !owner.HasTag(SpaceObjectTag.Foundation)) return;
+            bool roof = owner.RoofMap == current;
+            __state = new State { universe = universe, owner = owner, previous = toggleable, roof = roof };
+            toggleable = roof;
+            tooltip = (roof ? "DeltaV_ViewInterior" : "DeltaV_ViewRoof").Translate();
+        }
+
+        private static void Postfix(ref bool toggleable, State __state)
+        {
+            if (__state.owner == null) return;
+            bool changed = toggleable != __state.roof;
+            toggleable = __state.previous;
+            if (changed) __state.universe.MapTransitions.RequestLayer(__state.owner, !__state.roof);
+        }
+    }
+
     [HarmonyPatch(typeof(PlaySettings), nameof(PlaySettings.DoPlaySettingsGlobalControls))]
     public static class Patch_DeltaVPlaySettings_Thrusters
     {

@@ -758,6 +758,11 @@ namespace DeltaV
         internal void NotifyMapRemoved(Map map)
         {
             SpaceObject container = universe.FrameOf(map);
+            if (container is MapSpaceObject owner && owner.RoofMap == map)
+            {
+                universe.ShipLayers.Forget(owner);
+                return;
+            }
             if (container == null || container is PoiState) return; // 原生 POI 镜像由 parent 生命周期维护。
             universe.Projectiles.NotifyContainerRemoving(container);
             universe.QueueFrameAction(() =>

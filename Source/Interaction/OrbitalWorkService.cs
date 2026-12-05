@@ -138,7 +138,8 @@ namespace DeltaV
         {
             Action dockCommitted = universe.Missions.BeginDock(target.Identity, placement.targetMap);
             var handoff = universe.ShipTransitions.CaptureDockingFocusHandoff(universe, target.Map, placement.targetMap);
-            Gravship captured = universe.ShipTransitions.CaptureDockingTargetForCompletion(target, out var cells, out bool terrain);
+            Gravship captured = universe.ShipTransitions.CaptureDockingLayers(target, placement.targetMap,
+                out var cells, out bool terrain, out var roof);
             if (captured == null) return false;
             captured.Rotation = placement.landingRotation;
             SpaceObject origin = universe.FrameOf(target.Map);
@@ -146,7 +147,7 @@ namespace DeltaV
             ShipControlState control = target.Vessel.Control;
             universe.Controls.DeactivateRepresentation(target.Identity, target.Map);
             if (!universe.ShipTransitions.CompleteTransferIntoHost(universe, target, captured, cells, terrain,
-                placement.targetMap, placement.landingCell, placement.landingRotation, placement.structureId, out Map source))
+                placement.targetMap, placement.landingCell, placement.landingRotation, placement.structureId, out Map source, roof))
             {
                 universe.Controls.NotifyRepresentationReady(origin);
                 return false;
@@ -173,6 +174,7 @@ namespace DeltaV
             internal Dictionary<IntVec3, int> owners;
             internal Dictionary<IntVec3, int> sourceOwners;
             internal Gravship captured;
+            internal ShipFlightTransitionService.RoofTransfer roof;
             internal List<ShipBase> ships;
         }
 
@@ -248,14 +250,17 @@ namespace DeltaV
             {
                 foreach (ContentMove move in moves)
                 {
+                    move.roof = ShipFlightTransitionService.RoofTransfer.Prepare(universe, move.source.map, workmap, move.cells, true);
                     move.captured = GravshipInterop.CaptureDomain(move.source.map, move.cells, null, null);
                     if (move.captured == null) throw new InvalidOperationException("Whole-map capture returned null.");
                     move.captured.Rotation = move.rotation;
                     using (GravshipInterop.TravelScope.Begin(move.captured))
                     {
+                        move.roof?.Capture();
                         GravshipInterop.StripDomain(move.captured, move.source.map, move.cells);
                         GravshipInterop.PlaceIntoMap(move.captured, move.root + shift, workmap, 0,
                             move.owners.ToDictionary(p => p.Key + shift, p => p.Value));
+                        move.roof?.Place(move.root + shift, move.rotation);
                     }
                     foreach (ShipBase ship in move.ships) ShipRegistry.ShipByIdentity(ship.Identity).NotifyLanded();
                 }
@@ -272,6 +277,7 @@ namespace DeltaV
                         var placedCells = new HashSet<IntVec3>(move.owners.Keys.Select(c => c + shift));
                         using (GravshipInterop.TravelScope.Begin(move.captured))
                         {
+                            move.roof?.Restore();
                             GravshipInterop.StripDomain(move.captured, workmap, placedCells);
                             move.captured.Rotation = Rot4.North;
                             GravshipInterop.PlaceIntoMap(move.captured, move.origin, move.source.map, 0, move.sourceOwners);

@@ -157,8 +157,9 @@ namespace DeltaV
         /// </summary>
         internal void ActivateFocusedVessel(Map map)
         {
+            map = universe.MainMap(map);
             ShipBase ship = map != null ? universe.Pilot.SelectedShipOnMap(map) : ShipBase.Invalid;
-            if (!ship.IsValid || ship.Map != map || !universe.Pilot.CanPlayerControl(ship)) return;
+            if (!ship.IsValid || !universe.Displays(map, ship.Map) || !universe.Pilot.CanPlayerControl(ship)) return;
             if (ship.Control.controlMode == ShipControlMode.Manual)
             {
                 if (universe.Pilot.PilotedTarget(universe).Identity != ship.Identity)
@@ -508,7 +509,7 @@ namespace DeltaV
 
         private void SyncManualAimSelection()
         {
-            Map map = Find.CurrentMap;
+            Map map = universe.MainMap(Find.CurrentMap);
             ShipBase selected = map != null ? universe.Pilot.SelectedShipOnMap(map) : ShipBase.Invalid;
             DriveSubject wanted = universe.Pilot.CanPlayerControl(selected)
                 && selected.Combat?.weaponsArmed == true

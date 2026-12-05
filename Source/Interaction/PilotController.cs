@@ -722,7 +722,7 @@ internal readonly struct HeadingPanelAction
         internal void BeginNavigationTargeting(PilotTarget target)
         {
             PlayerShipController controller = ControllerFor(target);
-            if (controller == null || !controller.CanEnter(target) || target.Map != Find.CurrentMap
+            if (controller == null || !controller.CanEnter(target) || !universe.Displays(Find.CurrentMap, target.Map)
                 || universe.HardDocking.IsActive(universe.FrameOf(target.Map))) return;
             if (Find.Targeter.IsTargeting || Find.DesignatorManager.SelectedDesignator != null) return;
             navigationInput = new PlayerNavigationInput(universe, target.Identity);
@@ -880,7 +880,7 @@ internal readonly struct HeadingPanelAction
 
             PilotTarget piloted = PilotedTarget(universe);
             Map focusedMap = Find.CurrentMap;
-            bool manualPiloting = piloted.IsValid && focusedMap == piloted.Map;
+            bool manualPiloting = piloted.IsValid && universe.Displays(focusedMap, piloted.Map);
             if (!manualPiloting && piloted.IsValid)
             {
                 Exit(universe, "DeltaV_PilotExitAuto".Translate(

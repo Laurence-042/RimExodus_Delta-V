@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeltaV;
+using HarmonyLib;
+using RimWorld;
+using RimWorld.Planet;
+using UnityEngine;
+using Verse;
+
+internal static partial class Program
+{
+    static void CheckShipMapLayerControl(UniverseManager universe)
+    {
+        var carrier = FleetMap(universe, 88001);
+        var other = FleetMap(universe, 88002);
+        var roof = TestMap(88003);
+        carrier.SetRoofMap(roof);
+        var first = AddTestHull(carrier.map, Faction.OfPlayer, 88004).Vessel;
+        var second = AddTestHull(carrier.map, Faction.OfPlayer, 88005).Vessel;
+        ShipStructureChanges.Notify(carrier.map);
+        ShipStatusPanel.SelectShip(first);
+        var driver = (PlayerShipController)Call(universe.Pilot, "ControllerFor", PilotTarget.Of(first));
+        driver.Enter(PilotTarget.Of(first));
+        Set(universe.Pilot, "activePlayerController", driver);
+        var keys = new Harmony("DeltaV.Tests.RoofInput");
+        keys.Patch(AccessTools.Method(typeof(PilotService), "RebuildPilotKeySet"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(NoKeyRebuild)));
+        var pose = carrier.pose;
+        var cell = new Vector2(2.5f, 1.5f);
+        foreach (var layer in new[] { carrier.map, roof, carrier.map, roof })
+        {
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(layer);
+            universe.Pilot.UpdateFrameState(universe);
+            Check(universe.Pilot.PilotedTarget(universe).Identity == first.Identity, "same player controller still drives the selected hull");
+            Check(universe.Focused == carrier && universe.Displays(layer, first.Map)
+                && !universe.Displays(layer, other.map), "view has the same physical frame");
+            Check(universe.Pilot.SelectedShipOnMap(layer).Identity == first.Identity
+                && first.Identity != second.Identity, "layer preserves the exact selected hull on a shared map");
+            var point = SpaceTransform.MapPointToUniverse(carrier, layer, cell);
+            Check((SpaceTransform.UniverseToMapPoint(carrier, carrier.map, point) - cell).sqrMagnitude < .001f
+                && carrier.pose.Equals(pose), "local cell and absolute pose survive repeated layer changes");
+        }
+        keys.UnpatchAll(keys.Id);
+        var saved = new MapSpaceObject();
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "ship-layers.xml");
+        try
+        {
+            Scribe.saver.InitSaving(path, "layer-owner");
+            carrier.ExposeData();
+            Scribe.saver.FinalizeSaving();
+            Scribe.loader.InitLoading(path);
+            Scribe.loader.curParent = saved;
+            saved.ExposeData();
+            Scribe.loader.crossRefs.RegisterForCrossRefResolve(saved);
+            var directory = (LoadedObjectDirectory)AccessTools.Field(typeof(CrossRefHandler), "loadedObjectDirectory")
+                .GetValue(Scribe.loader.crossRefs);
+            directory.RegisterLoaded(carrier.map);
+            directory.RegisterLoaded(roof);
+            Scribe.loader.FinalizeLoading();
+        }
+        finally { Scribe.ForceStop(); }
+        Check(saved.map == carrier.map && saved.RoofMap == roof && saved.pose.Equals(carrier.pose),
+            "Scribe resolves both original maps under the same pose");
+        carrier.SetRoofMap(null);
+        Check(universe.FrameOf(roof) == null && universe.FrameOf(carrier.map) == carrier,
+            "a removed layer does not leave a reverse lookup or unregister its carrier");
+    }
+
+    static bool SwitchRoofFixtureFocus(SpaceObject target)
+    {
+        Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(target.map);
+        return false;
+    }
+
+    static readonly List<Map> retiredFixtureLayers = new();
+    static bool RemoveRetiredFixtureLayer(Map map)
+    {
+        Check(Find.CurrentMap != map && !ShipMapLayers.HasContents(map),
+            "each map is empty and no longer focused when native deletion begins");
+        retiredFixtureLayers.Add(map);
+        return DestroyUnsupportedFixture(map);
+    }
+
+    static void CheckShipMapLayerRetirement(UniverseManager universe)
+    {
+        var fallback = FleetMap(universe, 88101);
+        var carrier = FleetMap(universe, 88102);
+        Map main = carrier.map, roof = TestMap(88103);
+        carrier.SetRoofMap(roof);
+        var cell = new IntVec3(2, 0, 2);
+        var foundation = FixtureFoundation("lastRoofFoundation");
+        TerrainDefOf.Space ??= (TerrainDef)Raw(typeof(TerrainDef));
+        Array.Fill(main.terrainGrid.topGrid, TerrainDefOf.Space);
+        SetFixtureFoundation(fallback.map, cell, foundation, fallback.objectId);
+        SetFixtureFoundation(main, cell, foundation, carrier.objectId);
+        var pawn = (ReceivingPawn)Raw(typeof(ReceivingPawn));
+        pawn.def = TestBuildingDef("retiringRoofPawn");
+        pawn.def.category = ThingCategory.Pawn;
+        FleshTypeDefOf.Normal ??= new FleshTypeDef { defName = "roofFlesh" };
+        pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+        Set(pawn.def.race, "fleshType", FleshTypeDefOf.Normal);
+        pawn.health = new Pawn_HealthTracker(pawn);
+        pawn.stackCount = 1;
+        pawn.thingIDNumber = 88104;
+        var item = (ReceivingItem)Raw(typeof(ReceivingItem));
+        item.def = TestBuildingDef("retiringRoofStack");
+        item.def.category = ThingCategory.Item;
+        item.def.stackLimit = 75;
+        item.stackCount = 13;
+        item.thingIDNumber = 88105;
+        ProbeSpawnCargo(pawn, cell, roof);
+        ProbeSpawnCargo(item, cell, roof);
+        Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(roof);
+        var hooks = new Harmony("DeltaV.Tests.LayerRetirement");
+        var scatter = AccessTools.Method(typeof(SpaceScatterService), "TryScatter", new[] { typeof(Thing) });
+        var transitions = Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions;
+        try
+        {
+            hooks.Patch(AccessTools.Method(typeof(MapTransitionCoordinator), "FocusNow"),
+                prefix: new HarmonyMethod(typeof(Program), nameof(SwitchRoofFixtureFocus)));
+            hooks.Patch(AccessTools.Method(typeof(PocketMapUtility), nameof(PocketMapUtility.DestroyPocketMap)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(RemoveRetiredFixtureLayer)));
+            Check(!universe.MapStates.RecycleUnsupportedMap(main) && pawn.Map == roof && item.Map == roof,
+                "the last supporting cell keeps both occupants on the roof");
+            SetFixtureFoundation(main, cell, null, 0);
+            Check(!universe.MapStates.RecycleUnsupportedMap(roof) && pawn.Map == roof,
+                "a roof map cannot retire its host directly");
+
+            hooks.Patch(scatter, prefix: new HarmonyMethod(typeof(Program), nameof(RejectFixtureItem)));
+            universe.MapStates.QueueStructureCheck(roof);
+            universe.MapStates.QueueStructureCheck(main);
+            transitions.Run();
+            SpaceObject pawnObject = universe.objects.Single(obj => obj.Payload?.Entity == pawn);
+            Check(universe.FrameOf(main) == carrier && universe.FrameOf(roof) == carrier
+                && Find.CurrentMap == roof && item.Map == roof && !pawn.Spawned,
+                "a refused roof stack keeps both maps and the focused roof after the pawn leaves");
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(fallback.map);
+            InitializeScalePocketTile(main);
+            universe.ShipTransitions.QueueEmptyDepartedMapCleanup(universe, main);
+            transitions.Run();
+            Check(universe.ObjectById(carrier.objectId) == carrier && item.Map == roof,
+                "departure cleanup also preserves an unfocused roof awaiting retry");
+
+            hooks.Unpatch(scatter, HarmonyPatchType.Prefix, hooks.Id);
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(roof);
+            universe.MapStates.QueueStructureCheck(main);
+            transitions.Run();
+            var itemObject = universe.objects.Single(obj => obj.Payload?.Entity == item);
+            SpacePose expected = SpaceTransform.RigidPointPose(carrier.pose,
+                SpaceTransform.MapToShipLocal(main, new Vector2(cell.x + .5f, cell.z + .5f)), 0f);
+            Check(item.stackCount == 13 && !item.Spawned && itemObject.pose.Equals(expected)
+                && pawnObject.pose.Equals(expected) && universe.objects.Single(o => o.Payload?.Entity == pawn) == pawnObject,
+                "retry transfers the whole remaining stack and leaves the first pawn in its unique payload");
+            Check(Find.CurrentMap == fallback.map && carrier.RoofMap == null
+                && retiredFixtureLayers.SequenceEqual(new[] { roof, main })
+                && universe.ObjectById(carrier.objectId) == null && universe.FrameOf(roof) == null
+                && universe.FrameOf(main) == null && !Find.Maps.Contains(roof) && !Find.Maps.Contains(main),
+                "retirement hands off roof focus and removes both layers and their indexed owner");
+        }
+        finally { hooks.UnpatchAll(hooks.Id); retiredFixtureLayers.Clear(); }
+    }
+
+    static Pawn RoofFixturePawn(Map map, IntVec3 cell, int id)
+    {
+        var pawn = (Pawn)Raw(typeof(Pawn));
+        pawn.def = TestBuildingDef("roofPawn" + id);
+        pawn.def.category = ThingCategory.Pawn;
+        pawn.def.rotatable = true;
+        pawn.def.bringAlongOnGravship = true;
+        pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+        pawn.thingIDNumber = id;
+        pawn.carryTracker = new Pawn_CarryTracker(pawn);
+        Set(typeof(ThingWithComps), pawn, "comps", new List<ThingComp> { new CompPawnFleetCommand { parent = pawn } });
+        RoofFixturePlace(pawn, map, cell, Rot4.North);
+        return pawn;
+    }
+
+    static void RoofFixturePlace(Pawn pawn, Map map, IntVec3 cell, Rot4 rotation)
+    {
+        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+        Set(typeof(Thing), pawn, "positionInt", cell);
+        Set(typeof(Thing), pawn, "rotationInt", rotation);
+        map.thingGrid.Register(pawn);
+    }
+
+    // Replace the Unity-backed despawn and spawn endpoints only. The domain capture, rotation of
+    // PawnPlacements, transfer orchestration, and rollback all use the production implementations.
+    static bool RoofFixtureStrip(Gravship gravship)
+    {
+        foreach (var pawn in gravship.Pawns.Where(p => p.Spawned))
+        {
+            pawn.Map.thingGrid.Deregister(pawn);
+            Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)-1);
+        }
+        return false;
+    }
+
+    static bool failRoofPlacement;
+    static bool RoofFixturePlaceManifest(Gravship gravship, IntVec3 root, Map map)
+    {
+        foreach (var entry in gravship.PawnPlacements)
+        {
+            RoofFixturePlace(entry.Key, map, root + entry.Value.local, entry.Value.rotation);
+            if (failRoofPlacement)
+            {
+                failRoofPlacement = false;
+                throw new InvalidOperationException("fixture interrupted placement");
+            }
+        }
+        return false;
+    }
+
+    static void CheckShipMapLayerTransfer(UniverseManager universe)
+    {
+        var a = FleetMap(universe, 88010);
+        var b = FleetMap(universe, 88011);
+        a.SetRoofMap(TestMap(88012));
+        b.SetRoofMap(TestMap(88013));
+        foreach (Map roof in new[] { a.RoofMap, b.RoofMap })
+        {
+            roof.storyState = new StoryState(roof);
+            roof.autoSlaughterManager = new AutoSlaughterManager(roof);
+            roof.zoneManager = new ZoneManager(roof);
+            roof.areaManager = new AreaManager(roof);
+            roof.storageGroups = new StorageGroupManager(roof);
+        }
+        WorldObjectDefOf.Gravship ??= new WorldObjectDef();
+        Current.Game.uniqueIDsManager ??= new UniqueIDsManager();
+        var edge = new IntVec3(2, 0, 2);
+        var origin = edge - IntVec3.East;
+        var root = new IntVec3(2, 0, 3);
+        var cells = new HashSet<IntVec3> { origin, edge };
+        var passenger = RoofFixturePawn(b.RoofMap, edge, 88014);
+        var stays = RoofFixturePawn(b.RoofMap, edge + IntVec3.East, 88015);
+        var expected = root + PrefabUtility.GetAdjustedLocalPosition(edge - origin, Rot4.East);
+        var hooks = new Harmony("DeltaV.Tests.RoofCargoEndpoints");
+        try
+        {
+            hooks.Patch(AccessTools.Method(typeof(GravshipInterop), "StripDomain"),
+                prefix: new HarmonyMethod(typeof(Program), nameof(RoofFixtureStrip)));
+            hooks.Patch(AccessTools.Method(typeof(GravshipInterop), "PlaceIntoMap"),
+                prefix: new HarmonyMethod(typeof(Program), nameof(RoofFixturePlaceManifest)));
+            var transfer = ShipFlightTransitionService.RoofTransfer.Prepare(universe, b.map, a.map, cells, true);
+            transfer.Capture();
+            failRoofPlacement = true;
+            try { transfer.Place(root, Rot4.East); }
+            catch (InvalidOperationException) { transfer.Restore(); }
+            Check(passenger.Map == b.RoofMap && passenger.Position == edge && stays.Map == b.RoofMap,
+                "partial placement restores the exact original pawn at its original cell");
+            transfer = ShipFlightTransitionService.RoofTransfer.Prepare(universe, b.map, a.map, cells, true);
+            transfer.Capture();
+            transfer.Place(root, Rot4.East);
+            Check(passenger.Map == a.RoofMap && passenger.Position == expected && passenger.Rotation == Rot4.East
+                && stays.Map == b.RoofMap, "rotated interior domain carries only its roof occupant");
+            var second = RoofFixturePawn(a.RoofMap, root + IntVec3.East, 88016);
+            // Cross the seam on the merged map before splitting it again.
+            second.Map.thingGrid.Deregister(second);
+            RoofFixturePlace(second, a.RoofMap, root, Rot4.North);
+            var reverse = ShipFlightTransitionService.RoofTransfer.Prepare(universe, a.map, b.map,
+                new HashSet<IntVec3> { expected, root }, true);
+            reverse.Capture();
+            IntVec3 splitOrigin = new IntVec3(Math.Min(expected.x, root.x), 0, Math.Min(expected.z, root.z));
+            IntVec3 splitRoot = edge - PrefabUtility.GetAdjustedLocalPosition(expected - splitOrigin, Rot4.West);
+            reverse.Place(splitRoot, Rot4.West);
+            Check(passenger.Map == b.RoofMap && passenger.Position == edge && passenger.Rotation == Rot4.North
+                && second.Map == b.RoofMap && second.Position == origin && stays.Map == b.RoofMap,
+                "split carries the pawn that crossed the seam along with the original passenger");
+            ShipFlightTransitionService.TransferRoofCell(b.RoofMap, b.map, edge);
+            Check(passenger.Map == b.map && passenger.Position == edge && stays.Map == b.RoofMap,
+                "dropping a single roof cell moves its occupant to the matching interior cell");
+        }
+        finally { hooks.UnpatchAll(hooks.Id); }
+    }
+}

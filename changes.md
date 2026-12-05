@@ -56,6 +56,10 @@ This file records player-visible changes in released versions and the near-term 
 
 ### 未发布 / Unreleased
 
+#### 核心开发路线进度 / Core development progress
+
+- 支持在驾驶中切换舰内与舰顶。登顶人员和物品随脚下的船体对接、旋转和拆分。Switch between the interior and roof while piloting. Crew and items on the roof follow their hull section during docking, rotation, and separation.
+
 #### 用户反馈解决 / User feedback resolved
 
 @mikechu：反馈一个问题，不知道是不是我没找到正确的使用姿势，但是我在原版地面上发现迫击炮无法强制攻击了，炮弹上膛了，人就一直坐在那里，瞄准的扇形都出不来。开启了地面模式，没开点防，没动过角度设置。并且我disable这个模组之后就能用了。希望能有所帮助。

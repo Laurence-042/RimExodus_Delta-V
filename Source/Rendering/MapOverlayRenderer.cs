@@ -305,6 +305,37 @@ namespace DeltaV
 
         /// <summary>单四边形杂项命令：
         /// 独占整条命令表——不经整壳收集，直接装载一条后由调用方 Emit 到目标层槽位。</summary>
+        internal static bool CollectRoofSurface(Map main, CellRect view)
+        {
+            BeginQuadBatch();
+            CellRect visible = view.ClipInsideMap(main);
+            if (visible.IsEmpty) return false;
+            MapCache cache = CacheFor(main);
+            EnsureRules();
+            for (int sz = visible.minZ / SectionSize; sz <= visible.maxZ / SectionSize; sz++)
+            for (int sx = visible.minX / SectionSize; sx <= visible.maxX / SectionSize; sx++)
+            {
+                if (!cache.snapshots.TryGet(sx, sz, out SectionSnapshot section))
+                    section = RebuildSection(cache, main, sx, sz, Current.Game?.GetComponent<UniverseManager>()?.Performance);
+                if (section.terrain != null)
+                    CollectTerrainBatches(section.terrain.Hull, Matrix4x4.identity, ShellSurfaceLayer.Hull, Commands);
+                else
+                    foreach (IntVec3 cell in section.terrainCells)
+                    {
+                        if (!visible.Contains(cell)) continue;
+                        TerrainMaterialsAt(main, cell, out _, out Material cover);
+                        if (cover == null) continue;
+                        var center = new Vector3(cell.x + .5f, ShellTerrainBatches.Altitude, cell.z + .5f);
+                        AddTerrainCommand(CellMeshFor(cell), Matrix4x4.Translate(center), cover,
+                            ShellSurfaceLayer.Hull, 1, Commands);
+                    }
+                if (section.roofEdges != null)
+                    AddTerrainCommand(section.roofEdges, Matrix4x4.identity, ShellRoofEdges.Material,
+                        ShellSurfaceLayer.Hull, section.roofEdges.vertexCount / 4, Commands);
+            }
+            return Commands.Count != 0;
+        }
+
         internal static void CollectSingleQuad(Mesh mesh, Matrix4x4 matrix, Material material)
         {
             BeginQuadBatch();

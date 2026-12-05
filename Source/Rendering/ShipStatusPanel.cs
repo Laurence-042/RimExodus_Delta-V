@@ -75,6 +75,7 @@ namespace DeltaV
         public static bool TryGetSelectedShip(Map map, out ShipBase ship)
         {
             ship = ShipBase.Invalid;
+            map = Current.Game?.GetComponent<UniverseManager>()?.MainMap(map) ?? map;
             if (!TryGetSelectedStructure(map, out DriveSubject ownerId)) return false;
             ShipBase resolved = ShipRegistry.ShipByIdentity(ownerId);
             if (!resolved.IsValid || resolved.Map != map) return false;
@@ -85,6 +86,7 @@ namespace DeltaV
         internal static bool TryGetSelectedStructure(Map map, out DriveSubject identity)
         {
             identity = default;
+            map = Current.Game?.GetComponent<UniverseManager>()?.MainMap(map) ?? map;
             if (map == null || map.Disposed) return false;
             if (selectedShipByMap.TryGetValue(map, out identity) && ShipRegistry.HasStructure(map, identity))
                 return true;
@@ -136,7 +138,7 @@ namespace DeltaV
         {
             inputMap = null;
             if (Find.WindowStack.IsOpen<Window_SectorNavigation>()) return;
-            Map map = Find.CurrentMap;
+            Map map = universe?.MainMap(Find.CurrentMap);
             if (universe == null || map == null || !WorldRendererUtility.DrawingMap) return;
             SpaceObject frame = universe.FrameOf(map);
             if (frame == null) return;
@@ -350,7 +352,7 @@ namespace DeltaV
             var panelPosition = new Vector2(8f, 48f) + settings.uiPanelOffset;
             var panelRect = new Rect(panelPosition.x, panelPosition.y, panelWidth, outerHeight);
             inputRect = panelRect;
-            inputMap = map;
+            inputMap = Find.CurrentMap;
             DeltaVPanelStyle.DrawPanel(panelRect);
             // 组内局部坐标绘制：WindowResizer 的手柄命中与拖拽差移都依赖窗口同原点的 GUI Group。
             GUI.BeginGroup(panelRect);

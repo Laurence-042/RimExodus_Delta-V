@@ -29,9 +29,9 @@ namespace DeltaV
         }
 
         private static bool Prefix(Game __instance, ref Map value,
-            out MapTransitionCoordinator.ExternalSwitchState __state)
+            out (MapTransitionCoordinator.ExternalSwitchState camera, MapSpaceObject previousRoof, bool sameHostLayer) __state)
         {
-            __state = null;
+            __state = default;
             // 原版删图时先移除旧图，后调用此 setter。旧索引此时可能越界。
             if (value != null && !__instance.Maps.Contains(value)) return true;
             if (value != null && SpaceMapStateManager.IsUniverseHost(value))
@@ -46,25 +46,31 @@ namespace DeltaV
             }
             // MapUI 会在 setter 内恢复新图记忆的镜头；先按目标图设置上限。
             universe?.ApplyCameraZoomScope(value);
-            __state = universe?.MapTransitions.BeginExternalSwitch(CurrentMapIfValid(__instance), value);
+            Map source = CurrentMapIfValid(__instance);
+            var owner = universe?.FrameOf(source) as MapSpaceObject;
+            __state = (universe?.MapTransitions.BeginExternalSwitch(source, value),
+                owner != null && source != null && owner.RoofMap == source ? owner : null,
+                source != value && owner?.ContainsLayer(value) == true);
             return true;
         }
 
-        private static void Postfix(Game __instance, MapTransitionCoordinator.ExternalSwitchState __state)
+        private static void Postfix(Game __instance, (MapTransitionCoordinator.ExternalSwitchState camera, MapSpaceObject previousRoof, bool sameHostLayer) __state)
         {
             Map focused = CurrentMapIfValid(__instance);
             UniverseManager universe = __instance.GetComponent<UniverseManager>();
-            if (universe?.TargetCamera is TargetCameraFocus focus && focus.SourceMap != focused)
+            if (universe?.TargetCamera is TargetCameraFocus focus && !universe.Displays(focused, focus.SourceMap))
                 universe.TargetCamera = null;
             universe?.ApplyCameraZoomScope(focused);
             // 每次切入地图都应用聚焦船规则，不区分由哪个界面发起。读档在后台线程设置当前图，
             // 其规则由读档收尾的帧动作重新应用。
-            if (focused != null && UnityData.IsInMainThread && Current.ProgramState == ProgramState.Playing)
+            if (!__state.sameHostLayer && focused != null && UnityData.IsInMainThread && Current.ProgramState == ProgramState.Playing)
                 universe?.Controls.ActivateFocusedVessel(focused);
             CameraDriver driver = Find.CameraDriver;
             if (driver?.config != null && driver.RootSize > driver.config.sizeRange.max)
                 driver.SetRootSize(driver.config.sizeRange.max);
-            universe?.MapTransitions.CompleteExternalSwitch(__state, focused);
+            universe?.MapTransitions.CompleteExternalSwitch(__state.camera, focused);
+            if (__state.previousRoof != null && Current.ProgramState == ProgramState.Playing && UnityData.IsInMainThread)
+                universe?.ShipLayers.QueueEmptyRelease(__state.previousRoof);
         }
     }
 

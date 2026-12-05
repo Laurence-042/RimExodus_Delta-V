@@ -29,4 +29,8 @@
   <DeltaV_HardDockInProgress>正在进行硬对接。</DeltaV_HardDockInProgress>
   <DeltaV_PawnSpaceflightEquipmentLocked>舱外飞行期间不能更换、穿脱或主动丢弃装备。</DeltaV_PawnSpaceflightEquipmentLocked>
   <DeltaV_PawnSpaceflightCargoDropFailed>无法把该物品抛入太空。</DeltaV_PawnSpaceflightCargoDropFailed>
+  <DeltaV_ViewRoof>查看舰顶</DeltaV_ViewRoof>
+  <DeltaV_ViewInterior>查看舰内</DeltaV_ViewInterior>
+  <DeltaV_RoofMapLabel>{0}（舰顶）</DeltaV_RoofMapLabel>
+  <DeltaV_RoofLandingLost>所选屋顶已无法承载登舰人员。</DeltaV_RoofLandingLost>
 </LanguageData>

@@ -70,6 +70,25 @@ namespace DeltaV
             });
         }
 
+        internal void RequestLayer(MapSpaceObject owner, bool roof)
+        {
+            if (owner?.map == null) return;
+            int version = owner.RepresentationVersion;
+            Map requestedFrom = Find.CurrentMap;
+            bool deferred = !active;
+            void Switch()
+            {
+                if (universe.ObjectById(owner.objectId) != owner || owner.RepresentationVersion != version
+                    || deferred && Find.CurrentMap != requestedFrom) return;
+                Map layer = roof ? universe.ShipLayers.Ensure(owner) : owner.map;
+                if (layer == null || layer.Disposed) return;
+                Current.Game.CurrentMap = layer;
+                Find.World.renderer.wantedMode = RimWorld.Planet.WorldRenderMode.None;
+            }
+            if (active) Switch();
+            else Queue(Switch);
+        }
+
         internal void RequestExplicitFocus(SpaceObject target, Vector2 mapPoint, float rootSize)
         {
             if (target?.InteriorMap == null) return;

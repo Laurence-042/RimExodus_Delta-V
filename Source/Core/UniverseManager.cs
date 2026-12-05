@@ -36,6 +36,12 @@ namespace DeltaV
         internal SpaceObject FrameForShip(ShipBase ship) =>
             ship?.Map is Map map ? FrameOf(map) : null;
         [NonSerialized] private Dictionary<Map, SpaceObject> objectByMap;
+        [NonSerialized] private ShipMapLayers shipLayers;
+        internal ShipMapLayers ShipLayers => shipLayers ??= new ShipMapLayers(this);
+        internal Map MainMap(Map displayed) => SpaceObjectOnMap(displayed)?.map ?? displayed;
+        internal bool Displays(Map displayed, Map main) => main != null
+            && (displayed == main || displayed != null && MainMap(displayed) == main);
+        internal void ForgetLayer(Map layer) => objectByMap?.Remove(layer);
 
         /// <summary>
         /// 已触发生成的星区（持久事实，星区架构 §4）：元素为 PlanetTile 的 "tileId,layerId"。
@@ -98,6 +104,7 @@ namespace DeltaV
             int index = objects.IndexOf(previous);
             if (index < 0 || previous.objectId != current.objectId || !previous.pose.Equals(current.pose))
                 throw new InvalidOperationException("Invalid space object representation replacement");
+            if (previous is MapSpaceObject oldOwner && oldOwner.RoofMap != null) ShipLayers.ReleaseEmpty(oldOwner);
             current.RepresentationVersion = previous.RepresentationVersion + 1;
             if (previous is ArchivedSpaceObject archived)
             {
@@ -611,6 +618,7 @@ namespace DeltaV
         public void UnregisterObject(SpaceObject obj)
         {
             if (obj == null || !objects.Contains(obj)) return;
+            if (obj is MapSpaceObject owner && owner.RoofMap != null) ShipLayers.ReleaseEmpty(owner);
             // 被注销的归档不会再恢复：它按下的死者钉在这里松开。
             if (obj is ArchivedSpaceObject archived) archived.ReleaseDeadPawnPins();
             if (!obj.IsTransient
@@ -726,12 +734,12 @@ namespace DeltaV
             if (map == null) return null;
             if (objectByMap != null && objectByMap.TryGetValue(map, out SpaceObject cached))
             {
-                if (cached.map == map) return cached;
+                if (cached.map == map || cached is MapSpaceObject mapped && mapped.ContainsLayer(map)) return cached;
                 objectByMap.Remove(map);
             }
             for (int i = 0; i < objects.Count; i++)
             {
-                if (objects[i].map != map) continue;
+                if (objects[i].map != map && !(objects[i] is MapSpaceObject mapped && mapped.ContainsLayer(map))) continue;
                 if (objectByMap == null) objectByMap = new Dictionary<Map, SpaceObject>();
                 objectByMap[map] = objects[i];
                 return objects[i];
@@ -972,7 +980,12 @@ namespace DeltaV
             QueueFrameAction(ActivateLoadedFocus);
         }
 
-        private void ActivateLoadedFocus() => Controls.ActivateFocusedVessel(Find.CurrentMap);
+        private void ActivateLoadedFocus()
+        {
+            foreach (MapSpaceObject owner in objects.OfType<MapSpaceObject>())
+                if (owner.RoofMap != null) ShipLayers.Watch(owner);
+            Controls.ActivateFocusedVessel(Find.CurrentMap);
+        }
 
         /// <summary>
         /// 读档后清扫遗留的空白口袋图（历史会话起飞后未清理的积累；worldtile 图不受
@@ -1173,7 +1186,7 @@ namespace DeltaV
             // 对接计划（几何完成判据 + 取消守卫；2026-09-21 阶段4）。
             Approach.Tick(this);
             PilotTarget piloted = Pilot.PilotedTarget(this);
-            bool piloting = piloted.IsValid && Find.CurrentMap == piloted.Map;
+            bool piloting = piloted.IsValid && Displays(Find.CurrentMap, piloted.Map);
             stageStart = Performance.Start();
             long objectDriveTime = 0L, objectDriftTime = 0L, objectArchiveTime = 0L;
             int thrustingObjects = 0, driftingObjects = 0, archivedObjects = 0;

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <TerrainDef>
+    <defName>DeltaV_RoofDeck</defName>
+    <label>ship roof</label>
+    <texturePath>Void</texturePath>
+    <dontRender>true</dontRender>
+    <passability>Standable</passability>
+    <fertility>0</fertility>
+    <changeable>false</changeable>
+    <layerable>false</layerable>
+    <holdSnowOrSand>false</holdSnowOrSand>
+    <affordances />
+  </TerrainDef>
+</Defs>

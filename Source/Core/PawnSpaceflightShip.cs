@@ -392,12 +392,15 @@ namespace DeltaV
         {
             IntVec3 targetCell = new IntVec3(Mathf.FloorToInt(targetMapPoint.x), 0,
                 Mathf.FloorToInt(targetMapPoint.y));
-            destination = new HardDockingDestination(targetCell);
-            return PersonnelAccess.TryResolveLanding(target?.map, targetCell, out _);
+            bool found = PersonnelAccess.TryResolveLanding(target?.map, targetCell, out var site);
+            destination = new HardDockingDestination(targetCell, found ? site : (object)null);
+            return found;
         }
         bool IHardDockingExecutor.TargetStillValid(SpaceObject target,
             HardDockingDestination destination)
-            => PersonnelAccess.TryResolveLanding(target?.map, destination.cell, out _);
+            => destination.state is PersonnelLandingSite site
+                ? site.map == target?.map && PersonnelAccess.StillValid(site)
+                : PersonnelAccess.TryResolveLanding(target?.map, destination.cell, out _);
         void IHardDockingExecutor.NotifyHardDockingActive(bool active) { }
         void IHardDockingExecutor.CompleteHardDocking(UniverseManager universe,
             HardDockingContact contact) => universe.Personnel.CompleteHardDocking(contact);

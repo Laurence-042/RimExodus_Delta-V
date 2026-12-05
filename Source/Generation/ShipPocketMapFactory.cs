@@ -25,6 +25,8 @@ namespace DeltaV
             return new IntVec3(contentSize.x + margin * 2, 1, contentSize.z + margin * 2);
         }
 
+        internal static Map GenerateLayer(Map main, UniverseManager universe) => Generate(main.Size, universe);
+
         public static Map Generate(IntVec3 size, UniverseManager universe)
         {
             universe.Generation.DrainSynchronouslyForExternalGeneration();

@@ -68,7 +68,7 @@ namespace DeltaV
         /// </summary>
         public bool SessionOnFocusedMap =>
             !disposed && WorldRendererUtility.DrawingMap && Find.CurrentMap != null
-            && Vessel.IsValid && Vessel.Map == Find.CurrentMap;
+            && Vessel.IsValid && universe.Displays(Find.CurrentMap, Vessel.Map);
 
         // ---- tick 路径（PlayerShipController 转发）----
 
@@ -100,7 +100,7 @@ namespace DeltaV
 
         internal int EmitMarkers(SpaceObject frame, Map frameMap, ShellLayer layer, int baseSlot)
         {
-            if (disposed || !Vessel.IsValid || Vessel.Map != frameMap) return baseSlot;
+            if (disposed || !Vessel.IsValid || !universe.Displays(frameMap, Vessel.Map)) return baseSlot;
             SampleFrame(Time.frameCount);
             long start = universe.Performance.Start();
             int slot = baseSlot;

@@ -185,10 +185,15 @@ namespace DeltaV
 
         internal void CompleteHardDocking(HardDockingContact contact)
         {
-            if (contact.source is not MapSpaceObject personnel || personnel.PersonnelPawn == null
-                || contact.target?.map == null
-                || !PersonnelAccess.TryResolveLanding(contact.target.map, contact.targetCell,
-                    out PersonnelLandingSite landing))
+            PersonnelLandingSite landing;
+            bool valid;
+            if (contact.targetState is PersonnelLandingSite frozen)
+            {
+                landing = frozen;
+                valid = landing.map == contact.target?.map && PersonnelAccess.StillValid(landing);
+            }
+            else valid = PersonnelAccess.TryResolveLanding(contact.target?.map, contact.targetCell, out landing);
+            if (contact.source is not MapSpaceObject personnel || personnel.PersonnelPawn == null || !valid)
             {
                 Messages.Message("DeltaV_PersonnelLandingBlocked".Translate(),
                     MessageTypeDefOf.RejectInput, false);
@@ -206,13 +211,15 @@ namespace DeltaV
                     || target.RepresentationVersion != targetVersion || target.map != landing.map
                     || !PersonnelAccess.StillValid(landing))
                 {
-                    Messages.Message("DeltaV_PersonnelLandingFailed".Translate(),
+                    Messages.Message((landing.kind == PersonnelAccessKind.RoofDeck ? "DeltaV_RoofLandingLost" : "DeltaV_PersonnelLandingFailed").Translate(),
                         MessageTypeDefOf.RejectInput, false);
                     return;
                 }
                 PawnSpaceflightShip vessel = current.PersonnelShip;
-                if (!universe.ShipTransitions.TransferPersonnelIntoHost(universe, current,
-                    landing.map, landing.cell, out Map sourceMap))
+                Map arrival = landing.kind == PersonnelAccessKind.RoofDeck && target is MapSpaceObject owner
+                    ? universe.ShipLayers.Ensure(owner) : landing.map;
+                if (arrival == null || !universe.ShipTransitions.TransferPersonnelIntoHost(universe, current,
+                    arrival, landing.cell, out Map sourceMap))
                 {
                     Messages.Message("DeltaV_PersonnelLandingFailed".Translate(),
                         MessageTypeDefOf.RejectInput, false);

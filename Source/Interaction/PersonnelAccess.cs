@@ -11,7 +11,8 @@ namespace DeltaV
         MoonPool,
         DockingPort,
         OpenDeck,
-        VacuumEdge
+        VacuumEdge,
+        RoofDeck
     }
 
     internal readonly struct PersonnelExitSite
@@ -71,6 +72,12 @@ namespace DeltaV
             site = default;
             if (map == null || map.Disposed || !cell.InBounds(map)) return false;
 
+            if (Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) is MapSpaceObject owner
+                && owner.RoofMap == map && ShipMapLayers.Supports(owner.map, cell))
+            {
+                site = new PersonnelExitSite(map, cell, IntVec3.Zero, PersonnelAccessKind.OpenDeck);
+                return true;
+            }
             if (MoonPoolUtility.IsMoonPoolAt(map, cell))
             {
                 site = new PersonnelExitSite(map, cell, IntVec3.Zero,
@@ -143,12 +150,18 @@ namespace DeltaV
                 PersonnelAccessKind.VacuumEdge
             })
                 if (TryLandingAt(map, cell, kind, out site)) return true;
+            if (ShipMapLayers.Supports(map, cell))
+            {
+                site = new PersonnelLandingSite(map, cell, PersonnelAccessKind.RoofDeck);
+                return true;
+            }
             return false;
         }
 
         internal static bool StillValid(PersonnelLandingSite site)
-            => TryLandingAt(site.map, site.cell, site.kind, out PersonnelLandingSite current)
-                && current.portThingId == site.portThingId;
+            => site.kind == PersonnelAccessKind.RoofDeck ? ShipMapLayers.Supports(site.map, site.cell)
+                : TryLandingAt(site.map, site.cell, site.kind, out PersonnelLandingSite current)
+                    && current.portThingId == site.portThingId;
 
         private static bool TryLandingAt(Map map, IntVec3 cell, PersonnelAccessKind kind,
             out PersonnelLandingSite site)

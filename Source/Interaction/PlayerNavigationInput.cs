@@ -30,7 +30,7 @@ namespace DeltaV
         {
             ShipBase ship = ShipRegistry.ShipByIdentity(OwnerId);
             return Application.isFocused && map != null && Find.CurrentMap == map
-                && ship.IsValid && ship.Map == map && universe.FrameOf(map) != null
+                && ship.IsValid && universe.Displays(map, ship.Map) && universe.FrameOf(map) != null
                 && WorldRendererUtility.DrawingMap;
         }
 

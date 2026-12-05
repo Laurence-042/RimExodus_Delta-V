@@ -39,6 +39,10 @@ namespace DeltaV
             }
         }
 
+        public override string Label => Current.Game?.GetComponent<UniverseManager>()?.SpaceObjectOnMap(Map)
+            is MapSpaceObject owner && Map != null && owner.RoofMap == Map
+                ? "DeltaV_RoofMapLabel".Translate(owner.label) : base.Label;
+
         public override Vector3 WorldCameraPosition
         {
             get

@@ -65,7 +65,7 @@ namespace DeltaV
                 if (revision.Matches(universe, ship) && universe.Pilot.CanPlayerControl(ship))
                     RequestDeparture(ship, completed: departed =>
                     {
-                        if (Find.CurrentMap == departed.Map && universe.Pilot.GetControlState(departed) != PilotControlStatus.Manual)
+                        if (universe.Displays(Find.CurrentMap, departed.Map) && universe.Pilot.GetControlState(departed) != PilotControlStatus.Manual)
                             universe.Pilot.Enter(universe, departed);
                     }, playerOrder: true);
             }
@@ -477,6 +477,7 @@ namespace DeltaV
                 launchPose, sourceOwners == null ? faction : faction ?? sourceFrame.faction);
             if (destination == null) return null;
             using var structureChanges = universe.ShipStructure.BeginChanges();
+            RoofTransfer roof = RoofTransfer.Prepare(universe, sourceMap, pocketMap, cells, includeTerrain);
             // Generation and geometry preflight precede the consuming CaptureDomain call.
             Gravship gravship = GravshipInterop.CaptureDomain(sourceMap, cells, mainConsole, faction, includeTerrain, includeItems, buildings);
             if (gravship == null) return null;
@@ -492,6 +493,7 @@ namespace DeltaV
             {
                 using (GravshipInterop.TravelScope.Begin(gravship))
                 {
+                    roof?.Capture();
                     GravshipInterop.StripDomain(gravship, sourceMap, cells, includeTerrain);
                     stripped = true;
                     // Tractor component extraction preserves each live ship identity; rotation is unchanged.
@@ -499,6 +501,7 @@ namespace DeltaV
                         pair => pocketRoot + PrefabUtility.GetAdjustedLocalPosition(
                             pair.Key - gravship.originalPosition, rotation), pair => pair.Value);
                     GravshipInterop.PlaceIntoMap(gravship, pocketRoot, pocketMap, retainedOwnerId, placedOwners);
+                    roof?.Place(pocketRoot, rotation);
                 }
             }
             catch (Exception ex)
@@ -510,6 +513,7 @@ namespace DeltaV
                     {
                         using (GravshipInterop.TravelScope.Begin(gravship))
                         {
+                            roof?.Restore();
                             GravshipInterop.StripDomain(gravship, pocketMap, placedCells, includeTerrain);
                             gravship.Rotation = Rot4.North;
                             GravshipInterop.PlaceIntoMap(gravship, gravship.originalPosition,
@@ -540,6 +544,7 @@ namespace DeltaV
             private readonly int hostVersion;
             private readonly DriveSubject selected;
             private readonly bool hasSelection;
+            internal readonly bool roof;
 
             internal DockingFocusHandoff(SpaceObject host, DriveSubject selected, bool hasSelection)
             {
@@ -547,6 +552,9 @@ namespace DeltaV
                 hostVersion = host?.RepresentationVersion ?? -1;
                 this.selected = selected;
                 this.hasSelection = hasSelection;
+                Map displayed = Find.CurrentMap;
+                roof = displayed != null && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(displayed)
+                    is MapSpaceObject source && source.RoofMap == displayed;
             }
 
             internal bool IsValid => host?.InteriorMap != null && host.RepresentationVersion == hostVersion;
@@ -561,13 +569,16 @@ namespace DeltaV
             Map sourceMap, Map targetMap)
         {
             if (universe == null || sourceMap == null || targetMap == null
-                || sourceMap.Disposed || targetMap.Disposed || Find.CurrentMap != sourceMap)
+                || sourceMap.Disposed || targetMap.Disposed || !universe.Displays(Find.CurrentMap, universe.MainMap(sourceMap)))
             {
                 return default(DockingFocusHandoff);
             }
             SpaceObject source = universe.FrameOf(sourceMap);
             SpaceObject host = universe.FrameOf(targetMap);
             if (source == null || host == null) return default(DockingFocusHandoff);
+            PilotTarget pilot = universe.Pilot.PilotedTarget(universe);
+            if (pilot.IsValid && pilot.Map == sourceMap)
+                return new DockingFocusHandoff(host, pilot.Identity, true);
             bool hasSelection = ShipStatusPanel.TryGetSelectedStructure(sourceMap, out DriveSubject selected);
             return new DockingFocusHandoff(host, selected, hasSelection);
         }
@@ -576,7 +587,8 @@ namespace DeltaV
         {
             if (!handoff.IsValid) return;
             handoff.SelectTransferredStructure();
-            universe.SetFocused(handoff.host);
+            if (handoff.roof && handoff.host is MapSpaceObject owner) universe.MapTransitions.RequestLayer(owner, true);
+            else universe.SetFocused(handoff.host);
         }
 
         /// <summary>
@@ -585,7 +597,12 @@ namespace DeltaV
         /// </summary>
         internal Gravship CaptureDockingTargetForCompletion(PilotTarget target,
             out HashSet<IntVec3> domain, out bool includeTerrain)
+            => CaptureDockingLayers(target, null, out domain, out includeTerrain, out _);
+
+        internal Gravship CaptureDockingLayers(PilotTarget target, Map destination,
+            out HashSet<IntVec3> domain, out bool includeTerrain, out RoofTransfer roof)
         {
+            roof = null;
             domain = null;
             includeTerrain = false;
             if (!target.IsValid || target.Map == null) return null;
@@ -595,6 +612,11 @@ namespace DeltaV
             ShipTransferSpec transfer = ship.Transfer;
             includeTerrain = transfer.includeTerrain;
             if (domain == null || domain.Count == 0) return null;
+            if (destination != null)
+            {
+                roof = RoofTransfer.Prepare(universe, target.Map, destination, domain, includeTerrain);
+                roof?.Capture();
+            }
             return GravshipInterop.CaptureDomain(target.Map, domain, transfer.console,
                 target.Faction, includeTerrain, ship.MoveColocatedItems,
                 PlanForceDomain(target.Map, domain, transfer.body == null ? null : ship)?.buildings);
@@ -608,7 +630,7 @@ namespace DeltaV
         /// </summary>
         internal bool CompleteTransferIntoHost(UniverseManager universe, PilotTarget target,
             Gravship gravship, HashSet<IntVec3> domain, bool includeTerrain, Map targetMap,
-            IntVec3 landingRoot, Rot4 landingRot, int structureId, out Map sourceMap)
+            IntVec3 landingRoot, Rot4 landingRot, int structureId, out Map sourceMap, RoofTransfer roof = null)
         {
             universe.MapTransitions.RequireActive(nameof(CompleteTransferIntoHost));
             sourceMap = null;
@@ -619,10 +641,36 @@ namespace DeltaV
                 $"docking transfer: {target.Label} {UniverseManager.MapTag(pocketMap)} -> host "
                 + $"{UniverseManager.MapTag(targetMap)} (root {landingRoot}, rot {landingRot})");
             using var structureChanges = universe.ShipStructure.BeginChanges();
+            var owners = domain.ToDictionary(c => c, c => SubstructureOwnership.TryGet(pocketMap)?.OwnerAt(c)
+                ?? SubstructureOwnership.Unassigned);
             using (GravshipInterop.TravelScope.Begin(gravship))
             {
-                GravshipInterop.StripDomain(gravship, pocketMap, domain, includeTerrain);
-                GravshipInterop.PlaceIntoMap(gravship, landingRoot, targetMap, structureId);
+                try
+                {
+                    GravshipInterop.StripDomain(gravship, pocketMap, domain, includeTerrain);
+                    GravshipInterop.PlaceIntoMap(gravship, landingRoot, targetMap, structureId);
+                    roof?.Place(landingRoot, landingRot);
+                }
+                catch (Exception error)
+                {
+                    Log.Error($"[DeltaV] Docking transfer interrupted; restoring source domain: {error}");
+                    try
+                    {
+                        roof?.Restore();
+                        var placedCells = new HashSet<IntVec3>(domain.Select(cell => landingRoot
+                            + PrefabUtility.GetAdjustedLocalPosition(cell - gravship.originalPosition, landingRot)));
+                        GravshipInterop.StripDomain(gravship, targetMap, placedCells, includeTerrain);
+                        gravship.Rotation = Rot4.North;
+                        GravshipInterop.PlaceIntoMap(gravship, gravship.originalPosition, pocketMap, 0, owners);
+                    }
+                    catch (Exception restoreError)
+                    {
+                        RegisterDockingCleanup(pocketMap);
+                        RegisterDockingCleanup(targetMap);
+                        Log.Error($"[DeltaV] Docking rollback failed; saving blocked. Reload the last save: {restoreError}");
+                    }
+                    return false;
+                }
             }
             sourceMap = pocketMap;
             RegisterDockingCleanup(pocketMap);
@@ -659,7 +707,9 @@ namespace DeltaV
             QueueEmptyDepartedMapCleanup(universe, sourceMap);
             if (handoffFocus && pawn.Faction == Faction.OfPlayerSilentFail)
             {
-                universe.SetFocused(universe.FrameOf(targetMap));
+                if (universe.FrameOf(targetMap) is MapSpaceObject host && host.RoofMap == targetMap)
+                    universe.MapTransitions.RequestLayer(host, true);
+                else universe.SetFocused(universe.FrameOf(targetMap));
                 Find.Selector.Select(pawn, playSound: false, forceDesignatorDeselect: true);
             }
             universe.PublishPlayerMapActivity(targetMap, PlayerContactKind.Docking, pawn);
@@ -793,7 +843,7 @@ namespace DeltaV
             if (!resolved.AllowsAngularMotion) container.pose.angularVelocity = 0f;
             WorldShipSectorOverlay.RebuildFor(resolved);
             focus.Complete(universe);
-            if (Find.CurrentMap == container.map && resolved.IsValid && universe.Pilot.CanPlayerControl(resolved)
+            if (universe.Displays(Find.CurrentMap, container.map) && resolved.IsValid && universe.Pilot.CanPlayerControl(resolved)
                 && wasPiloted)
                 universe.Pilot.Enter(universe, resolved);
             QueueEmptyDepartedMapCleanup(universe, sourceMap);
@@ -870,6 +920,7 @@ namespace DeltaV
             universe.MapTransitions.RequireActive(nameof(HandleDepartedSourceMap));
             if (universe == null || sourceMap == null || sourceMap.Disposed
                 || !Find.Maps.Contains(sourceMap)) return;
+            if (universe.FrameOf(sourceMap) is MapSpaceObject layerOwner && layerOwner.RoofMap == sourceMap) return;
             if (sourceMap.Tile.Valid)
             {
                 FinishEmptyWorksite(sourceMap);
@@ -878,7 +929,7 @@ namespace DeltaV
             }
             FinishEmptyWorksite(sourceMap);
             if (universe.MapStates.RecycleUnsupportedMap(sourceMap)) return;
-            if (sourceMap == Find.CurrentMap)
+            if (universe.Displays(Find.CurrentMap, sourceMap))
             {
                 DeltaVLog.Message(DeltaVLogModule.Lifecycle,
                     $"{sourceMap.Parent?.Label ?? sourceMap.ToString()}: pocket cleanup skipped (currently focused)");
@@ -888,6 +939,7 @@ namespace DeltaV
             // 无承载图已先回收；有承载结构的宿主保留其零散内容。
             if (ShipRegistry.HasLooseContents(sourceMap)) return;
             SpaceObject owner = universe.SpaceObjectOnMap(sourceMap);
+            if (owner is MapSpaceObject carrier && ShipMapLayers.HasContents(carrier.RoofMap)) return;
             if (owner is PoiState poi && SpaceMapGovernance.IsBlankLandingCanvas(sourceMap))
             {
                 ConvertLeftoverSubstructureToWreck(universe, sourceMap, poi.pose);

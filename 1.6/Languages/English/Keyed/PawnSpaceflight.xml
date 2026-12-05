@@ -29,4 +29,8 @@
   <DeltaV_HardDockInProgress>Hard docking is in progress.</DeltaV_HardDockInProgress>
   <DeltaV_PawnSpaceflightEquipmentLocked>Equipment cannot be changed, removed, or voluntarily dropped during EVA flight.</DeltaV_PawnSpaceflightEquipmentLocked>
   <DeltaV_PawnSpaceflightCargoDropFailed>That item could not be ejected into space.</DeltaV_PawnSpaceflightCargoDropFailed>
+  <DeltaV_ViewRoof>View ship roof</DeltaV_ViewRoof>
+  <DeltaV_ViewInterior>View ship interior</DeltaV_ViewInterior>
+  <DeltaV_RoofMapLabel>{0} (roof)</DeltaV_RoofMapLabel>
+  <DeltaV_RoofLandingLost>The selected roof no longer supports a landing.</DeltaV_RoofLandingLost>
 </LanguageData>

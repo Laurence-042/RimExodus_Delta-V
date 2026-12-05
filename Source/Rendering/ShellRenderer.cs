@@ -51,6 +51,9 @@ namespace DeltaV
             universe.Performance.Record(PerformanceStage.Grid, gridStart);
             motionSlots = universe.Projectiles.EmitMotionVisuals(frame, current, backgroundLayer, motionSlots);
             long shellStart = universe.Performance.Start();
+            if (frame is MapSpaceObject owner && owner.RoofMap == current
+                && MapOverlayRenderer.CollectRoofSurface(owner.map, Find.CameraDriver.CurrentViewRect))
+                backgroundLayer.Emit(backgroundLayer.At(motionSlots++), mapShell: true);
             bool backgroundDrawn = motionSlots > 0;
             int nextSlot = 0;
             for (int i = 0; i < LayerOrderScratch.Count; i++)

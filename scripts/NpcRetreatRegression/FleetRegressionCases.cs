@@ -13,6 +13,9 @@ internal static partial class Program
     // Each action runs once in a fresh process. Only the named scenarios construct a map or universe.
     static readonly Dictionary<string, Action> FleetCases = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["ship-layer-control"] = () => CheckShipMapLayerControl(CreateMapWorld()),
+        ["ship-layer-transfer"] = () => CheckShipMapLayerTransfer(CreateMapWorld()),
+        ["ship-layer-retirement"] = () => CheckShipMapLayerRetirement(CreateMapWorld()),
         ["control-ownership"] = () => CheckControlOwnership(CreateMapWorld()),
         ["launch-control-rebinding"] = () => CheckLaunchControlRebinding(CreateMapWorld()),
         ["manual-fire"] = () => CheckManualFleetFire(CreateMapWorld()),
