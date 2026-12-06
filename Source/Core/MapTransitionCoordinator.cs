@@ -80,9 +80,16 @@ namespace DeltaV
             {
                 if (universe.ObjectById(owner.objectId) != owner || owner.RepresentationVersion != version
                     || deferred && Find.CurrentMap != requestedFrom) return;
-                Map layer = roof ? universe.ShipLayers.Ensure(owner) : owner.map;
+                Map layer = roof ? owner.RoofMap ?? owner.map : owner.map;
                 if (layer == null || layer.Disposed) return;
-                Current.Game.CurrentMap = layer;
+                if (Current.Game.CurrentMap != layer) Current.Game.CurrentMap = layer;
+                else if (roof && !universe.ShowShipHulls && owner.map == layer)
+                {
+                    Find.Selector?.ClearSelection();
+                    Find.DesignatorManager?.Deselect();
+                }
+                if (Current.Game.CurrentMap != layer) return;
+                universe.SetHullView(roof);
                 Find.World.renderer.wantedMode = RimWorld.Planet.WorldRenderMode.None;
             }
             if (active) Switch();
@@ -123,6 +130,9 @@ namespace DeltaV
 
         internal void CompleteExternalSwitch(ExternalSwitchState state, Map destination)
         {
+            if (state != null && destination != state.source && universe.SpaceObjectOnMap(destination) is MapSpaceObject owner
+                && !owner.DrawsAboveHostMap)
+                universe.SetHullView(owner.RoofMap == destination);
             if (state == null || destination == null || destination == state.source) return;
             Restore(state.camera, destination);
         }
@@ -158,7 +168,8 @@ namespace DeltaV
 
         private void FocusNow(SpaceObject target)
         {
-            Map map = target?.InteriorMap;
+            Map map = universe.ShowShipHulls && target is MapSpaceObject owner && !owner.DrawsAboveHostMap
+                ? owner.RoofMap ?? owner.map : target?.InteriorMap;
             if (map == null || Current.Game == null) return;
             Current.Game.CurrentMap = map;
             Find.World.renderer.wantedMode = RimWorld.Planet.WorldRenderMode.None;

@@ -9,7 +9,8 @@ namespace DeltaV
     internal sealed class ShipMapLayers
     {
         private readonly UniverseManager universe;
-        private readonly Dictionary<Map, IDisposable> watches = new Dictionary<Map, IDisposable>();
+        private readonly Dictionary<Map, Action> watches = new Dictionary<Map, Action>();
+        private readonly HashSet<Map> pendingReviews = new HashSet<Map>();
         private static TerrainDef Deck => DefDatabase<TerrainDef>.GetNamed("DeltaV_RoofDeck");
 
         internal ShipMapLayers(UniverseManager universe) => this.universe = universe;
@@ -17,12 +18,18 @@ namespace DeltaV
         internal static bool Supports(Map main, IntVec3 cell) => main != null && cell.InBounds(main)
             && ShellHullVisuals.HasShellRoof(main, cell);
 
-        internal static bool HasContents(Map map) => map != null && !map.Disposed
-            && map.listerThings.AllThings.Any(SpaceScatterService.IsCargo);
+        internal static bool IsRoofContent(Thing thing) => thing is Building_RoofBreach || SpaceScatterService.IsCargo(thing);
 
-        internal Map Ensure(MapSpaceObject owner)
+        internal static bool HasContents(Map map) => map != null && !map.Disposed
+            && map.listerThings.AllThings.Any(IsRoofContent);
+
+        internal Map EnsureForArrival(MapSpaceObject owner)
         {
-            if (owner.RoofMap != null) return owner.RoofMap;
+            if (owner.RoofMap != null)
+            {
+                QueueContentsReview(owner);
+                return owner.RoofMap;
+            }
             Map main = owner.map;
             if (main == null || main.Disposed) return null;
             Map roof = ShipPocketMapFactory.GenerateLayer(main, universe);
@@ -47,20 +54,38 @@ namespace DeltaV
             Map roof = owner.RoofMap;
             if (roof == null || watches.ContainsKey(roof)) return;
             universe.ShipStructure.For(owner.map);
-            watches.Add(roof, universe.ShipStructure.WatchMap(owner.map,
+            var structure = universe.ShipStructure.WatchMap(owner.map,
                 ShipStructureAspect.Roof | ShipStructureAspect.Foundation, batch =>
                 {
                     foreach (var change in batch.Changes)
                     {
                         if (change.Cell is not IntVec3 cell || !SyncSurface(owner.map, roof, cell)) continue;
+                        if (Building_RoofBreach.At(roof, cell) is { } breach)
+                        {
+                            breach.Destroy();
+                            QueueEmptyRelease(owner);
+                        }
                         if (roof.thingGrid.ThingsListAtFast(cell).Any(SpaceScatterService.IsCargo))
                             universe.QueueMapTransition(() => Settle(owner, roof, cell));
                     }
-                }));
+                });
+            void ContentsChanged(Thing thing)
+            {
+                if (IsRoofContent(thing)) QueueContentsReview(owner);
+            }
+            roof.events.ThingSpawned += ContentsChanged;
+            roof.events.ThingDespawned += ContentsChanged;
+            watches.Add(roof, () =>
+            {
+                structure.Dispose();
+                roof.events.ThingSpawned -= ContentsChanged;
+                roof.events.ThingDespawned -= ContentsChanged;
+            });
             // A save can occur between losing support and the queued map transition.
-            foreach (IntVec3 cell in roof.listerThings.AllThings.Where(SpaceScatterService.IsCargo).Select(t => t.Position).Distinct())
+            foreach (IntVec3 cell in roof.listerThings.AllThings.Where(IsRoofContent).Select(t => t.Position).Distinct())
                 if (!Supports(owner.map, cell))
                     universe.QueueMapTransition(() => Settle(owner, roof, cell));
+            QueueContentsReview(owner);
         }
 
         private static bool SyncSurface(Map main, Map roof, IntVec3 cell)
@@ -76,6 +101,7 @@ namespace DeltaV
         {
             if (owner.RoofMap != roof || universe.ObjectById(owner.objectId) != owner
                 || Supports(owner.map, cell)) return;
+            Building_RoofBreach.At(roof, cell)?.Destroy();
             if (SubstructureOwnership.HasFoundation(owner.map, cell) && cell.Walkable(owner.map))
             {
                 var drilling = roof.thingGrid.ThingsListAtFast(cell).OfType<Pawn>()
@@ -95,26 +121,42 @@ namespace DeltaV
         {
             Map roof = owner.RoofMap;
             if (roof == null) return;
-            if (watches.TryGetValue(roof, out var subscription)) subscription.Dispose();
+            if (watches.TryGetValue(roof, out var unsubscribe)) unsubscribe();
             watches.Remove(roof);
+            pendingReviews.Remove(roof);
             universe.ForgetLayer(roof);
             owner.SetRoofMap(null);
         }
 
-        internal void QueueEmptyRelease(MapSpaceObject owner)
+        private void QueueContentsReview(MapSpaceObject owner)
         {
             Map roof = owner?.RoofMap;
-            if (roof == null || roof == Find.CurrentMap || HasContents(roof)) return;
+            if (roof == null || !pendingReviews.Add(roof)) return;
             universe.QueueMapTransition(() =>
             {
-                if (owner.RoofMap == roof) ReleaseEmpty(owner);
+                pendingReviews.Remove(roof);
+                if (owner.RoofMap != roof || universe.ObjectById(owner.objectId) != owner) return;
+                if (!HasContents(roof)) ReleaseEmpty(owner);
+                else if (universe.ShowShipHulls && Current.Game.CurrentMap == owner.map)
+                    universe.MapTransitions.RequestLayer(owner, true);
             });
+        }
+
+        internal void QueueEmptyRelease(MapSpaceObject owner)
+        {
+            if (owner?.RoofMap is Map roof && !HasContents(roof)) QueueContentsReview(owner);
         }
 
         internal void ReleaseEmpty(MapSpaceObject owner)
         {
             Map roof = owner.RoofMap;
-            if (roof == null || roof == Find.CurrentMap || HasContents(roof)) return;
+            if (roof == null || HasContents(roof)) return;
+            if (Current.Game.CurrentMap == roof)
+            {
+                if (!universe.MapTransitions.IsActive) { QueueContentsReview(owner); return; }
+                Current.Game.CurrentMap = owner.map;
+                if (Current.Game.CurrentMap == roof) return;
+            }
             Forget(owner);
             if (!roof.Disposed) universe.MapStates.DestroyPocketMap(roof);
         }

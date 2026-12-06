@@ -603,7 +603,8 @@
   <DeltaV_MissileMagazineStored>导弹：{0} / {1}</DeltaV_MissileMagazineStored>
   <DeltaV_MissileMagazineCountEntry>{0}：{1}</DeltaV_MissileMagazineCountEntry>
   <DeltaV_CoordinateGridToggle>显示宇宙坐标网格</DeltaV_CoordinateGridToggle>
-    <DeltaV_NativeMapShellToggle>使用 REF 原样地图绘制非聚焦船体：开启后显示源 Map 的完整原版内容；关闭后使用 REF 自定义地图绘制 Delta-V 船壳。两种模式共用同一 REF 后端，状态随当前存档保存。</DeltaV_NativeMapShellToggle>
+    <DeltaV_ShowShipHulls>查看船壳及舰顶人员。关闭后查看各船内部。</DeltaV_ShowShipHulls>
+    <DeltaV_HullViewDesignator>请关闭「查看船壳」，再向舰内下达指令。</DeltaV_HullViewDesignator>
   <DeltaV_SettingsCoordinateGridTransparency>坐标网格透明度：{0}</DeltaV_SettingsCoordinateGridTransparency>
   <DeltaV_SettingsResetUiPanel>重置左侧面板布局</DeltaV_SettingsResetUiPanel>
   <DeltaV_CombatAIEdit>编辑战斗策略</DeltaV_CombatAIEdit>

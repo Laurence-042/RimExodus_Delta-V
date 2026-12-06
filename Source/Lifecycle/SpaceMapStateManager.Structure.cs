@@ -76,6 +76,8 @@ namespace DeltaV
                 // must leave, even if a queued surface change has not removed that terrain yet.
                 foreach (Thing thing in roof.listerThings.AllThings.Where(SpaceScatterService.IsCargo).ToList())
                     if (!universe.Scatter.TryScatter(thing)) return false;
+                foreach (var breach in roof.listerThings.AllThings.OfType<Building_RoofBreach>().ToList())
+                    breach.Destroy();
                 if (ShipMapLayers.HasContents(roof)) return false;
             }
             if (!universe.Scatter.ScatterLoose(map)) return false;

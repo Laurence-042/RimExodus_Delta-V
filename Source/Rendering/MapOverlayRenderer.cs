@@ -37,6 +37,7 @@ namespace DeltaV
             public readonly List<IntVec3> moonPoolCells = new List<IntVec3>();
             public readonly List<Thing> things = new List<Thing>();
             public readonly HashSet<Thing> deckThings = new HashSet<Thing>();
+            public readonly HashSet<Thing> roofThings = new HashSet<Thing>();
             public readonly List<PrintBatch> printed = new List<PrintBatch>();
             public Dictionary<Thing, TurretTopDamage> turretTopDamage;
             public SectionLayer gravshipHull;
@@ -63,6 +64,7 @@ namespace DeltaV
             public ShellSurfaceLayer surface;
             public float zIndex;
             public bool shared;
+            public bool nativeOnly;
             public SectionLayer layer;
         }
 
@@ -250,12 +252,28 @@ namespace DeltaV
         private static int nextSequence;
         private static int deckTerrainCommands, hullTerrainCommands;
 
+        // A ship-wide field crosses open deck and covered cells. Submit it once above the hull.
+        [HarmonyPatch(typeof(CompProjectileInterceptor), nameof(CompProjectileInterceptor.PostDraw))]
+        private static class NativeShieldOnHull
+        {
+            [HarmonyPriority(Priority.First)]
+            private static bool Prefix(CompProjectileInterceptor __instance)
+            {
+                if (MapRenderPlan.CurrentNativeView is not { } view || ShellDrawCapture.Active
+                    || __instance.parent?.TryGetComp<CompSpaceShield>() == null) return true;
+                var universe = Current.Game?.GetComponent<UniverseManager>();
+                return universe?.ShellFrame.Hulls != true || universe.FrameOf(view.Source) is not MapSpaceObject ship
+                    || ship.DrawsAboveHostMap || ship.map != view.Source;
+            }
+        }
+
         /// <summary>
         /// 收集一壳的全部四边形（地形/建筑/角盖板）到待发命令表。返回是否有可见内容；
         /// 调用方随后可经 AddFlameCommand 追加火焰，再交由绘制接收器同步消费。
         /// </summary>
         public static bool CollectShellCommands(Map map, Matrix4x4 matrix, Quaternion rotation,
-            CellRect localView, HashSet<IntVec3> allowedCells = null, Vector2 localSun = default)
+            CellRect localView, HashSet<IntVec3> allowedCells = null, Vector2 localSun = default,
+            bool overlayOnly = false)
         {
             QuadsDrawnLastPass = 0;
             Commands.Clear();
@@ -282,7 +300,7 @@ namespace DeltaV
             var performance = Current.Game?.GetComponent<UniverseManager>()?.Performance;
             for (int sz = minSz; sz <= maxSz; sz++)
             for (int sx = minSx; sx <= maxSx; sx++)
-                CollectSection(map, matrix, rotation, visible, allowedCells, sx, sz, localSun, Commands, performance);
+                CollectSection(map, matrix, rotation, visible, allowedCells, sx, sz, localSun, Commands, performance, overlayOnly);
             return Commands.Count > 0;
         }
 
@@ -370,7 +388,7 @@ namespace DeltaV
 
         private static void CollectSection(Map map, Matrix4x4 matrix, Quaternion rotation, CellRect visible,
             HashSet<IntVec3> allowedCells, int sx, int sz, Vector2 localSun,
-            List<OverlayCommand> collector, DeltaVPerformanceProbe performance)
+            List<OverlayCommand> collector, DeltaVPerformanceProbe performance, bool overlayOnly)
         {
             MapCache cache = CacheFor(map);
             bool rebuild = !cache.snapshots.TryGet(sx, sz, out SectionSnapshot section);
@@ -385,11 +403,12 @@ namespace DeltaV
             {
                 if (section.terrain != null)
                 {
-                    CollectTerrainBatches(section.terrain.Deck, matrix, ShellSurfaceLayer.Deck, collector);
+                    if (!overlayOnly) CollectTerrainBatches(section.terrain.Deck, matrix, ShellSurfaceLayer.Deck, collector);
                     CollectTerrainBatches(section.terrain.Hull, matrix, ShellSurfaceLayer.Hull, collector);
                 }
-                foreach (IntVec3 cell in section.moonPoolCells)
-                    if (visible.Contains(cell)) CollectMoonPool(map, cell, matrix, rotation, collector);
+                if (!overlayOnly)
+                    foreach (IntVec3 cell in section.moonPoolCells)
+                        if (visible.Contains(cell)) CollectMoonPool(map, cell, matrix, rotation, collector);
             }
             else
             {
@@ -397,23 +416,24 @@ namespace DeltaV
                 {
                     if (!visible.Contains(cell) || allowedCells != null && !allowedCells.Contains(cell)) continue;
                     bool moonPool = TerrainMaterialsAt(map, cell, out Material deck, out Material cover);
-                    if (moonPool) CollectMoonPool(map, cell, matrix, rotation, collector);
+                    if (moonPool && !overlayOnly) CollectMoonPool(map, cell, matrix, rotation, collector);
                     if (deck == null && cover == null) continue;
                     var center = new Vector3(cell.x + 0.5f, ShellTerrainBatches.Altitude, cell.z + 0.5f);
                     Matrix4x4 cellMatrix = Matrix4x4.TRS(matrix.MultiplyPoint3x4(center), rotation, Vector3.one);
                     Mesh mesh = CellMeshFor(cell);
-                    if (deck != null) AddTerrainCommand(mesh, cellMatrix, deck, ShellSurfaceLayer.Deck, 1, collector);
+                    if (deck != null && !overlayOnly) AddTerrainCommand(mesh, cellMatrix, deck, ShellSurfaceLayer.Deck, 1, collector);
                     if (cover != null) AddTerrainCommand(mesh, cellMatrix, cover, ShellSurfaceLayer.Hull, 1, collector);
                 }
             }
 
-            CollectLayer(section.substructureProps, matrix, ShellSurfaceLayer.Hull, collector);
+            if (!overlayOnly) CollectLayer(section.substructureProps, matrix, ShellSurfaceLayer.Hull, collector);
 
             AddHullEdgeCommands(section.hullEdges?.floor, matrix, localSun, true, collector);
             AddHullCornerCommands(section.hullEdges?.corners, matrix, localSun, collector, outer: false);
 
             foreach (PrintBatch batch in section.printed)
             {
+                if (overlayOnly && batch.nativeOnly) continue;
                 Matrix4x4 lift = Matrix4x4.Translate(new Vector3(0f,
                     batch.zIndex * Altitudes.AltInc, 0f));
                 bool damage = batch.layer is SectionLayer_BuildingsDamage;
@@ -434,7 +454,7 @@ namespace DeltaV
 
             // Odyssey draws angled hull pieces in its own section layer, not in
             // GravshipHull.Print. Reuse that layer's mesh and neighbor rules.
-            CollectLayer(section.gravshipHull, matrix, ShellSurfaceLayer.Hull, collector);
+            if (!overlayOnly) CollectLayer(section.gravshipHull, matrix, ShellSurfaceLayer.Hull, collector);
             AddHullEdgeCommands(section.hullEdges?.angledSlopes, matrix, localSun, false,
                 collector, angled: true);
 
@@ -450,9 +470,10 @@ namespace DeltaV
                 ShellRenderConfig config = rule?.render;
                 if (config?.shadowHeight > 0f)
                     CollectExteriorShadow(thing, config.shadowHeight, matrix, localSun, collector);
+                if (overlayOnly && !section.roofThings.Contains(thing)) continue;
                 if (config?.source == ShellGraphicSource.TurretTop)
                 {
-                    if (deck && thing.def.drawerType != DrawerType.MapMeshOnly
+                    if (deck && !overlayOnly && thing.def.drawerType != DrawerType.MapMeshOnly
                         && thing.def.drawerType != DrawerType.None)
                         ShellDrawCapture.Capture(() => thing.Graphic.Draw(thing.DrawPos, thing.Rotation, thing),
                             matrix, ShellSurfaceLayer.Deck, 0f);
@@ -465,6 +486,7 @@ namespace DeltaV
                         ShellDrawCapture.Capture(interceptor.PostDraw, matrix, config.layer, config.zIndex);
                     continue;
                 }
+                if (deck && overlayOnly) continue;
                 if (deck) config = null;
                 if (config?.alternateGraphics != null || thing.def.drawerType == DrawerType.MapMeshOnly
                     || thing.def.drawerType == DrawerType.None) continue;
@@ -626,6 +648,13 @@ namespace DeltaV
             if ((thing is Building building && ShellHullVisuals.IsWallSegment(building))
                 || SpaceStructureRules.IsSolidStructure(thing)) return true;
             return rule != null;
+        }
+
+        internal static bool OverlapsHullRoof(Thing thing)
+        {
+            foreach (IntVec3 cell in thing.OccupiedRect())
+                if (ShellHullVisuals.HasShellRoof(thing.Map, cell)) return true;
+            return false;
         }
 
         private static bool HasExposedDeck(Thing thing)
@@ -791,26 +820,26 @@ namespace DeltaV
                 }
                 result.terrain?.Complete();
             }
-            SectionLayer_ThingsGeneral SharedLayer(ShellSurfaceLayer surface, float zIndex)
+            SectionLayer_ThingsGeneral SharedLayer(ShellSurfaceLayer surface, float zIndex, bool nativeOnly = false)
             {
                 PrintBatch batch = result.printed.Find(candidate => candidate.surface == surface
-                    && candidate.zIndex == zIndex && candidate.shared);
+                    && candidate.zIndex == zIndex && candidate.shared && candidate.nativeOnly == nativeOnly);
                 if (batch != null) return (SectionLayer_ThingsGeneral)batch.layer;
                 var layer = new SectionLayer_ThingsGeneral(sourceSection);
                 result.printed.Add(new PrintBatch
-                    { surface = surface, zIndex = zIndex, shared = true, layer = layer });
+                    { surface = surface, zIndex = zIndex, shared = true, layer = layer, nativeOnly = nativeOnly });
                 return layer;
             }
 
-            void PrintDamage(Building building, ShellSurfaceLayer surface, float zIndex)
+            void PrintDamage(Building building, ShellSurfaceLayer surface, float zIndex, bool nativeOnly)
             {
                 PrintBatch batch = result.printed.Find(candidate => candidate.surface == surface
-                    && candidate.zIndex == zIndex && candidate.layer is SectionLayer_BuildingsDamage);
+                    && candidate.zIndex == zIndex && candidate.nativeOnly == nativeOnly && candidate.layer is SectionLayer_BuildingsDamage);
                 var layer = (SectionLayer_BuildingsDamage)batch?.layer;
                 if (layer == null)
                 {
                     layer = new SectionLayer_BuildingsDamage(sourceSection);
-                    result.printed.Add(new PrintBatch { surface = surface, zIndex = zIndex, layer = layer });
+                    result.printed.Add(new PrintBatch { surface = surface, zIndex = zIndex, layer = layer, nativeOnly = nativeOnly });
                 }
                 BuildingDamagePrinter.Print(layer, building);
             }
@@ -827,6 +856,8 @@ namespace DeltaV
                 bool deck = HasExposedDeck(thing);
                 if (deck) result.deckThings.Add(thing);
                 if (!ShouldDrawThing(thing, deck)) continue;
+                bool onRoof = OverlapsHullRoof(thing);
+                if (onRoof) result.roofThings.Add(thing);
                 Rules.TryGetValue(thing.def, out ShellRenderRuleDef rule);
                 ShellRenderConfig config = rule?.render;
                 bool turretBase = config?.source == ShellGraphicSource.TurretTop;
@@ -843,7 +874,8 @@ namespace DeltaV
                 if (config?.alternateGraphics == null && thing.def.drawerType == DrawerType.None) continue;
                 ShellSurfaceLayer surface = deck ? ShellSurfaceLayer.Deck : config?.layer ?? ShellSurfaceLayer.Hull;
                 float zIndex = config?.zIndex ?? 0f;
-                if (damaged != null) PrintDamage(damaged, surface, zIndex);
+                bool nativeOnly = deck || !onRoof;
+                if (damaged != null) PrintDamage(damaged, surface, zIndex, nativeOnly);
                 if (config?.alternateGraphics == null && thing.def.drawerType == DrawerType.RealtimeOnly) continue;
                 if (thing.def == ThingDefOf.GravshipHull
                     && wallAdjacency.TryGetValue(thing.Position, out ShellHullVisuals.Adjacency wall))
@@ -851,7 +883,7 @@ namespace DeltaV
                     Material material = ShellHullVisuals.WallMaterial(thing, wall);
                     if (material != null)
                     {
-                        ShellHullVisuals.PrintWall(SharedLayer(surface, zIndex), thing, wall, material);
+                        ShellHullVisuals.PrintWall(SharedLayer(surface, zIndex, nativeOnly), thing, wall, material);
                         continue;
                     }
                 }
@@ -859,7 +891,7 @@ namespace DeltaV
                 {
                     foreach (GraphicData graphic in config.alternateGraphics)
                     {
-                        var replacement = new PrintBatch { surface = surface, zIndex = zIndex,
+                        var replacement = new PrintBatch { surface = surface, zIndex = zIndex, nativeOnly = nativeOnly,
                             layer = new SectionLayer_ThingsGeneral(sourceSection) };
                         result.printed.Add(replacement);
                         try { graphic.GraphicColoredFor(thing).Print(replacement.layer, thing, 0f); }
@@ -871,7 +903,7 @@ namespace DeltaV
                     }
                     continue;
                 }
-                SectionLayer_ThingsGeneral layer = SharedLayer(surface, zIndex);
+                SectionLayer_ThingsGeneral layer = SharedLayer(surface, zIndex, nativeOnly);
                 try
                 {
                     if (turretBase) thing.Graphic.Print(layer, thing, 0f);

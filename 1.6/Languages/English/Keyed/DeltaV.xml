@@ -603,7 +603,8 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_MissileMagazineStored>Missiles: {0} / {1}</DeltaV_MissileMagazineStored>
   <DeltaV_MissileMagazineCountEntry>{0}: {1}</DeltaV_MissileMagazineCountEntry>
   <DeltaV_CoordinateGridToggle>Show universe coordinate grid</DeltaV_CoordinateGridToggle>
-    <DeltaV_NativeMapShellToggle>Render nonfocused ships through REF's original-map path: enabled shows each source Map's complete vanilla content; disabled uses REF custom-map drawing for Delta-V shells. Both modes use the same REF backend. Saved with the current game.</DeltaV_NativeMapShellToggle>
+    <DeltaV_ShowShipHulls>View ship hulls and occupants on their roofs. Switch off to view ship interiors.</DeltaV_ShowShipHulls>
+    <DeltaV_HullViewDesignator>Turn off View ship hulls to issue orders inside this ship.</DeltaV_HullViewDesignator>
   <DeltaV_SettingsCoordinateGridTransparency>Coordinate grid transparency: {0}</DeltaV_SettingsCoordinateGridTransparency>
   <DeltaV_SettingsResetUiPanel>Reset left panel layout</DeltaV_SettingsResetUiPanel>
   <DeltaV_CombatAIEdit>Edit combat strategy</DeltaV_CombatAIEdit>

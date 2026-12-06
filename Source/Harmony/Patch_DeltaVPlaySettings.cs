@@ -1,44 +1,45 @@
 using HarmonyLib;
 using RimWorld;
+using RimWorld.Planet;
 using Verse;
 
 namespace DeltaV
 {
-    /// <summary>
-    /// 右下角 PlaySettings 开关行追加（原版「开关屋顶区显示」同款机制，2026-09-26
-    /// 用户需求）：推进器/船体、武器射界与碰撞各有独立视图开关。
-    /// 仅地图视图（worldView = false）显示；状态由游戏组件按原版 Scribe 流程保存。
-    /// </summary>
-    [HarmonyPatch(typeof(WidgetRow), nameof(WidgetRow.ToggleableIcon))]
-    internal static class Patch_RoofLayerButton
+    // An unoccupied hull uses its interior only as camera/drive reference. The ship controls
+    // and the independent shell-click handler still receive input through MapInterface.
+    [HarmonyPatch(typeof(Selector), "HandleMapClicks")]
+    internal static class Patch_EmptyHullSelection
     {
-        internal struct State
-        {
-            internal UniverseManager universe;
-            internal MapSpaceObject owner;
-            internal bool previous, roof;
-        }
+        internal static bool Prefix() =>
+            Current.Game?.GetComponent<UniverseManager>()?.ShowingHullOnInterior(Find.CurrentMap) != true;
+    }
 
-        private static void Prefix(ref bool toggleable, UnityEngine.Texture2D tex, ref string tooltip, out State __state)
+    [HarmonyPatch(typeof(ThingOverlays), nameof(ThingOverlays.ThingOverlaysOnGUI))]
+    internal static class Patch_EmptyHullLabels
+    {
+        private static bool Prefix() => Patch_EmptyHullSelection.Prefix();
+    }
+
+    [HarmonyPatch(typeof(DesignatorManager), nameof(DesignatorManager.Select))]
+    internal static class Patch_EmptyHullDesignator
+    {
+        private static bool Prefix()
         {
-            __state = default;
-            if (tex != TexButton.ShowRoofOverlay || tooltip != "ShowRoofOverlayToggleButton".Translate().ToString()) return;
+            if (Patch_EmptyHullSelection.Prefix()) return true;
+            Messages.Message("DeltaV_HullViewDesignator".Translate(), MessageTypeDefOf.RejectInput, false);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(CameraJumper), nameof(CameraJumper.TryJumpAndSelect))]
+    internal static class Patch_ExplicitHullSelection
+    {
+        private static void Prefix(GlobalTargetInfo target)
+        {
             var universe = Current.Game?.GetComponent<UniverseManager>();
-            Map current = Find.CurrentMap;
-            if (current == null || universe?.FrameOf(current) is not MapSpaceObject owner
-                || owner.RoofMap == null && !owner.HasTag(SpaceObjectTag.Foundation)) return;
-            bool roof = owner.RoofMap == current;
-            __state = new State { universe = universe, owner = owner, previous = toggleable, roof = roof };
-            toggleable = roof;
-            tooltip = (roof ? "DeltaV_ViewInterior" : "DeltaV_ViewRoof").Translate();
-        }
-
-        private static void Postfix(ref bool toggleable, State __state)
-        {
-            if (__state.owner == null) return;
-            bool changed = toggleable != __state.roof;
-            toggleable = __state.previous;
-            if (changed) __state.universe.MapTransitions.RequestLayer(__state.owner, !__state.roof);
+            if (target.Thing is Pawn pawn && pawn.Spawned && pawn.Map == Find.CurrentMap
+                && universe?.ShowingHullOnInterior(pawn.Map) == true)
+                universe.SetHullView(false);
         }
     }
 
@@ -70,13 +71,12 @@ namespace DeltaV
             universe.ShowWeaponArcOverlay = showWeaponArcs;
             row.ToggleableIcon(ref universe.ShowCollisionDebugOverlay, TexCommand.Attack,
                 "DeltaV_DebugCollisionToggleButton".Translate(), SoundDefOf.Mouseover_ButtonToggle);
-            bool nativeMapShells = universe.UseNativeMapShellRendering;
-            row.ToggleableIcon(ref nativeMapShells, TexButton.ShowRoofOverlay,
-                "DeltaV_NativeMapShellToggle".Translate(), SoundDefOf.Mouseover_ButtonToggle);
-            if (nativeMapShells != universe.UseNativeMapShellRendering)
+            if (Find.CurrentMap != null && universe.SpaceObjectOnMap(Find.CurrentMap) is MapSpaceObject owner)
             {
-                universe.UseNativeMapShellRendering = nativeMapShells;
-                NativeMapShellRenderer.NotifyModeChanged();
+                bool hull = universe.ShowShipHulls;
+                row.ToggleableIcon(ref hull, TexButton.Reveal, "DeltaV_ShowShipHulls".Translate(),
+                    SoundDefOf.Mouseover_ButtonToggle);
+                if (hull != universe.ShowShipHulls) universe.MapTransitions.RequestLayer(owner, hull);
             }
         }
     }

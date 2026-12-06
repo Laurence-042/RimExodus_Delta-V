@@ -38,7 +38,35 @@ internal static partial class Program
 
     static bool WriteBoarderRoof(Map ___map, RoofDef[] ___roofGrid, IntVec3 c, RoofDef def)
     {
-        ___roofGrid[___map.cellIndices.CellToIndex(c)] = def;
+        int index = ___map.cellIndices.CellToIndex(c);
+        RoofDef before = ___roofGrid[index];
+        ___roofGrid[index] = def;
+        Current.Game.GetComponent<UniverseManager>().ShipStructure.NotifyRoof(___map, c, before, def);
+        return false;
+    }
+
+    static bool WriteBoarderDeck(Map ___map, IntVec3 c, TerrainDef newTerr)
+    {
+        ___map.terrainGrid.topGrid[___map.cellIndices.CellToIndex(c)] = newTerr;
+        return false;
+    }
+
+    static bool SpawnBoarderFracture(Thing newThing, IntVec3 loc, Map map, ref Thing __result)
+    {
+        if (newThing is not Building_RoofBreach breach) return true;
+        RoofFixturePlace(breach, map, loc, Rot4.North);
+        map.listerBuildingsRepairable.Notify_BuildingSpawned(breach);
+        __result = breach;
+        return false;
+    }
+
+    static bool RemoveBoarderFracture(Building __instance)
+    {
+        if (__instance is not Building_RoofBreach breach) return true;
+        breach.Map.listerBuildingsRepairable.Notify_BuildingDeSpawned(breach);
+        breach.Map.thingGrid.Deregister(breach);
+        breach.Map.listerThings.AllThings.Remove(breach);
+        Set(typeof(Thing), breach, "mapIndexOrState", (sbyte)-2);
         return false;
     }
 
@@ -85,6 +113,12 @@ internal static partial class Program
         roof.zoneManager = new ZoneManager(roof);
         roof.areaManager = new AreaManager(roof);
         roof.storageGroups = new StorageGroupManager(roof);
+        roof.listerBuildingsRepairable = new ListerBuildingsRepairable();
+        var breachDef = TestBuildingDef("DeltaV_RoofBreach");
+        breachDef.thingClass = typeof(Building_RoofBreach);
+        breachDef.useHitPoints = true;
+        DefDatabase<ThingDef>.Add(breachDef);
+        DeltaVDefOf.DeltaV_RoofBreach = breachDef;
         main.lordManager = new LordManager(main);
         main.roofGrid = new RoofGrid(main);
         var ship = AddTestConsole(main, Faction.OfPlayer, 78402).Vessel;
@@ -132,6 +166,11 @@ internal static partial class Program
                     typeof(int), typeof(int), typeof(ReservationLayerDef), typeof(bool) }), nameof(BoarderMobile));
             Patch(AccessTools.Method(typeof(Pawn_JobTracker), nameof(Pawn_JobTracker.StartJob)), nameof(RecordExitJob));
             Patch(AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof)), nameof(WriteBoarderRoof));
+            Patch(AccessTools.Method(typeof(TerrainGrid), nameof(TerrainGrid.SetTerrain)), nameof(WriteBoarderDeck));
+            Patch(AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)), nameof(TestHullMaxHitPoints));
+            Patch(AccessTools.Method(typeof(GenSpawn), nameof(GenSpawn.Spawn), new[] { typeof(Thing), typeof(IntVec3),
+                typeof(Map), typeof(WipeMode) }), nameof(SpawnBoarderFracture));
+            Patch(AccessTools.Method(typeof(Building), nameof(Building.Destroy)), nameof(RemoveBoarderFracture));
             Patch(AccessTools.Method(typeof(GravshipInterop), "StripDomain"), nameof(RoofFixtureStrip));
             Patch(AccessTools.Method(typeof(GravshipInterop), "PlaceIntoMap"), nameof(RoofFixturePlaceManifest));
             Patch(AccessTools.Method(typeof(LordMaker), nameof(LordMaker.MakeNewLord)), nameof(BoarderLord));
@@ -141,6 +180,7 @@ internal static partial class Program
                 new MechBoardingRaidSettings { raiders = new List<PawnKindDef> { kind } } } } };
             Set(Find.FactionManager, "ofMechanoids", FleetEnemy);
             var threats = AccessTools.Field(typeof(Faction), "predatorThreats");
+            Set(Find.FactionManager, "allFactions", new List<Faction> { Faction.OfPlayer, FleetEnemy });
             foreach (var faction in new[] { FleetEnemy, Faction.OfPlayer })
                 threats.SetValue(faction, Activator.CreateInstance(threats.FieldType));
             DeltaVMod.CurrentSettings.loadedMapLimit = 12;
@@ -171,28 +211,99 @@ internal static partial class Program
             Check(exitJobs[left].def == JobDefOf.AttackStatic && exitJobs[left].targetA.Thing == defender
                 && exitJobs[right] == otherJob, "only the hit driller targets its attacker");
             var toils = ((IEnumerable<Toil>)Call(rightDriver, "MakeNewToils")).ToList();
-            Check(toils[1].defaultDuration == 600, "the native drilling toil uses the configured game-tick duration");
+            toils.Last().initAction();
+            var breach = (Building_RoofBreach)otherJob.targetB.Thing;
+            int duration = (int)AccessTools.Field(typeof(Building_RoofBreach), "drillTicks").GetValue(breach);
+            Check(duration >= 1560 && duration <= 1800 && breach.HitPoints == 99
+                && breach.Faction == Faction.OfPlayer && roof.listerBuildingsRepairable.Contains(breach.Faction, breach),
+                "first drill creates one repairable fracture owned by the damaged hull, with the infestation delay");
+            right.jobs.curJob = otherJob;
+            Call(breach, "TickInterval", 100);
+            int workingHealth = breach.HitPoints;
+            right.jobs.curJob = null;
+            Call(breach, "TickInterval", 1000);
+            Check(Math.Abs((99 - workingHealth) - (workingHealth - breach.HitPoints)) <= 1,
+                "one thousand unattended ticks do the work of one hundred drilling ticks");
+            toils.Last().initAction();
+            Check(otherJob.targetB.Thing == breach && breach.HitPoints < workingHealth,
+                "resuming drilling retains the actual damaged fracture");
             string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "boarding-order.xml");
             var restored = new MechBoardingOrder();
             try
             {
                 Scribe.saver.InitSaving(path, "boarding-order");
                 group[1].boarding.ExposeData();
+                Scribe_Deep.Look(ref breach, "fracture");
                 Scribe.saver.FinalizeSaving();
                 Scribe.loader.InitLoading(path);
                 restored.ExposeData();
+                Building_RoofBreach loaded = null;
+                Scribe_Deep.Look(ref loaded, "fracture");
                 Scribe.loader.FinalizeLoading();
+                Check(loaded.HitPoints == breach.HitPoints
+                    && Equals(AccessTools.Field(typeof(Building_RoofBreach), "drillTicks").GetValue(loaded), duration)
+                    && Equals(AccessTools.Field(typeof(Building_RoofBreach), "wearRemainder").GetValue(loaded),
+                        AccessTools.Field(typeof(Building_RoofBreach), "wearRemainder").GetValue(breach)),
+                    "the saved fracture restores health, rolled duration and fractional wear");
             }
             finally { Scribe.ForceStop(); }
             Check(restored.phase == BoardingPhase.Roof && restored.cell == second && restored.Target == ship.Identity,
                 "saving during drilling preserves the target ship, layer phase and work cell");
             group[1].boarding = restored;
-            toils.Last().initAction();
+            var repair = Building_RoofBreach.Start(host, first);
+            var roofDeck = (TerrainDef)Raw(typeof(TerrainDef));
+            roofDeck.defName = "DeltaV_RoofDeck";
+            DefDatabase<TerrainDef>.Add(roofDeck);
+            DeltaVDefOf.DeltaV_Void = (TerrainDef)Raw(typeof(TerrainDef));
+            DeltaVDefOf.DeltaV_Void.defName = "fixtureRoofVoid";
+            Array.Fill(roof.terrainGrid.topGrid, roofDeck);
+            universe.ShipLayers.Watch(host);
+            repair.HitPoints = repair.MaxHitPoints;
+            Call(repair, "TickInterval", 1);
+            Check(!repair.Spawned && main.roofGrid.RoofAt(first) == hullRoof,
+                "finishing a native repair removes the scar and leaves the roof intact");
+            var replaced = Building_RoofBreach.Start(host, first);
+            main.roofGrid.SetRoof(first, null);
+            main.roofGrid.SetRoof(first, hullRoof);
+            Check(!replaced.Spawned && Building_RoofBreach.At(roof, first) == null && left.Map == roof
+                && first.GetTerrain(roof) == roofDeck, "same-tick removal and rebuilding clears only that cell's fracture");
+            var fresh = Building_RoofBreach.Start(host, first);
+            int freshDuration = (int)AccessTools.Field(typeof(Building_RoofBreach), "drillTicks").GetValue(fresh);
+            left.jobs.curJob = JobMaker.MakeJob(DeltaVDefOf.DeltaV_MechDrillRoof, first, fresh);
+            Call(fresh, "TickInterval", freshDuration - 1);
+            Check(fresh.HitPoints == 1 && main.roofGrid.RoofAt(first) == hullRoof,
+                "continuous drilling preserves the roof through the penultimate tick");
+            Call(fresh, "TickInterval", 1);
+            Check(!fresh.Spawned && main.roofGrid.RoofAt(first) == null && breach.Spawned,
+                "continuous drilling opens only the worked cell at its rolled infestation delay");
+            left.jobs.curJob = null;
+            main.roofGrid.SetRoof(first, hullRoof);
+            Call(breach, "TickInterval", (duration - 200) * 10 - 1);
+            Check(main.roofGrid.RoofAt(second) == hullRoof && breach.HitPoints == 1,
+                "the fracture survives until the exact last unattended tick");
+            var observer = FleetMap(universe, 78460);
+            using var view = new ShipViewFixture();
+            universe.SetHullView(true);
+            universe.ShellFrame.Build(universe, observer, observer.map);
+            var plans = ShipViewPlans(universe.ShellFrame, host, universe.ShellFrame.Objects.IndexOf(host));
+            Check(plans.Count == 2 && plans[0].Source == main, "the boarding view keeps the original interior below the roof");
+            Map visibleRoof = plans[1].Source;
+            Check(visibleRoof == roof && visibleRoof.thingGrid.ThingsListAtFast(second).Contains(right)
+                && Building_RoofBreach.At(visibleRoof, second) == breach,
+                "a neighboring ship renders the real driller and fracture on its roof");
+            Call(breach, "TickInterval", 1);
             Check(main.roofGrid.RoofAt(second) == null && SubstructureOwnership.HasFoundation(main, second)
                 && main.roofGrid.RoofAt(first) == hullRoof && right.Map == roof, "the finishing job removes only its roof before settlement");
             Call(universe.ShipLayers, "Settle", host, roof, second);
             Check(right.Map == main && right.Position == second && group[1].boarding == null
                 && left.Map == roof && group[0].boarding.phase == BoardingPhase.Roof, "only the driller over the breach falls into its matching interior cell");
+            Check(!visibleRoof.thingGrid.ThingsListAtFast(second).Contains(right)
+                && Building_RoofBreach.At(visibleRoof, second) == null,
+                "the driller and fracture leave the visible roof when it gives way");
+            universe.SetHullView(false);
+            universe.ShellFrame.Build(universe, observer, observer.map);
+            Check(ShipViewPlans(universe.ShellFrame, host, universe.ShellFrame.Objects.IndexOf(host)).Single().Source == right.Map,
+                "the fallen driller is visible in the interior view");
             // Replace random pawn generation and the native global roster. The worker itself
             // must capture two real pawn payloads outside the ship and register a single fleet.
             boardingGuards = new List<Pawn>();

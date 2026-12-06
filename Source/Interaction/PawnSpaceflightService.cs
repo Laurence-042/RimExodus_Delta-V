@@ -220,7 +220,7 @@ namespace DeltaV
                 }
                 PawnSpaceflightShip vessel = current.PersonnelShip;
                 Map arrival = landing.kind == PersonnelAccessKind.RoofDeck && target is MapSpaceObject owner
-                    ? universe.ShipLayers.Ensure(owner) : landing.map;
+                    ? universe.ShipLayers.EnsureForArrival(owner) : landing.map;
                 if (arrival == null || !universe.ShipTransitions.TransferPersonnelIntoHost(universe, current,
                     arrival, landing.cell, out Map sourceMap))
                 {

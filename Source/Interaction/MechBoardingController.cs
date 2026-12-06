@@ -310,7 +310,8 @@ namespace DeltaV
                 && m.boarding?.phase == BoardingPhase.Roof && m.boarding.cell.IsValid)
                 .Select(m => m.boarding.cell).ToList();
             var cell = domain.Where(c => !claimed.Contains(c) && PersonnelAccess.Drillable(host.map, c) && pawn.CanReserveAndReach(c,
-                    PathEndMode.OnCell, Danger.Deadly)).OrderByDescending(c => claimed.All(r => r.DistanceToSquared(c) >= 9))
+                    PathEndMode.OnCell, Danger.Deadly)).OrderByDescending(c => Building_RoofBreach.At(pawn.Map, c) != null)
+                .ThenByDescending(c => claimed.All(r => r.DistanceToSquared(c) >= 9))
                 .ThenBy(c => c.DistanceToSquared(pawn.Position))
                 .Select(c => (IntVec3?)c).FirstOrDefault();
             if (!cell.HasValue) return;

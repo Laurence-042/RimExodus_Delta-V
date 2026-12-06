@@ -22,12 +22,15 @@ namespace DeltaV
             internal readonly List<SpaceObject> Objects = new List<SpaceObject>();
             internal Map Host { get; private set; }
             internal int BackgroundCount { get; private set; }
-            internal bool Native { get; private set; }
+            internal bool Hulls { get; private set; }
+            internal static int MainOrder(int index) => 3 * index + 1;
+            internal static int HullOrder(int index) => MainOrder(index) + 1;
+            internal static int RoofOrder(int index) => MainOrder(index) + 2;
 
             internal void Build(UniverseManager universe, SpaceObject frame, Map host)
             {
                 Host = host;
-                Native = universe.UseNativeMapShellRendering;
+                Hulls = universe.ShowShipHulls;
                 OrderShellsById(universe, frame, Objects);
                 int firstForeground = Objects.FindIndex(obj => obj.DrawsAboveHostMap);
                 BackgroundCount = firstForeground < 0 ? Objects.Count : firstForeground;
@@ -36,7 +39,7 @@ namespace DeltaV
             internal void Clear()
             {
                 Host = null;
-                Native = false;
+                Hulls = false;
                 Objects.Clear();
                 BackgroundCount = 0;
             }
@@ -83,18 +86,19 @@ namespace DeltaV
                 SpaceObject obj = objects[i];
                 bool foreground = i >= order.BackgroundCount;
                 ShellLayer.Slot slot = foreground ? foregroundLayer.At(nextSlot)
-                    : backgroundLayer.At(i + motionSlots, i + 1);
-                bool drew = order.Native && !foreground
+                    : backgroundLayer.At(i + motionSlots, order.Hulls ? FrameOrder.HullOrder(i) : FrameOrder.MainOrder(i));
+                bool drew = !order.Hulls && !foreground
                     ? DrawNativeMapExtras(universe, obj, frame, current, slot)
-                    : DrawObjectShell(universe, obj, frame, current, slot);
+                    : DrawObjectShell(universe, obj, frame, current, slot, overlayOnly: !foreground);
                 if (foreground && drew) nextSlot++;
                 if (!foreground && drew) backgroundDrawn = true;
                 if (logBeat) AppendLayerObj((foreground ? "f" : "b") + slot.index, obj, drew);
             }
-            if (frame is MapSpaceObject owner && owner.RoofMap == current)
+            if (order.Hulls && frame is MapSpaceObject owner && !owner.DrawsAboveHostMap)
                 backgroundDrawn |= DrawMapShell(frame, owner.map, Matrix4x4.identity, Quaternion.identity,
                     Find.CameraDriver.CurrentViewRect.ExpandedBy(4),
-                    backgroundLayer.At(motionSlots + order.BackgroundCount, order.BackgroundCount + 1));
+                    backgroundLayer.At(motionSlots + order.BackgroundCount, FrameOrder.HullOrder(order.BackgroundCount)),
+                    includeThrusters: owner.RoofMap == current, overlayOnly: true);
             backgroundLayer.Finish(backgroundDrawn);
             universe.Performance.Record(PerformanceStage.Shells, shellStart);
             // 冷却烟、弹体、激光与瞄准标记接在最后一个前景单位之后。
@@ -132,7 +136,7 @@ namespace DeltaV
         }
 
         private static bool DrawObjectShell(UniverseManager universe, SpaceObject obj,
-            SpaceObject frame, Map frameMap, ShellLayer.Slot target)
+            SpaceObject frame, Map frameMap, ShellLayer.Slot target, bool overlayOnly = false)
         {
             // 每容器一壳：整图内容（含停靠船与残骸归属的格）统一绘制，allowedCells
             // 恒为 null（不再按船裁剪）。
@@ -164,21 +168,21 @@ namespace DeltaV
             if (!TryGetMapDisplayTransform(frame, frameMap, obj, out Matrix4x4 matrix,
                 out Quaternion rotation)) return false;
             CellRect localView = TransformRectInverse(matrix, Find.CameraDriver.CurrentViewRect).ExpandedBy(4);
-            return DrawMapShell(obj, map, matrix, rotation, localView, target);
+            return DrawMapShell(obj, map, matrix, rotation, localView, target, overlayOnly: overlayOnly);
         }
 
         private static bool DrawMapShell(SpaceObject obj, Map map, Matrix4x4 matrix, Quaternion rotation,
-            CellRect localView, ShellLayer.Slot target)
+            CellRect localView, ShellLayer.Slot target, bool includeThrusters = true, bool overlayOnly = false)
         {
             Vector2 localSun = ShellHullVisuals.LocalSun(obj.pose);
             bool drew = MapOverlayRenderer.CollectShellCommands(map, matrix, rotation, localView, null,
-                localSun);
+                localSun, overlayOnly);
+            if (includeThrusters) drew |= ThrusterEffects.CollectShellFlames(obj, map, matrix, rotation);
             if (drew)
             {
                 // 火焰与壳内容同表同层：renderQueue 3201 排在本壳地形之上，
                 // 随本壳提交。油门只由分配器
                 // 写（无人出力的残骸/POI 恒为零，天然无火焰）。
-                ThrusterEffects.CollectShellFlames(obj, map, matrix, rotation);
                 target.layer.Emit(target, mapShell: true);
             }
             return drew;

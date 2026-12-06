@@ -61,7 +61,7 @@ namespace DeltaV
         {
             if (map == null || map.Disposed) return false;
             if (universe?.FrameOf(map) is MapSpaceObject owner && owner.RoofMap is Map roof
-                && (Find.CurrentMap == roof || ShipMapLayers.HasContents(roof))) return true;
+                && (owner.ContainsLayer(Find.CurrentMap) || ShipMapLayers.HasContents(roof))) return true;
             if (map == Find.CurrentMap || map.IsPlayerHome || HasPlayerPawn(map)
                 || universe?.ShipTransitions.IsAwaitingDockingCleanup(map) == true
                 || universe?.Generation?.IsGenerating(map) == true)
@@ -85,8 +85,9 @@ namespace DeltaV
         {
             if (map == null || map.Disposed) return "map unavailable";
             if (universe?.FrameOf(map) is MapSpaceObject owner && owner.RoofMap is Map roof
-                && (Find.CurrentMap == roof || ShipMapLayers.HasContents(roof))) return "occupied roof map";
-            if (map == Find.CurrentMap) return "current map";
+                && ShipMapLayers.HasContents(roof)) return "occupied roof map";
+            if (map == Find.CurrentMap || universe?.SpaceObjectOnMap(map) is MapSpaceObject focused
+                && focused.ContainsLayer(Find.CurrentMap)) return "current map";
             if (HasPlayerPawn(map)) return "player pawn or prisoner";
             if (map.IsPlayerHome) return "player home";
             if (universe?.FrameOf(map)?.IsAnchored == true) return "grav anchor";

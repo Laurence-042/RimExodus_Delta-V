@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_RoofBreach.label>舰壳裂口</DeltaV_RoofBreach.label>
+  <DeltaV_RoofBreach.description>钻击损伤了这格舰顶。持续钻击会加快开裂，即使钻击停止，裂口也会缓慢扩大直至穿透。建筑人员可以在舰顶修补，也可以从舰内拆下并重建这格屋顶。</DeltaV_RoofBreach.description>
+</LanguageData>

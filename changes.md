@@ -63,7 +63,13 @@ This file records player-visible changes in released versions and the near-term 
 - 机械体袭击者可编队登顶，钻穿船壳进入舱内。舰炮击伤守卫时，听到警报的同阵营机械体各自出舱，按本机预设追击实际开火者。舰队可指定第一艘直属子舰在主舰被毁后接任。
   Raiding mechs can board in formation and drill through the roof. When ship fire wounds a guard, allied mechs that hear the alarm launch independently and respond to the firing vessel according to their own orders. A fleet can promote its first direct subordinate when its leader is destroyed.
 
+- 机械体钻出的裂口会缓慢扩大，可派建筑人员上舰顶修补，也可在舰内拆除该格屋顶后重建。
+  Hull fractures continue to spread after drilling stops. Send a builder onto the roof to repair one, or replace the damaged roof tile from inside.
+
 #### 用户反馈解决 / User feedback resolved
+
+- 修复开启「查看船壳」后露天平台上的设备和机械体消失的问题。本船及邻船都保留真实主图。查看船壳无需生成舰顶图，搬走最后一件舰顶载荷后，镜头和驾驶仍在原船。
+  Fixed equipment and mechanoids disappearing from open platforms in hull view. Each ship keeps its live map. Viewing a hull creates no roof map, and clearing its last occupant or item preserves the camera and helm on the same ship.
 
 - 修复在舰内或舰顶点击另一艘船露出的船壳无法切图的问题。点击后相机对准被点中的位置，按住鼠标期间切层或切图会取消这次点选。
   Fixed clicks on another ship’s visible hull failing to switch maps from the interior or roof. The camera centers on the clicked point. Switching layers or maps while holding the mouse button cancels the click.

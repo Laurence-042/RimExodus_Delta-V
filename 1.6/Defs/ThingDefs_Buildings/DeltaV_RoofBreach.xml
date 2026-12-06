@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <ThingDef ParentName="BuildingBase">
+    <defName>DeltaV_RoofBreach</defName>
+    <label>hull fracture</label>
+    <description>A damaged section of the ship's roof. The fracture widens under drilling and slowly spreads when left alone. A constructor can repair it on the roof. Removing and replacing this roof section from inside also clears the damage.</description>
+    <thingClass>DeltaV.Building_RoofBreach</thingClass>
+    <tickerType>Normal</tickerType>
+    <drawerType>RealtimeOnly</drawerType>
+    <rotatable>false</rotatable>
+    <passability>Standable</passability>
+    <fillPercent>0</fillPercent>
+    <drawDamagedOverlay>false</drawDamagedOverlay>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <building>
+      <isEdifice>false</isEdifice>
+      <deconstructible>false</deconstructible>
+      <canBeDamagedByAttacks>false</canBeDamagedByAttacks>
+    </building>
+    <statBases><MaxHitPoints>100</MaxHitPoints><Flammability>0</Flammability></statBases>
+    <graphicData>
+      <texPath>Things/Building/RoofBreach/Hairline</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+    </graphicData>
+  </ThingDef>
+</Defs>

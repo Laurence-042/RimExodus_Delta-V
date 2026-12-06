@@ -29,8 +29,6 @@
   <DeltaV_HardDockInProgress>Hard docking is in progress.</DeltaV_HardDockInProgress>
   <DeltaV_PawnSpaceflightEquipmentLocked>Equipment cannot be changed, removed, or voluntarily dropped during EVA flight.</DeltaV_PawnSpaceflightEquipmentLocked>
   <DeltaV_PawnSpaceflightCargoDropFailed>That item could not be ejected into space.</DeltaV_PawnSpaceflightCargoDropFailed>
-  <DeltaV_ViewRoof>View ship roof</DeltaV_ViewRoof>
-  <DeltaV_ViewInterior>View ship interior</DeltaV_ViewInterior>
   <DeltaV_RoofMapLabel>{0} (roof)</DeltaV_RoofMapLabel>
   <DeltaV_RoofLandingLost>The selected roof no longer supports a landing.</DeltaV_RoofLandingLost>
   <DeltaV_MechBoarderLanded>{0} has landed on the ship roof.</DeltaV_MechBoarderLanded>
@@ -38,4 +36,7 @@
   <DeltaV_MechBoardCancel>Cancel boarding</DeltaV_MechBoardCancel>
   <DeltaV_MechBoardOrderDesc>Send the mech through an exit to land on the target and drill through its roof.</DeltaV_MechBoardOrderDesc>
   <DeltaV_MechBoardNoTarget>No boardable hostile ships nearby</DeltaV_MechBoardNoTarget>
+  <DeltaV_RoofUnstableConstruction>The hull plating is too weak to anchor a building.</DeltaV_RoofUnstableConstruction>
+  <DeltaV_RepairRoofBreach>Repair hull fracture</DeltaV_RepairRoofBreach>
+  <DeltaV_RoofBreachDamage>Hull damage: {0}</DeltaV_RoofBreachDamage>
 </LanguageData>

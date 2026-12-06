@@ -21,6 +21,13 @@ internal static partial class Program
         var other = FleetMap(universe, 88002);
         var roof = TestMap(88003);
         carrier.SetRoofMap(roof);
+        var construction = AccessTools.Method(typeof(Patch_RoofConstruction), "Prefix");
+        var buildDef = TestBuildingDef("roofBuildingOrder");
+        object[] placement = { buildDef, roof, AcceptanceReport.WasAccepted };
+        Check(!(bool)construction.Invoke(null, placement) && !((AcceptanceReport)placement[2]).Accepted,
+            "ordinary building placement on the roof reports its anchoring restriction");
+        placement[1] = carrier.map;
+        Check((bool)construction.Invoke(null, placement), "interior construction retains its ordinary placement checks");
         var first = AddTestHull(carrier.map, Faction.OfPlayer, 88004).Vessel;
         var second = AddTestHull(carrier.map, Faction.OfPlayer, 88005).Vessel;
         ShipStructureChanges.Notify(carrier.map);
@@ -72,8 +79,32 @@ internal static partial class Program
             "a removed layer does not leave a reverse lookup or unregister its carrier");
     }
 
+    // The 1.6 Unity inverse is a native call. These drawing fixtures use translation-only
+    // matrices; the actual REF plan still computes its view rectangle and source transform.
+    sealed class ShipViewFixture : IDisposable
+    {
+        readonly Harmony hooks = new Harmony("DeltaV.Tests.ShipViewInverse");
+        public ShipViewFixture() => hooks.Patch(AccessTools.Constructor(typeof(MapTransform), new[] { typeof(Matrix4x4) }),
+            transpiler: new HarmonyMethod(typeof(ShipViewFixture), nameof(ReplaceInverse)));
+        static IEnumerable<CodeInstruction> ReplaceInverse(IEnumerable<CodeInstruction> instructions) =>
+            instructions.MethodReplacer(AccessTools.PropertyGetter(typeof(Matrix4x4), "inverse"),
+                AccessTools.Method(typeof(ShipViewFixture), nameof(InvertTranslation)));
+        static Matrix4x4 InvertTranslation(ref Matrix4x4 matrix) =>
+            Matrix4x4.Translate(new Vector3(-matrix.m03, -matrix.m13, -matrix.m23));
+        public void Dispose() => hooks.UnpatchAll(hooks.Id);
+    }
+
+    static List<MapRenderPlan> ShipViewPlans(ShellRenderer.FrameOrder order, SpaceObject ship, int index)
+    {
+        var plans = new List<MapRenderPlan>();
+        var matrix = index == order.BackgroundCount ? Matrix4x4.identity : Matrix4x4.Translate(Vector3.right);
+        NativeMapShellRenderer.AddShipViews(order, ship, index, matrix, CellRect.WholeMap(ship.map), plans);
+        return plans;
+    }
+
     static void CheckShipMapLayerRenderOrder(UniverseManager universe)
     {
+        using var view = new ShipViewFixture();
         using var odyssey = new FixtureOdyssey();
         var host = FleetMap(universe, 88909);
         var other = FleetMap(universe, 88907);
@@ -92,6 +123,7 @@ internal static partial class Program
         personnel.SetPersonnel(pawn, null);
         var roof = TestMap(88910);
         host.SetRoofMap(roof);
+        other.SetRoofMap(TestMap(88911));
         var overlap = new IntVec3(1, 0, 3);
         int index = host.map.cellIndices.CellToIndex(overlap);
         var visible = host.map.terrainGrid.topGrid[0];
@@ -100,15 +132,50 @@ internal static partial class Program
         vacuum.dontRender = true;
         earlier.map.terrainGrid.topGrid[index] = visible;
         other.map.terrainGrid.topGrid[index] = visible;
+        var processor = AddTestBuilding(earlier.map, FleetEnemy, 88922,
+            TestBuildingDef("MechanoidProcessor"), new CompQuality());
+        earlier.map.roofGrid = new RoofGrid(earlier.map);
+        SetFixtureFoundation(earlier.map, processor.Position, FixtureFoundation("platformDeck"), 88923);
+        foreach (bool hulls in new[] { false, true })
+        foreach (var focus in new[] { host, earlier })
+        {
+            universe.SetHullView(hulls);
+            var order = universe.ShellFrame;
+            order.Build(universe, focus, focus.map);
+            int rank = earlier == focus ? order.BackgroundCount : order.Objects.IndexOf(earlier);
+            var plan = ShipViewPlans(order, earlier, rank).Single();
+            Check((earlier == focus || rank >= 0 && rank < order.BackgroundCount)
+                && plan.Source == processor.Map && plan.LocalView.Contains(processor.Position)
+                && plan.BackgroundOrder == (earlier == focus && !hulls ? 0 : ShellRenderer.FrameOrder.MainOrder(rank))
+                && plan.Transform.Matrix.m03 == (earlier == focus ? 0f : 1f)
+                && ShellHullVisuals.RoofSurfaceTerrain(earlier.map, processor.Position) == null
+                && !MapOverlayRenderer.OverlapsHullRoof(processor) && earlier.RoofMap == null,
+                $"the open platform and processor retain their original map with hulls={hulls}, focused={earlier == focus}");
+        }
+        var roofCells = (RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid").GetValue(earlier.map.roofGrid);
+        int processorCell = earlier.map.cellIndices.CellToIndex(processor.Position);
+        roofCells[processorCell] = new RoofDef { defName = "platformRoof" };
+        Check(ShellHullVisuals.RoofSurfaceTerrain(earlier.map, processor.Position) != null
+            && MapOverlayRenderer.OverlapsHullRoof(processor), "a roof added over the processor supplies the cover");
+        roofCells[processorCell] = null;
         foreach (Map layer in new[] { host.map, roof, other.map, roof })
         foreach (bool native in new[] { false, true, false })
         {
             var order = universe.ShellFrame;
             var frame = universe.FrameOf(layer);
-            universe.UseNativeMapShellRendering = native;
+            universe.ShowShipHulls = native;
             order.Build(universe, frame, layer);
             SpaceObject upperNeighbor = frame == host ? other : host;
-            Check(order.Host == layer && order.Native == native && order.BackgroundCount == 2
+            var plans = ShipViewPlans(order, upperNeighbor, 1);
+            Check(plans[0].Source == upperNeighbor.map && plans.Count == (native ? 2 : 1)
+                && plans[0].BackgroundOrder == ShellRenderer.FrameOrder.MainOrder(1)
+                && (!native || plans[1].Source == ((MapSpaceObject)upperNeighbor).RoofMap
+                    && plans[1].BackgroundOrder == ShellRenderer.FrameOrder.RoofOrder(1))
+                && ShellRenderer.FrameOrder.MainOrder(1) < ShellRenderer.FrameOrder.HullOrder(1)
+                && ShellRenderer.FrameOrder.HullOrder(1) < ShellRenderer.FrameOrder.RoofOrder(1)
+                && ShellRenderer.FrameOrder.RoofOrder(1) < ShellRenderer.FrameOrder.MainOrder(2),
+                "each ordinary ship draws its real roof occupants between its own hull and the next ship");
+            Check(order.Host == layer && order.Hulls == native && order.BackgroundCount == 2
                 && order.Objects.SequenceEqual(new SpaceObject[] { earlier, upperNeighbor, shuttle, personnel }),
                 "both content modes rank ordinary ships below the focused layer and independently flying units above it");
             Check(frame.map == (layer == roof ? host.map : layer), "the focus resolves its own structural map");
@@ -248,7 +315,7 @@ internal static partial class Program
             foreach (var layer in new[] { host.map, roof })
             foreach (bool native in new[] { false, true })
             {
-                universe.UseNativeMapShellRendering = native;
+                universe.ShowShipHulls = native;
                 Map alternate = layer == roof ? host.map : roof;
                 foreach (ShellClickScenario scenario in Enum.GetValues(typeof(ShellClickScenario)))
                 {
@@ -267,12 +334,13 @@ internal static partial class Program
                     Check(Find.CurrentMap == atRelease, "release waits for the frame transition");
                     runtime.FrameTransitions.Run();
                     bool accepted = scenario == ShellClickScenario.Visible;
-                    Check(Find.CurrentMap == (accepted ? neighbor.map : atRelease),
+                    Check(Find.CurrentMap == (accepted ? native ? neighbor.RoofMap : neighbor.map : atRelease),
                         $"cross-frame shell click {scenario} ends on the expected map (roof={layer == roof}, native={native})");
                     Check(accepted ? shellCameraSize == 22f && (shellCameraPoint - new Vector2(shellMapPoint.x, shellMapPoint.z)).sqrMagnitude < .001f
                         : shellCameraSize == 0f, $"camera after {scenario}: ({shellCameraPoint.x}, {shellCameraPoint.y}), size {shellCameraSize}");
                 }
             }
+            CheckViewedRoofReclamation(universe, host, roof, neighbor, hooks, camera);
         }
         finally
         {
@@ -290,6 +358,114 @@ internal static partial class Program
     {
         Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(target.map);
         return false;
+    }
+
+    // Unity-backed despawn endpoints are substituted; SplitOff, the ordinary source-map event,
+    // the carry container, queued reclamation and camera/drive handoff all run normally.
+    sealed class CarriedRoofCorpse : Corpse
+    {
+        public override void DeSpawn(DestroyMode mode = DestroyMode.Vanish)
+        {
+            Map from = Map;
+            ProbeRemoveCargo(this);
+            from.events.Notify_ThingDespawned(this);
+        }
+    }
+
+    static void CheckViewedRoofReclamation(UniverseManager universe, MapSpaceObject host, Map roof,
+        MapSpaceObject neighbor, Harmony hooks, CameraDriver camera)
+    {
+        var game = Current.Game;
+        var boundary = MapRuntime.Current.FrameTransitions;
+        host.SetRoofMap(null);
+        neighbor.SetRoofMap(null);
+        int mapCount = Find.Maps.Count;
+        var ship = AddTestConsole(host.map, Faction.OfPlayer, 88952).Vessel;
+        var position = new IntVec3(1, 0, 1);
+        var foundation = FixtureFoundation("watchedHullFoundation");
+        SetFixtureFoundation(host.map, ship.Anchor.Position, foundation, ship.Identity.key);
+        SetFixtureFoundation(host.map, position, foundation, ship.Identity.key);
+        host.map.roofGrid = new RoofGrid(host.map);
+        var roofs = (RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid").GetValue(host.map.roofGrid);
+        roofs[host.map.cellIndices.CellToIndex(position)] = new RoofDef { defName = "watchedHullRoof" };
+        ShipStructureChanges.Notify(host.map);
+        game.CurrentMap = host.map;
+        game.playSettings ??= new PlaySettings();
+        bool overlay = game.playSettings.showRoofOverlay;
+        foreach (bool initial in new[] { false, true })
+        {
+            game.playSettings.showRoofOverlay = initial;
+            foreach (var viewed in new[] { host, neighbor, host })
+            {
+                universe.SetFocused(viewed);
+                boundary.Run();
+                universe.MapTransitions.RequestLayer(viewed, true);
+                boundary.Run();
+                universe.ShellFrame.Build(universe, viewed, viewed.map);
+                Check(universe.ShowShipHulls && Find.CurrentMap == viewed.map && viewed.RoofMap == null
+                    && ShipViewPlans(universe.ShellFrame, viewed, universe.ShellFrame.BackgroundCount).Single().Source == viewed.map
+                    && Find.Maps.Count == mapCount,
+                    "viewing an empty hull allocates no roof map");
+            }
+            universe.MapTransitions.RequestLayer(host, false);
+            boundary.Run();
+            Check(!universe.ShowShipHulls && game.playSettings.showRoofOverlay == initial,
+                "switching back to interiors preserves the vanilla roof overlay");
+        }
+        game.playSettings.showRoofOverlay = overlay;
+        universe.MapTransitions.RequestLayer(host, true);
+        boundary.Run();
+        ShipStatusPanel.SelectShip(ship);
+        var pilot = (PlayerShipController)Call(universe.Pilot, "ControllerFor", PilotTarget.Of(ship));
+        pilot.Enter(PilotTarget.Of(ship));
+        Set(universe.Pilot, "activePlayerController", pilot);
+        hooks.Patch(AccessTools.Method(typeof(PilotService), "RebuildPilotKeySet"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(NoKeyRebuild)));
+        hooks.Patch(AccessTools.Method(typeof(PocketMapUtility), nameof(PocketMapUtility.DestroyPocketMap)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(DestroyUnsupportedFixture)));
+        hooks.CreateClassProcessor(typeof(Patch_Game_CurrentMapFocus)).Patch();
+        Check(universe.Pilot.SelectedShipOnMap(host.map).Identity == ship.Identity
+            && universe.Pilot.PilotedTarget(universe).Identity == ship.Identity,
+            "the watched hull is selected and piloted before the corpse arrives");
+        host.SetRoofMap(roof);
+        universe.ShipLayers.Watch(host);
+        var corpse = (CarriedRoofCorpse)Raw(typeof(CarriedRoofCorpse));
+        corpse.def = TestBuildingDef("hullScytherCorpse");
+        corpse.def.category = ThingCategory.Item;
+        corpse.stackCount = 1;
+        corpse.thingIDNumber = 88953;
+        var body = new ThingOwner<Pawn>(corpse, true, LookMode.Deep, false);
+        Set(typeof(Corpse), corpse, "innerContainer", body);
+        body.TryAdd(ArchiveDeadPawn(88954), false);
+        ProbeSpawnCargo(corpse, position, roof);
+        roof.events.Notify_ThingSpawned(corpse);
+        boundary.Run();
+        Check(Find.CurrentMap == roof && host.RoofMap == roof,
+            "an occupied roof takes over the viewed hull without a second click");
+        var savedRoot = new Vector3(2.25f, 0f, 1.75f);
+        Set(camera, "rootPos", savedRoot);
+        Set(camera, "rootSize", 22f);
+        shellCameraSize = 0f;
+        var cargo = new ThingOwner<Thing>(null);
+        Check(cargo.TryAdd(corpse.SplitOff(1), false) && cargo.Contains(corpse) && Find.CurrentMap == roof,
+            "carrying the last corpse removes it from the roof before the frame handoff");
+        cargo.Remove(corpse);
+        ProbeSpawnCargo(corpse, position, roof);
+        roof.events.Notify_ThingSpawned(corpse);
+        boundary.Run();
+        Check(Find.CurrentMap == roof && host.RoofMap == roof, "reoccupation before release cancels reclamation");
+        Check(cargo.TryAdd(corpse.SplitOff(1), false), "the final corpse enters the receiving container");
+        boundary.Run();
+        universe.Pilot.UpdateFrameState(universe);
+        Check(cargo.Contains(corpse) && !Find.Maps.Contains(roof) && host.RoofMap == null,
+            "the watched roof is released after its final corpse is carried away");
+        Check(Find.CurrentMap == host.map && universe.Focused == host && universe.ShowShipHulls,
+            "reclaiming the roof keeps the same ship focused in hull view");
+        Check(universe.Pilot.PilotedTarget(universe).Identity == ship.Identity
+            && universe.Pilot.SelectedShipOnMap(host.map).Identity == ship.Identity,
+            "the original ship stays selected and piloted after reclamation");
+        Check(shellCameraSize == 22f && (shellCameraPoint - new Vector2(savedRoot.x, savedRoot.z)).sqrMagnitude < .001f,
+            $"reclamation preserves camera point ({shellCameraPoint.x}, {shellCameraPoint.y}) and zoom {shellCameraSize}");
     }
 
     static readonly List<Map> retiredFixtureLayers = new();
@@ -330,6 +506,11 @@ internal static partial class Program
         item.thingIDNumber = 88105;
         ProbeSpawnCargo(pawn, cell, roof);
         ProbeSpawnCargo(item, cell, roof);
+        var fracture = (Building_RoofBreach)Raw(typeof(Building_RoofBreach));
+        fracture.def = TestBuildingDef("retiringRoofFracture");
+        fracture.thingIDNumber = 88106;
+        roof.listerBuildingsRepairable = new ListerBuildingsRepairable();
+        RoofFixturePlace(fracture, roof, cell, Rot4.North);
         Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(roof);
         var hooks = new Harmony("DeltaV.Tests.LayerRetirement");
         var scatter = AccessTools.Method(typeof(SpaceScatterService), "TryScatter", new[] { typeof(Thing) });
@@ -340,6 +521,8 @@ internal static partial class Program
                 prefix: new HarmonyMethod(typeof(Program), nameof(SwitchRoofFixtureFocus)));
             hooks.Patch(AccessTools.Method(typeof(PocketMapUtility), nameof(PocketMapUtility.DestroyPocketMap)),
                 prefix: new HarmonyMethod(typeof(Program), nameof(RemoveRetiredFixtureLayer)));
+            hooks.Patch(AccessTools.Method(typeof(Building), nameof(Building.Destroy)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(RemoveBoarderFracture)));
             Check(!universe.MapStates.RecycleUnsupportedMap(main) && pawn.Map == roof && item.Map == roof,
                 "the last supporting cell keeps both occupants on the roof");
             SetFixtureFoundation(main, cell, null, 0);
@@ -366,6 +549,8 @@ internal static partial class Program
             universe.MapStates.QueueStructureCheck(main);
             transitions.Run();
             var itemObject = universe.objects.Single(obj => obj.Payload?.Entity == item);
+            Check(!fracture.Spawned && universe.objects.All(obj => obj.Payload?.Entity != fracture),
+                "retiring the last deck removes its fracture without ejecting it as cargo");
             SpacePose expected = SpaceTransform.RigidPointPose(carrier.pose,
                 SpaceTransform.MapToShipLocal(main, new Vector2(cell.x + .5f, cell.z + .5f)), 0f);
             Check(item.stackCount == 13 && !item.Spawned && itemObject.pose.Equals(expected)
@@ -395,22 +580,24 @@ internal static partial class Program
         return pawn;
     }
 
-    static void RoofFixturePlace(Pawn pawn, Map map, IntVec3 cell, Rot4 rotation)
+    static void RoofFixturePlace(Thing thing, Map map, IntVec3 cell, Rot4 rotation)
     {
-        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
-        Set(typeof(Thing), pawn, "positionInt", cell);
-        Set(typeof(Thing), pawn, "rotationInt", rotation);
-        map.thingGrid.Register(pawn);
+        Set(typeof(Thing), thing, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+        Set(typeof(Thing), thing, "positionInt", cell);
+        Set(typeof(Thing), thing, "rotationInt", rotation);
+        map.thingGrid.Register(thing);
+        if (thing is Building_RoofBreach) map.listerThings.AllThings.Add(thing);
     }
 
     // Replace the Unity-backed despawn and spawn endpoints only. The domain capture, rotation of
     // PawnPlacements, transfer orchestration, and rollback all use the production implementations.
     static bool RoofFixtureStrip(Gravship gravship)
     {
-        foreach (var pawn in gravship.Pawns.Where(p => p.Spawned))
+        foreach (Thing thing in gravship.Things.Concat(gravship.Pawns).Where(t => t.Spawned))
         {
-            pawn.Map.thingGrid.Deregister(pawn);
-            Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)-1);
+            thing.Map.thingGrid.Deregister(thing);
+            if (thing is Building_RoofBreach) thing.Map.listerThings.AllThings.Remove(thing);
+            Set(typeof(Thing), thing, "mapIndexOrState", (sbyte)-1);
         }
         return false;
     }
@@ -418,6 +605,8 @@ internal static partial class Program
     static bool failRoofPlacement;
     static bool RoofFixturePlaceManifest(Gravship gravship, IntVec3 root, Map map)
     {
+        foreach (var entry in gravship.ThingPlacements)
+            RoofFixturePlace(entry.Key, map, root + entry.Value.local, entry.Value.rotation);
         foreach (var entry in gravship.PawnPlacements)
         {
             RoofFixturePlace(entry.Key, map, root + entry.Value.local, entry.Value.rotation);
@@ -450,6 +639,15 @@ internal static partial class Program
         var origin = edge - IntVec3.East;
         var root = new IntVec3(2, 0, 3);
         var cells = new HashSet<IntVec3> { origin, edge };
+        var scar = (Building_RoofBreach)Raw(typeof(Building_RoofBreach));
+        scar.def = TestBuildingDef("roofFracture");
+        scar.def.bringAlongOnGravship = true;
+        scar.thingIDNumber = 88017;
+        Set(typeof(Thing), scar, "hitPointsInt", 42);
+        RoofFixturePlace(scar, b.RoofMap, origin, Rot4.North);
+        Check(!SpaceScatterService.IsCargo(scar) && ShipMapLayers.HasContents(b.RoofMap)
+            && ShipFlightTransitionService.RoofTransfer.Prepare(universe, b.map, a.map, cells, true) != null,
+            "a fracture alone keeps the roof and participates in the ship transfer without becoming loose cargo");
         var passenger = RoofFixturePawn(b.RoofMap, edge, 88014);
         var stays = RoofFixturePawn(b.RoofMap, edge + IntVec3.East, 88015);
         var expected = root + PrefabUtility.GetAdjustedLocalPosition(edge - origin, Rot4.East);
@@ -465,11 +663,15 @@ internal static partial class Program
             failRoofPlacement = true;
             try { transfer.Place(root, Rot4.East); }
             catch (InvalidOperationException) { transfer.Restore(); }
+            Check(scar.Map == b.RoofMap && scar.Position == origin && scar.HitPoints == 42
+                && !ShipMapLayers.HasContents(a.RoofMap), "rollback restores the fracture and its damage");
             Check(passenger.Map == b.RoofMap && passenger.Position == edge && stays.Map == b.RoofMap,
                 "partial placement restores the exact original pawn at its original cell");
             transfer = ShipFlightTransitionService.RoofTransfer.Prepare(universe, b.map, a.map, cells, true);
             transfer.Capture();
             transfer.Place(root, Rot4.East);
+            Check(scar.Map == a.RoofMap && scar.Position == root && scar.HitPoints == 42,
+                "the fracture follows the rotated deck cell");
             Check(passenger.Map == a.RoofMap && passenger.Position == expected && passenger.Rotation == Rot4.East
                 && stays.Map == b.RoofMap, "rotated interior domain carries only its roof occupant");
             var second = RoofFixturePawn(a.RoofMap, root + IntVec3.East, 88016);
@@ -482,6 +684,8 @@ internal static partial class Program
             IntVec3 splitOrigin = new IntVec3(Math.Min(expected.x, root.x), 0, Math.Min(expected.z, root.z));
             IntVec3 splitRoot = edge - PrefabUtility.GetAdjustedLocalPosition(expected - splitOrigin, Rot4.West);
             reverse.Place(splitRoot, Rot4.West);
+            Check(scar.Map == b.RoofMap && scar.Position == origin && scar.HitPoints == 42,
+                "splitting the joined hull returns the fracture to its original coordinates");
             Check(passenger.Map == b.RoofMap && passenger.Position == edge && passenger.Rotation == Rot4.North
                 && second.Map == b.RoofMap && second.Position == origin && stays.Map == b.RoofMap,
                 "split carries the pawn that crossed the seam along with the original passenger");

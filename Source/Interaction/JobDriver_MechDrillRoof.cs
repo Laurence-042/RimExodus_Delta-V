@@ -19,11 +19,23 @@ namespace DeltaV
         {
             this.FailOn(() => !WorksiteValid || pawn.Downed);
             yield return Toils_Goto.GotoCell(TargetIndex.A, PathEndMode.OnCell);
-            yield return Toils_General.Wait(600).WithProgressBarToilDelay(TargetIndex.A);
-            yield return Toils_General.Do(() =>
+            var drill = ToilMaker.MakeToil("DrillRoof");
+            drill.defaultCompleteMode = ToilCompleteMode.Never;
+            drill.initAction = () =>
             {
-                if (WorksiteValid && pawn.Position == TargetA.Cell) Host.map.roofGrid.SetRoof(TargetA.Cell, null);
-            });
+                if (!WorksiteValid || pawn.Position != TargetA.Cell)
+                {
+                    EndJobWith(JobCondition.Incompletable);
+                    return;
+                }
+                job.SetTarget(TargetIndex.B, Building_RoofBreach.Start(Host, TargetA.Cell));
+            };
+            drill.tickIntervalAction = _ =>
+            {
+                if (job.targetB.Thing is not { Spawned: true } breach || breach.Map != pawn.Map || breach.Position != pawn.Position)
+                    EndJobWith(JobCondition.Incompletable);
+            };
+            yield return drill;
         }
 
         public override void Notify_DamageTaken(DamageInfo dinfo)

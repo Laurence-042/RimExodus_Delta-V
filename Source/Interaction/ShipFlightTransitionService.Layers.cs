@@ -29,11 +29,11 @@ namespace DeltaV
             {
                 if (!includeTerrain || universe.FrameOf(from) is not MapSpaceObject source
                     || source.RoofMap is not Map roof
-                    || !cells.Any(c => roof.thingGrid.ThingsListAtFast(c).Any(SpaceScatterService.IsCargo)))
+                    || !cells.Any(c => roof.thingGrid.ThingsListAtFast(c).Any(ShipMapLayers.IsRoofContent)))
                     return null;
                 if (universe.FrameOf(to) is not MapSpaceObject target)
                     throw new InvalidOperationException("Destination has no map container");
-                Map destination = universe.ShipLayers.Ensure(target)
+                Map destination = universe.ShipLayers.EnsureForArrival(target)
                     ?? throw new InvalidOperationException("Could not create destination roof");
                 return new RoofTransfer(roof, destination, cells);
             }

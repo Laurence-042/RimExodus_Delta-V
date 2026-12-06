@@ -79,9 +79,10 @@ internal static partial class Program
                     && call.DeclaringType?.IsGenericType == true
                     && call.DeclaringType.GetGenericArguments().Any(type => type.Name == "MapRenderPlan")),
             "REF original-map provider always contributes the identity frame-host plan");
-        Check(typeof(UniverseManager).GetField("UseNativeMapShellRendering", Private) != null
+        Check(typeof(UniverseManager).GetField("ShowShipHulls", Private) != null
                 && CollisionCalls(collectFrames).Any(call => call.Name == "TryGetMapDisplayTransform")
                 && CollisionCalls(collectFrames).Contains(buildOrder)
+                && CollisionCalls(collectFrames).Contains(AccessTools.Method(nativeFrames, "AddShipViews"))
                 && CollisionCalls(buildOrder).Any(call => call.Name == nameof(ShellRenderer.OrderShellsById))
                 && CollisionCalls(collectFrames).Any(call => call.Name == "get_BackgroundCount")
                 && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_BackgroundCount")
@@ -95,7 +96,7 @@ internal static partial class Program
                 && CollisionCalls(wholeShell).Any(call => call.Name == "CollectShellFlames")
                 && CollisionCalls(drawNonFocused).Any(call => call == drawShell)
                 && CollisionCalls(drawNonFocused).Any(call => call == drawNativeExtras),
-            "nonfocused ships select REF custom shells or REF original maps at one display-policy boundary");
+            "ordinary ships add the shell to native map rendering and retain their engine effects");
         Check(CollisionCalls(drawNonFocused).Any(call => call.Name == "get_RoofMap")
                 && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_map")
                 && CollisionCalls(drawNonFocused).Any(call => call.Name == "get_identity" && call.DeclaringType == typeof(UnityEngine.Matrix4x4))

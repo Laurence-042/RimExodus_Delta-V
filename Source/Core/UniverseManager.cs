@@ -326,8 +326,10 @@ namespace DeltaV
         internal bool ConfirmSplitWarnings = true;
         internal bool ShowWeaponArcOverlay;
         internal bool ShowCollisionDebugOverlay;
-        // 非聚焦显示策略：两种路径都由 REF 提供，不是后端选择。
-        internal bool UseNativeMapShellRendering;
+        internal bool ShowShipHulls;
+
+        internal bool ShowingHullOnInterior(Map map) => ShowShipHulls && map != null
+            && SpaceObjectOnMap(map) is MapSpaceObject owner && owner.map == map && !owner.DrawsAboveHostMap;
         [NonSerialized] private OrbitalWorkService worksites;
         public OrbitalWorkService Worksites => worksites ?? (worksites = new OrbitalWorkService(this));
 
@@ -901,7 +903,7 @@ namespace DeltaV
             Scribe_Values.Look(ref ConfirmSplitWarnings, "confirmSplitWarnings", true);
             Scribe_Values.Look(ref ShowWeaponArcOverlay, "showWeaponArcOverlay", false);
             Scribe_Values.Look(ref ShowCollisionDebugOverlay, "showCollisionDebugOverlay", false);
-            Scribe_Values.Look(ref UseNativeMapShellRendering, "useNativeMapShellRendering", false);
+            Scribe_Values.Look(ref ShowShipHulls, "showShipHulls", false);
             if (Scribe.mode == LoadSaveMode.LoadingVars && generatedSectorTiles == null)
             {
                 generatedSectorTiles = new List<string>();
@@ -989,6 +991,8 @@ namespace DeltaV
 
         private void ActivateLoadedFocus()
         {
+            if (Find.CurrentMap is { } current && SpaceObjectOnMap(current) is MapSpaceObject focused
+                && focused.RoofMap == current) ShowShipHulls = true;
             foreach (MapSpaceObject owner in objects.OfType<MapSpaceObject>())
                 if (owner.RoofMap != null) ShipLayers.Watch(owner);
             Controls.ActivateFocusedVessel(Find.CurrentMap);
@@ -1307,6 +1311,14 @@ namespace DeltaV
         private SpaceObject pendingClickObject;
         private Vector2 pendingClickScreen;
 
+        internal void SetHullView(bool hull)
+        {
+            if (ShowShipHulls == hull) return;
+            ShowShipHulls = hull;
+            pendingClickObject = null;
+            ShellFrame.Clear();
+        }
+
         [HarmonyPatch(typeof(MapInterface), nameof(MapInterface.Notify_SwitchedMap))]
         private static class ClearShellClickOnMapSwitch
         {
@@ -1353,7 +1365,8 @@ namespace DeltaV
                     return;
                 }
                 IntVec3 mouseCell = UI.MouseMapPosition().ToIntVec3();
-                bool selectableHere = mouseCell.InBounds(current) && mouseCell.GetThingList(current).Any(ThingSelectionUtility.SelectableByMapClick);
+                bool selectableHere = !ShowingHullOnInterior(current) && mouseCell.InBounds(current)
+                    && mouseCell.GetThingList(current).Any(ThingSelectionUtility.SelectableByMapClick);
                 if (selectableHere)
                 {
                     return;

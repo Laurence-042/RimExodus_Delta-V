@@ -44,6 +44,7 @@ namespace DeltaV
         public static JobDef DeltaV_UseTradeTerminal;
         public static JobDef DeltaV_FleetPersonnelExit;
         public static JobDef DeltaV_MechDrillRoof;
+        public static ThingDef DeltaV_RoofBreach;
         public static IncidentDef DeltaV_MechBoarding;
         public static IncidentTargetTagDef DeltaV_BoardableShip;
 

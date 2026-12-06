@@ -94,6 +94,17 @@ namespace DeltaV
         private void QueueVisualContact(SpaceCollision.VisualContact contact) =>
             AddBounded(visualContacts, contact, 1024);
 
+        internal void DrillImpact(MapSpaceObject host, IntVec3 cell)
+        {
+            var roof = host.RoofMap;
+            FleckMaker.Static(cell, roof, FleckDefOf.ShotFlash, 0.48f);
+            if (roof != Current.Game.CurrentMap || DeltaVMod.CurrentSettings?.spaceImpactSound == false
+                || !WorldRendererUtility.DrawingMap) return;
+            var sound = SoundInfo.InMap(new TargetInfo(cell, roof));
+            sound.pitchFactor = 0.65f;
+            ThingDefOf.Steel.stuffProps.soundImpactBullet?.PlayOneShot(sound);
+        }
+
         private SpacePose AnchorPose(VisualAnchor anchor)
         {
             SpaceObject obj = universe.ObjectById(anchor.objectId);

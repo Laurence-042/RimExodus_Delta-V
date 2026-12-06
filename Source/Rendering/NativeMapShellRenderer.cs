@@ -8,7 +8,7 @@ namespace DeltaV
 {
     /// <summary>
     /// REF 原样地图帧入口。当前宿主始终以 identity 计划加入本帧，使 REF 冻结切焦前的
-    /// 原样 Map／物理相机契约；显示开关只决定是否再提交非聚焦源 Map。
+    /// 原样 Map／物理相机契约。主图始终绘制，舰顶内容叠在本舰壳面之上。
     /// </summary>
     internal static class NativeMapShellRenderer
     {
@@ -17,14 +17,6 @@ namespace DeltaV
         internal static void Configure()
         {
             MapRuntime.Current.Rendering.SetProvider(ProviderOwner, CollectViews);
-        }
-
-        internal static void NotifyModeChanged()
-        {
-            // 两种显示策略都仍使用 REF；这里只释放各路径的可重建渲染资源。
-            Current.Game?.GetComponent<UniverseManager>()?.ShellFrame.Clear();
-            MapRuntime.Current?.Rendering.Clear();
-            ShellRenderer.ClearRuntimeCaches();
         }
 
         private static void CollectViews(Map host, List<MapRenderPlan> output)
@@ -37,10 +29,12 @@ namespace DeltaV
             if (frame == null || Find.CameraDriver == null) return;
 
             CellRect displayView = Find.CameraDriver.CurrentViewRect.ExpandedBy(1);
-            output.Add(new MapRenderPlan(host, Matrix4x4.identity, displayView));
             var order = universe.ShellFrame;
             order.Build(universe, frame, host);
-            if (!order.Native) return;
+            if (frame is MapSpaceObject && !frame.DrawsAboveHostMap)
+                AddShipViews(order, frame, order.BackgroundCount, Matrix4x4.identity, displayView, output);
+            else
+                output.Add(new MapRenderPlan(host, Matrix4x4.identity, displayView));
 
             for (int i = 0; i < order.BackgroundCount; i++)
             {
@@ -53,9 +47,22 @@ namespace DeltaV
 
                 CellRect localView = ShellRenderer.TransformRectInverse(matrix, displayView).ExpandedBy(4);
                 if (!localView.Overlaps(CellRect.WholeMap(obj.map))) continue;
-                output.Add(new MapRenderPlan(obj.map, matrix, displayView,
-                    new MapRenderOptions { BackgroundOrder = i + 1 }));
+                AddShipViews(order, obj, i, matrix, displayView, output);
             }
+        }
+        internal static void AddShipViews(ShellRenderer.FrameOrder order, SpaceObject ship, int index,
+            Matrix4x4 matrix, CellRect displayView, List<MapRenderPlan> output)
+        {
+            Map main = ship.map;
+            // The ordinary host can keep engine ordering when nothing is drawn over it.
+            int mainOrder = main == order.Host && !order.Hulls ? 0 : ShellRenderer.FrameOrder.MainOrder(index);
+            output.Add(new MapRenderPlan(main, matrix, displayView,
+                new MapRenderOptions { BackgroundOrder = mainOrder }));
+            if (ship is MapSpaceObject { RoofMap: Map roof } && !roof.Disposed && (order.Hulls || roof == order.Host))
+                output.Add(new MapRenderPlan(roof, matrix, displayView, new MapRenderOptions
+                {
+                    BackgroundOrder = roof == order.Host ? 0 : ShellRenderer.FrameOrder.RoofOrder(index)
+                }));
         }
     }
 }
