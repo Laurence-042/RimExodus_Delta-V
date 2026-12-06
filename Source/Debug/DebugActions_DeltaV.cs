@@ -26,6 +26,18 @@ namespace DeltaV
             return Um().PrimaryPlayerShip();
         }
 
+        [DebugAction("Delta-V", "Mech boarding raid", allowedGameStates = AllowedGameStates.PlayingOnMap)]
+        private static void MechBoardingRaid()
+        {
+            Map map = Um().FrameOf(Find.CurrentMap)?.map;
+            if (map == null) return;
+            var def = DeltaVDefOf.DeltaV_MechBoarding;
+            var parms = StorytellerUtility.DefaultParmsNow(def.category, map);
+            parms.forced = true;
+            parms.points = Mathf.Max(800f, parms.points);
+            def.Worker.TryExecute(parms);
+        }
+
         /// <summary>最近的物化容器（非自身容器；物化 POI 图 = 普通容器，2026-09-25 起）。</summary>
         private static SpaceObject NearestMaterializedContainer()
         {

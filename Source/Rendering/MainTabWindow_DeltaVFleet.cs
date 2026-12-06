@@ -186,7 +186,7 @@ namespace DeltaV
             var hangars = universe.FleetDrones.HangarsOf(node.Subject).OrderBy(h => h.parent.thingIDNumber).ToList();
             float width = viewport.width - 16f;
             var hangarLabels = hangars.Select(h => h.parent.LabelCap + " " + h.parent.Position + "\n" + h.CompInspectStringExtra()).ToList();
-            Rect view = new Rect(0f, 0f, width, 720f + hangarLabels.Sum(label => Text.CalcHeight(label, width) + 8f));
+            Rect view = new Rect(0f, 0f, width, 780f + hangarLabels.Sum(label => Text.CalcHeight(label, width) + 8f));
             Widgets.BeginScrollView(viewport, ref detailScroll, view);
             float y = 0f;
             Text.Font = GameFont.Medium;
@@ -197,6 +197,22 @@ namespace DeltaV
                 ? "DeltaV_FleetRootNode".Translate()
                 : "DeltaV_FleetParentLine".Translate(service.Facts(node.Parent).Label));
             y += 30f;
+            bool promote = node.Command.promoteFirstChild;
+            Widgets.CheckboxLabeled(new Rect(0f, y, view.width, 28f),
+                "DeltaV_FleetPromoteChild".Translate(), ref promote, disabled: !editable);
+            if (promote != node.Command.promoteFirstChild)
+            {
+                node.Command.promoteFirstChild = promote;
+                node.Command.Touch();
+            }
+            y += 30f;
+            if (promote)
+            {
+                var first = service.InDisplayOrder(service.Children(node.Subject).Select(service.Node)).FirstOrDefault();
+                Widgets.Label(new Rect(0f, y, view.width, 26f),
+                    "DeltaV_FleetSuccessor".Translate(first.Facts.Label ?? "—"));
+                y += 30f;
+            }
             DrawEnumRow(ref y, view.width, "DeltaV_FleetFollowLayout".Translate(),
                 node.Command.followLayout, editable, value =>
                 {

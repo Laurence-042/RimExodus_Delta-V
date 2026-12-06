@@ -119,8 +119,11 @@ namespace DeltaV
         private void RefreshBehaviors()
         {
             bool Live(DriveSubject id) => facts.TryGetValue(id, out var node) && node.Editable;
-            foreach (DriveSubject id in behaviors.Keys.Where(id => !parents.ContainsKey(id)
-                || !Live(id)).ToList())
+            var subjects = new HashSet<DriveSubject>(parents.Keys.Where(Live));
+            foreach (var frame in universe.objects.OfType<MapSpaceObject>())
+                if (frame.PersonnelShip is { } pawn && pawn.FleetCommand.behavior != null && Live(pawn.Identity))
+                    subjects.Add(pawn.Identity);
+            foreach (DriveSubject id in behaviors.Keys.Where(id => !subjects.Contains(id)).ToList())
             {
                 if (!parents.ContainsKey(id) && Live(id)
                     && !universe.MapTransitions.IsActive)
@@ -128,9 +131,8 @@ namespace DeltaV
                 behaviors[id].Dispose();
                 behaviors.Remove(id);
             }
-            foreach (DriveSubject id in parents.Keys.ToList())
+            foreach (DriveSubject id in subjects)
             {
-                if (!Live(id)) continue;
                 ShipBase ship = ShipRegistry.ShipByIdentity(id);
                 if (!ship.IsValid) continue;
                 if (!behaviors.TryGetValue(id, out var runtime))
@@ -368,13 +370,26 @@ namespace DeltaV
             var lost = facts.TryGetValue(subject, out var indexed) ? indexed : Facts(subject);
             var survivors = lostState?.members?.Where(link => link?.Subject.key > 0)
                 .Select(link => link.Subject).Distinct().ToList() ?? new List<DriveSubject>();
-            return () => CompleteLoss(subject, formerParent, lost.Label, lost.Faction, lostState, survivors);
+            var succession = lostState?.promoteFirstChild == true;
+            var peers = succession ? InDisplayOrder(All.Where(n => n.Parent == formerParent
+                && n.Facts.Faction == lost.Faction)).Select(n => n.Subject).ToList() : null;
+            if (succession)
+                survivors = InDisplayOrder(survivors.Select(Node)).Select(n => n.Subject).ToList();
+            bool consumed = false;
+            return () =>
+            {
+                if (consumed) return;
+                consumed = true;
+                CompleteLoss(subject, formerParent, lost.Label, lost.Faction, lostState, survivors, peers);
+            };
         }
 
         private void CompleteLoss(DriveSubject subject, DriveSubject formerParent, string label,
-            Faction faction, FleetCommandState lostState, List<DriveSubject> children)
+            Faction faction, FleetCommandState lostState, List<DriveSubject> children, List<DriveSubject> peers)
         {
             using var batch = universe.FleetEvents.BeginBatch();
+            if (peers != null && TryPromote(subject, formerParent, faction, label, lostState, children, peers))
+                return;
             if (facts.TryGetValue(formerParent, out var parent)
                 && !EditMembers(parent, command => command.RemoveMember(subject))) return;
             if (children.Count > 0)
@@ -403,6 +418,71 @@ namespace DeltaV
                     DeltaVLog.Message(DeltaVLogModule.Fleet,
                         $"NPC fleet splice rejected after {subject}: {splice.Reason}");
             }
+        }
+
+        private bool TryPromote(DriveSubject lost, DriveSubject parent, Faction faction, string label,
+            FleetCommandState lostState, List<DriveSubject> childrenInOrder, List<DriveSubject> peers)
+        {
+            if (faction == null) return false;
+            var survivors = childrenInOrder.Where(id => Facts(id) is var f && f.Exists && f.Faction == faction
+                && (f.Representation == FleetSubjectRepresentation.Archived || ResolveLive(id).Exists)
+                && (!parents.TryGetValue(id, out var current) || current == lost)).ToList();
+            if (survivors.Count == 0) return false;
+            DriveSubject successor = survivors[0];
+            FleetSubjectFacts next = Facts(successor);
+            FleetSubjectFacts grandparent = Facts(parent);
+            if (parent.key > 0 && (!grandparent.Exists || grandparent.Faction != faction
+                || WouldCycle(parent, successor))) return false;
+            var transferred = survivors.Skip(1).ToList();
+            var ordered = InDisplayOrder(Children(successor).Select(Node)).Select(n => n.Subject)
+                .Concat(transferred).ToList();
+            // Stage the successor first. A second archived anchor can fail to write.
+            archivedOwners.TryGetValue(successor, out var archive);
+            string previousPayload = archive?.mapData;
+            var oldLinks = next.Command?.members?.ToList();
+            int oldRevision = next.Command?.revision ?? 0;
+            bool oldOption = next.Command?.promoteFirstChild == true;
+            if (!EditMembers(next, command =>
+            {
+                command.promoteFirstChild = true;
+                command.AddMembers(transferred);
+            })) return false;
+            if (parent.key > 0 && !EditMembers(grandparent, command =>
+            {
+                command.RemoveMember(lost);
+                command.AddMembers(new[] { successor });
+            }))
+            {
+                if (archive != null)
+                {
+                    archive.mapData = previousPayload;
+                    archive.fleetAnchors = null;
+                }
+                else
+                {
+                    next.Command.members = oldLinks;
+                    next.Command.promoteFirstChild = oldOption;
+                    next.Command.revision = oldRevision;
+                }
+                return false;
+            }
+            lostState.members?.Clear();
+            lostState.Touch();
+            universe.fleetDisplayRanks.Remove(DisplayKey(lost));
+            for (int i = 0; i < peers.Count; i++)
+                universe.fleetDisplayRanks[DisplayKey(peers[i] == lost ? successor : peers[i])] = i;
+            for (int i = 0; i < ordered.Count; i++)
+                universe.fleetDisplayRanks[DisplayKey(ordered[i])] = i;
+            RebuildAndValidate(lost);
+            var death = universe.FleetEvents.Publish(FleetEventKind.SubjectDestroyed, lost, parent,
+                value: survivors.Count, detail: label);
+            foreach (var child in survivors)
+            {
+                universe.FleetEvents.Publish(FleetEventKind.RelationChanged, child == successor ? parent : successor,
+                    child, detail: "succession", traceId: death.traceId, causeEventId: death.eventId);
+                universe.Controls.ReconcileOwner(child);
+            }
+            return true;
         }
 
         internal AcceptanceReport ResolveRecovery(FleetRecoveryProposal proposal, bool reconnect)
@@ -473,7 +553,7 @@ namespace DeltaV
         }
 
         private static bool Relevant(SpaceObject obj) => obj != null
-            && (obj.HasTag(SpaceObjectTag.Ship)
+            && (obj is MapSpaceObject { PersonnelPawn: not null } || obj.HasTag(SpaceObjectTag.Ship)
                 || obj is ArchivedSpaceObject);
 
         internal void RebuildAndValidate(DriveSubject omit = default)

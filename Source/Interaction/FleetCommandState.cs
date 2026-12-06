@@ -144,6 +144,7 @@ namespace DeltaV
         public FleetFollowLayout followLayout;
         public float followSpacing = 8f;
         public FleetFollowRankPreference followRankPreference;
+        public bool promoteFirstChild;
         public List<FleetMemberLink> members;
 
         public void Touch() => revision = revision == int.MaxValue ? 1 : revision + 1;
@@ -175,6 +176,7 @@ namespace DeltaV
             Scribe_Values.Look(ref sidePreference, "sidePreference", FleetSidePreference.Automatic);
             Scribe_Values.Look(ref followLayout, "followLayout", FleetFollowLayout.Wedge);
             Scribe_Values.Look(ref followSpacing, "followSpacing", 8f);
+            Scribe_Values.Look(ref promoteFirstChild, "promoteFirstChild");
             Scribe_Values.Look(ref followRankPreference, "followRankPreference",
                 FleetFollowRankPreference.Automatic);
             Scribe_Collections.Look(ref members, "members", LookMode.Deep);

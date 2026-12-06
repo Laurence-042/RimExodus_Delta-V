@@ -13,6 +13,42 @@ namespace DeltaV
             if (!ShipControlService.FleetSelected(ship)) return;
             FleetBehaviorConfig config = state.config;
             SpaceObject own = universe.FrameForShip(ship);
+            if (ship is PawnSpaceflightShip responder && responder.holder.Responding)
+            {
+                if (!ship.HasActiveRepresentation) return;
+                var order = responder.holder.boarding;
+                if (config.docking != FleetDockingMode.DockImmediately
+                    && config.hostileResponse == FleetHostileResponse.CoordinateWithLeader)
+                {
+                    order.phase = BoardingPhase.Approach;
+                    universe.Boarders.Decide(controller, responder, false);
+                    return;
+                }
+                if (order.phase != BoardingPhase.Maneuver)
+                {
+                    if (order.cell.IsValid) universe.HardDocking.Cancel(own);
+                    order.cell = IntVec3.Invalid;
+                    order.phase = BoardingPhase.Maneuver;
+                    if (ship.Combat.orderedTarget?.Target.Ship == order.Target)
+                        ship.Combat.orderedTarget = null;
+                    if (controller is NpcShipController npcResponder) npcResponder.SetCombatReady(false);
+                }
+            }
+            else if (ship is PawnSpaceflightShip mech && mech.holder.CanBoard)
+            {
+                bool withdrawing = config.docking == FleetDockingMode.DockImmediately
+                    || hostile && config.hostileResponse == FleetHostileResponse.Flee;
+                if (withdrawing && mech.holder.boarding != null) universe.Boarders.Cancel(mech.holder);
+                else if (!withdrawing && ship.HasActiveRepresentation)
+                {
+                    var assigned = threat;
+                    if (universe.FleetPlanner.TryGetFireCommand(ship.Identity, out var fire)
+                        && fire.Target.Kind == CombatTargetKind.Ship) assigned = fire.Target.Ship;
+                    bool engage = hostile && config.hostileResponse == FleetHostileResponse.CoordinateWithLeader
+                        && assigned.key > 0 && !assigned.personnel;
+                    if (universe.Boarders.Decide(controller, mech, engage, assigned)) return;
+                }
+            }
             if (!ship.HasActiveRepresentation || !ship.CanDriveIn(own))
             {
                 if (config.launch == FleetLaunchMode.LaunchImmediately) controller.RequestFleetLaunch(cause);

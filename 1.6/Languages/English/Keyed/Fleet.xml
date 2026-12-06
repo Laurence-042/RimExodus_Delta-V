@@ -174,4 +174,6 @@
   <DeltaV_DroneStateFlying>In flight</DeltaV_DroneStateFlying>
   <DeltaV_DroneStateReady>Ready</DeltaV_DroneStateReady>
   <DeltaV_DroneStateServicing>Servicing</DeltaV_DroneStateServicing>
+  <DeltaV_FleetPromoteChild>Promote the first member when this ship is destroyed</DeltaV_FleetPromoteChild>
+  <DeltaV_FleetSuccessor>First in succession: {0}</DeltaV_FleetSuccessor>
 </LanguageData>

@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Patch>
+  <Operation Class="PatchOperationConditional">
+    <xpath>Defs/ThingDef[defName="Mech_Lancer" or defName="Mech_Scyther"][not(modExtensions)]</xpath>
+    <match Class="PatchOperationAdd">
+      <xpath>Defs/ThingDef[defName="Mech_Lancer" or defName="Mech_Scyther"][not(modExtensions)]</xpath>
+      <value><modExtensions /></value>
+    </match>
+  </Operation>
+  <Operation Class="PatchOperationAdd">
+    <xpath>Defs/ThingDef[defName="Mech_Lancer" or defName="Mech_Scyther"]/modExtensions</xpath>
+    <value>
+      <li Class="DeltaV.DefModExtension_PawnSpaceflight"><thrust>800</thrust><canDrill>true</canDrill></li>
+    </value>
+  </Operation>
   <Operation Class="PatchOperationSequence">
     <operations>
       <li Class="PatchOperationFindMod">

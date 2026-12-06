@@ -17,6 +17,10 @@ namespace DeltaV
 
         public PawnSpaceflightShip Vessel => vessel ??= new PawnSpaceflightShip(this);
         internal Pawn Pawn => parent as Pawn;
+        internal MechBoardingOrder boarding;
+        internal bool CanBoard => Pawn?.def?.GetModExtension<DefModExtension_PawnSpaceflight>()?.canDrill == true;
+
+        internal bool Responding => boarding?.retaliation == true && boarding.phase != BoardingPhase.Roof;
 
         public override void PostPostMake()
         {
@@ -29,6 +33,9 @@ namespace DeltaV
         {
             base.PostExposeData();
             Vessel.ExposeShipData();
+            Scribe_Deep.Look(ref boarding, "mechBoarding");
+            if (Scribe.mode == LoadSaveMode.PostLoadInit && boarding != null)
+                Current.Game?.GetComponent<UniverseManager>()?.Boarders.Track(this);
         }
 
         public override void PostDestroy(DestroyMode mode, Map previousMap)
@@ -59,7 +66,8 @@ namespace DeltaV
         {
             foreach (ThingDef def in DefDatabase<ThingDef>.AllDefsListForReading)
             {
-                if (def?.race?.Humanlike != true || def.comps?.Any(c => c is CompProperties_PawnFleetCommand) == true)
+                if (def?.race == null || !def.race.Humanlike && def.GetModExtension<DefModExtension_PawnSpaceflight>() == null
+                    || def.comps?.Any(c => c is CompProperties_PawnFleetCommand) == true)
                     continue;
                 def.comps = def.comps == null ? new List<CompProperties>() : new List<CompProperties>(def.comps);
                 def.comps.Add(new CompProperties_PawnFleetCommand());

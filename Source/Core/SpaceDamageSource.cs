@@ -37,16 +37,16 @@ namespace DeltaV
 
     internal sealed class PlacedNativeDamageSourceRecord : IExposable
     {
-        internal Thing projectile;
+        internal Thing effect;
         internal int objectId, key;
         internal DriveSubjectKind kind;
 
         internal SpaceDamageSource Source => new SpaceDamageSource(new DriveSubject(objectId, key, kind));
 
         internal PlacedNativeDamageSourceRecord() { }
-        internal PlacedNativeDamageSourceRecord(Thing projectile, SpaceDamageSource source)
+        internal PlacedNativeDamageSourceRecord(Thing effect, SpaceDamageSource source)
         {
-            this.projectile = projectile;
+            this.effect = effect;
             objectId = source.Attacker.objectId;
             key = source.Attacker.key;
             kind = source.Attacker.kind;
@@ -54,7 +54,7 @@ namespace DeltaV
 
         public void ExposeData()
         {
-            Scribe_References.Look(ref projectile, "projectile");
+            Scribe_References.Look(ref effect, "effect");
             Scribe_Values.Look(ref objectId, "objectId", 0);
             Scribe_Values.Look(ref key, "key", 0);
             Scribe_Values.Look(ref kind, "kind", DriveSubjectKind.Foundation);
@@ -67,6 +67,42 @@ namespace DeltaV
         private readonly Dictionary<Thing, PlacedNativeDamageSourceRecord> native =
             new Dictionary<Thing, PlacedNativeDamageSourceRecord>();
         private readonly Stack<SpaceDamageSource> scopes = new Stack<SpaceDamageSource>();
+        private PawnHit currentHit;
+
+        // HearClamor runs before armor and death are resolved. Bind its listeners to this
+        // particular TakeDamage call, including when another explosion interrupts it.
+        internal sealed class PawnHit
+        {
+            internal SpaceDamageAttributionService owner;
+            internal PawnHit previous;
+            internal Pawn victim;
+            internal SpaceDamageSource source;
+            internal readonly HashSet<CompPawnFleetCommand> responders = new();
+        }
+
+        internal PawnHit BeginPawnHit(Pawn victim, SpaceDamageSource source)
+        {
+            var hit = new PawnHit { owner = this, previous = currentHit, victim = victim, source = source };
+            currentHit = hit;
+            AddResponder(victim, victim);
+            return hit;
+        }
+
+        internal void AddResponder(Pawn victim, Pawn listener)
+        {
+            if (currentHit != null && currentHit.victim == victim && listener.Faction == victim.Faction
+                && listener.TryGetComp<CompPawnFleetCommand>() is { CanBoard: true } member)
+                currentHit.responders.Add(member);
+        }
+
+        internal void FinishPawnHit(PawnHit hit, float dealt)
+        {
+            currentHit = hit.previous;
+            if (dealt <= 0f) return;
+            var universe = Current.Game?.GetComponent<UniverseManager>();
+            foreach (var member in hit.responders)
+                universe?.Boarders.React(member, hit.source.Attacker);
+        }
         private static int trackedNativeCount;
 
         internal static bool HasTrackedNativeProjectiles => trackedNativeCount > 0;
@@ -81,10 +117,10 @@ namespace DeltaV
         internal void Resume()
         {
             native.Clear();
-            persistent.RemoveAll(record => record?.projectile == null || record.projectile.Destroyed
+            persistent.RemoveAll(record => record?.effect == null || record.effect.Destroyed
                 || !record.Source.IsValid);
             foreach (PlacedNativeDamageSourceRecord record in persistent)
-                native[record.projectile] = record;
+                native[record.effect] = record;
             trackedNativeCount = native.Count;
         }
 
@@ -140,6 +176,7 @@ namespace DeltaV
         internal void ResetRuntime()
         {
             scopes.Clear();
+            currentHit = null;
             native.Clear();
             trackedNativeCount = 0;
         }

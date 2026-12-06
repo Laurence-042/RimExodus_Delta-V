@@ -7,4 +7,11 @@
     <playerInterruptible>true</playerInterruptible>
     <checkOverrideOnDamage>Always</checkOverrideOnDamage>
   </JobDef>
+  <JobDef>
+    <defName>DeltaV_MechDrillRoof</defName>
+    <driverClass>DeltaV.JobDriver_MechDrillRoof</driverClass>
+    <reportString>drilling through the ship roof</reportString>
+    <casualInterruptible>false</casualInterruptible>
+    <checkOverrideOnDamage>Never</checkOverrideOnDamage>
+  </JobDef>
 </Defs>

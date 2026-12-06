@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <IncidentTargetTagDef><defName>DeltaV_BoardableShip</defName></IncidentTargetTagDef>
+  <IncidentDef>
+    <defName>DeltaV_MechBoarding</defName>
+    <label>mech boarding raid</label>
+    <workerClass>DeltaV.IncidentWorker_MechBoarding</workerClass>
+    <category>ThreatBig</category>
+    <targetTags><li>DeltaV_BoardableShip</li></targetTags>
+    <baseChance>2</baseChance>
+    <minRefireDays>5</minRefireDays>
+    <letterDef>ThreatBig</letterDef>
+    <letterLabel>Mechanoid boarders</letterLabel>
+    <letterText>{COUNT} mechanoids are approaching {SHIP}. They will land on the roof and drill into the hull.</letterText>
+    <modExtensions>
+      <li Class="DeltaV.MechBoardingRaidSettings">
+        <raiders><li>Mech_Scyther</li><li>Mech_Lancer</li></raiders>
+        <maxMembers>4</maxMembers>
+      </li>
+    </modExtensions>
+  </IncidentDef>
+</Defs>

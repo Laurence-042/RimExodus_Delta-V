@@ -557,6 +557,80 @@ internal static partial class Program
         finally { scope.Dispose(); }
         Check(!SpaceDamageSource.TryGetCurrent(new DamageInfo(DamageDefOf.Bullet, 1f), out _),
             "ship damage attribution is scoped to the real damage call stack");
+        var map = TestMap(78200);
+        var wave = new Explosion { def = TestBuildingDef("fixtureWave"), thingIDNumber = 78201,
+            projectile = TestBuildingDef("fixtureShell"), damType = new DamageDef { workerClass = typeof(ObserveWaveDamage) } };
+        Set(typeof(Thing), wave, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+        var sibling = new Explosion { def = wave.def, thingIDNumber = 78202, projectile = wave.projectile, damType = wave.damType };
+        Set(typeof(Thing), sibling, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+        var second = new SpaceDamageSource(new DriveSubject(771, 773));
+        var start = AccessTools.Method(typeof(Patch_SpaceExplosionStart), "Prefix");
+        using (universe.DamageSources.Enter(expected)) start.Invoke(null, new object[] { wave });
+        using (universe.DamageSources.Enter(second)) start.Invoke(null, new object[] { sibling });
+        var patch = new Harmony("DeltaV.Regression.DelayedWave");
+        try
+        {
+            patch.CreateClassProcessor(typeof(Patch_SpaceExplosionAffectCell)).Patch();
+            var affect = AccessTools.Method(typeof(Explosion), "AffectCell");
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 2);
+            affect.Invoke(sibling, new object[] { IntVec3.Zero });
+            Check(waveObserved.Attacker == second.Attacker, "a later cell of a second ship's explosion reads that ship");
+            var records = (List<PlacedNativeDamageSourceRecord>)AccessTools.Field(typeof(UniverseManager),
+                "placedNativeDamageSources").GetValue(universe);
+            var path = System.IO.Path.Combine(RegressionCaseRunner.DirectoryForCase, "explosion-sources.xml");
+            Scribe.saver.InitSaving(path, "waves");
+            Scribe_Collections.Look(ref records, "sources", LookMode.Deep);
+            Scribe.saver.FinalizeSaving();
+            records = null;
+            Scribe.loader.InitLoading(path);
+            Scribe_Collections.Look(ref records, "sources", LookMode.Deep);
+            var directory = (LoadedObjectDirectory)AccessTools.Field(typeof(CrossRefHandler), "loadedObjectDirectory")
+                .GetValue(Scribe.loader.crossRefs);
+            directory.RegisterLoaded(wave);
+            directory.RegisterLoaded(sibling);
+            Scribe.loader.FinalizeLoading();
+            AccessTools.Field(typeof(UniverseManager), "placedNativeDamageSources").SetValue(universe, records);
+            AccessTools.Field(typeof(UniverseManager), "damageSources").SetValue(universe, null);
+            _ = universe.DamageSources;
+            affect.Invoke(wave, new object[] { IntVec3.Zero });
+            Check(waveObserved.Attacker == expected.Attacker && !universe.DamageSources.TryGetCurrent(out _),
+                "the original explosion keeps its own source through Scribe and restores the surrounding scope");
+            AccessTools.Method(typeof(Patch_SpaceExplosionDeSpawn), "Postfix").Invoke(null, new object[] { wave });
+            affect.Invoke(wave, new object[] { IntVec3.Zero });
+            Check(!waveObserved.IsValid && records.Count == 1 && records[0].effect == sibling,
+                "explosion removal clears only that explosion's association");
+        }
+        finally { patch.UnpatchAll(patch.Id); Scribe.ForceStop(); }
+    }
+
+    static SpaceDamageSource waveObserved;
+    sealed class ObserveWaveDamage : DamageWorker
+    {
+        public override void ExplosionAffectCell(Explosion explosion, IntVec3 c, List<Thing> damagedThings,
+            List<Thing> ignoredThings, bool canThrowMotes)
+            => SpaceDamageSource.TryGetCurrent(new DamageInfo(DamageDefOf.Bomb, 1f), out waveObserved);
+    }
+
+    static void CheckApparelThrustRefresh(Pawn pawn)
+    {
+        pawn.def.modExtensions.Clear();
+        pawn.apparel = new Pawn_ApparelTracker(pawn);
+        BodyPartGroupDefOf.Torso ??= new BodyPartGroupDef { defName = "Torso" };
+        StatDefOf.VacuumResistance ??= new StatDef { defName = "VacuumResistance" };
+        var suit = new Apparel { thingIDNumber = 78601, def = (ThingDef)Raw(typeof(ThingDef)) };
+        suit.def.apparel = new ApparelProperties { bodyPartGroups = new List<BodyPartGroupDef> { BodyPartGroupDefOf.Torso } };
+        suit.def.equippedStatOffsets = new List<StatModifier> { new StatModifier { stat = StatDefOf.VacuumResistance, value = 1f } };
+        pawn.apparel.WornApparel.Add(suit);
+        Check(PawnSpaceflightSnapshot.TryCreate(pawn, out var snapshot, out _), "worn vacuum suit supplies personnel propulsion");
+        var report = new ShipPhysics.MassReport(snapshot.CreateThrusters(pawn).ToList());
+        pawn.apparel.WornApparel.Remove(suit);
+        ShipPhysics.RefreshOperational(report);
+        Check(report.thrusters.Count == 4 && report.thrusters.All(t => !t.operational) && !snapshot.CanMove(pawn),
+            "taking the suit off disables every thruster in the existing report");
+        pawn.apparel.WornApparel.Add(suit);
+        ShipPhysics.RefreshOperational(report);
+        Check(snapshot.CanMove(pawn) && report.thrusters.All(t => t.operational && t.personnelSource == suit),
+            "wearing the same suit again restores only its recorded propulsion");
     }
 
     static void CheckPawnSpaceflight(UniverseManager universe)

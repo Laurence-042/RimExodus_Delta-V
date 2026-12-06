@@ -125,6 +125,7 @@ internal readonly struct HeadingPanelAction
         internal void FollowLeaderDock(FleetEventEnvelope signal)
         {
             ShipBase ship = Runtime.Vessel;
+            if (ship is PawnSpaceflightShip mech && mech.holder.boarding != null) return;
             SpaceObject destination = universe.ObjectById(signal.targetObjectId) ?? signal.target.Resolve(universe);
             if (destination == null) return;
             if (!ship.CanDriveIn(universe.FrameOf(ship.Map)) || !ship.HasActiveRepresentation)
@@ -397,7 +398,12 @@ internal readonly struct HeadingPanelAction
             if (universe.HardDocking.IsActive(frame))
             {
                 beforeGroups.Add(new PilotPanelAction(executor.CancelLabelKey.Translate(),
-                    () => universe.HardDocking.Cancel(frame), executor.CancelTipKey.Translate()));
+                    () =>
+                    {
+                        if (ship is PawnSpaceflightShip mech && mech.holder.boarding != null)
+                            universe.Boarders.Cancel(mech.holder);
+                        else universe.HardDocking.Cancel(frame);
+                    }, executor.CancelTipKey.Translate()));
             }
         }
 
@@ -427,6 +433,8 @@ internal readonly struct HeadingPanelAction
         {
             SpaceObject own = universe.FrameOf(ship.Map);
             if (own == null || universe.MapStates.IsFrozen(ship.Map)) return;
+            if (ship is PawnSpaceflightShip mech && !ManualControl
+                && universe.Boarders.Decide(this, mech, AutoTask == PlayerAutoTaskKind.Combat)) return;
             if (ship.Combat?.weaponsArmed != true)
             {
                 universe.FleetPlanner.ClearLeader(OwnerId);
@@ -794,6 +802,9 @@ internal readonly struct HeadingPanelAction
         /// <summary>玩家控制权读取当前主台／shuttle 艇体派系；God Mode 允许接管。</summary>
         public bool CanPlayerControl(ShipBase ship)
         {
+            if (ship is PawnSpaceflightShip mech && mech.pawn?.IsColonyMech == true && !DebugSettings.godMode)
+                return mech.pawn.Spawned && MechanitorUtility.CanDraftMech(mech.pawn).Accepted
+                    && MechanitorUtility.InMechanitorCommandRange(mech.pawn, mech.pawn.Position);
             return ship?.IsValid == true && (ship.PlayerMayOperate || DebugSettings.godMode);
         }
 

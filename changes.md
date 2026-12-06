@@ -60,6 +60,9 @@ This file records player-visible changes in released versions and the near-term 
 
 - 支持在驾驶中切换舰内与舰顶。登顶人员和物品随脚下的船体对接、旋转和拆分。Switch between the interior and roof while piloting. Crew and items on the roof follow their hull section during docking, rotation, and separation.
 
+- 机械体袭击者可编队登顶，钻穿船壳进入舱内。舰炮击伤守卫时，听到警报的同阵营机械体各自出舱，按本机预设追击实际开火者。舰队可指定第一艘直属子舰在主舰被毁后接任。
+  Raiding mechs can board in formation and drill through the roof. When ship fire wounds a guard, allied mechs that hear the alarm launch independently and respond to the firing vessel according to their own orders. A fleet can promote its first direct subordinate when its leader is destroyed.
+
 #### 用户反馈解决 / User feedback resolved
 
 - 修复在舰内或舰顶点击另一艘船露出的船壳无法切图的问题。点击后相机对准被点中的位置，按住鼠标期间切层或切图会取消这次点选。

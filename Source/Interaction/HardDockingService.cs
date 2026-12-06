@@ -221,6 +221,14 @@ namespace DeltaV
                 ship.FleetCommand.FactsForCurrentNode());
         }
 
+        internal bool EngageRoof(PawnSpaceflightShip ship, ShipBase target, IntVec3 cell)
+        {
+            if (!MechBoardingController.ValidLanding(ship.holder, target.Map, cell)) return false;
+            var site = new PersonnelLandingSite(target.Map, cell, PersonnelAccessKind.RoofDeck);
+            return Engage(ship, CombatTarget.ForShip(target.Identity), false,
+                new HardDockingDestination(cell, site, HardDockingCompletion.Arrival));
+        }
+
         internal bool ResumeFleetOrder(ShipBase ship)
         {
             FleetNodeFacts facts = ship.FleetCommand.nodeFacts;
@@ -314,8 +322,9 @@ namespace DeltaV
             }
             if (operation.completion == HardDockingCompletion.Arrival)
                 executor.NotifyHardDockingActive(true);
-            Messages.Message("DeltaV_HardDockEngaged".Translate(resolved.Container.label),
-                MessageTypeDefOf.NeutralEvent, false);
+            if (vessel is not PawnSpaceflightShip mech || mech.holder.boarding == null)
+                Messages.Message("DeltaV_HardDockEngaged".Translate(resolved.Container.label),
+                    MessageTypeDefOf.NeutralEvent, false);
             return true;
         }
 

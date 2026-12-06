@@ -77,11 +77,16 @@ namespace DeltaV
                         owner[name] ?? (XmlElement)owner.AppendChild(document.CreateElement(name));
                     var command = Element(thing, "fleetCommand");
                     var revision = Element(command, "revision");
-                    var state = new FleetCommandState { members = ReadMembers(command) };
+                    var state = new FleetCommandState { members = ReadMembers(command),
+                        promoteFirstChild = bool.TryParse(command["promoteFirstChild"]?.InnerText, out bool promote) && promote };
                     if (revision.HasChildNodes) state.revision = XmlConvert.ToInt32(revision.InnerText);
                     edit(state);
                     command.RemoveAttribute("IsNull");
                     revision.InnerText = XmlConvert.ToString(state.revision);
+                    if (state.promoteFirstChild)
+                        Element(command, "promoteFirstChild").InnerText = "true";
+                    else if (command["promoteFirstChild"] is XmlElement succession)
+                        command.RemoveChild(succession);
                     var links = Element(command, "members");
                     links.RemoveAll();
                     using var writer = links.CreateNavigator().AppendChild();

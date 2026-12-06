@@ -318,6 +318,27 @@ internal static partial class Program
         finally { harmony.UnpatchAll(harmony.Id); }
     }
 
+    static void CheckFleetSuccession(UniverseManager universe)
+    {
+        var (root, firstAdded, selected) = FleetTreeShips(universe, FleetEnemy);
+        var fleet = universe.Fleets;
+        Check(fleet.Attach(FleetEnemy, root.Identity, firstAdded.Identity).Accepted
+            && fleet.Attach(FleetEnemy, root.Identity, selected.Identity).Accepted
+            && fleet.Drop(FleetEnemy, selected.Identity, firstAdded.Identity, TreePlacement.Before).Accepted,
+            "the second member is moved first in the displayed order");
+        root.FleetCommand.promoteFirstChild = true;
+        var loss = fleet.CaptureLoss(root.Identity, root.FleetCommand);
+        loss();
+        loss();
+        Check(!fleet.TryGetParent(selected.Identity, out _)
+            && fleet.TryGetParent(firstAdded.Identity, out var owner) && owner == selected.Identity
+            && selected.FleetCommand.promoteFirstChild && fleet.Recoveries.Count == 0,
+            "the selected successor takes over once, inherits succession and receives surviving siblings");
+        fleet.NotifyPermanentlyDestroyed(selected.Identity, selected.FleetCommand);
+        Check(!fleet.TryGetParent(firstAdded.Identity, out _) && firstAdded.FleetCommand.promoteFirstChild,
+            "a second root loss promotes the remaining ship");
+    }
+
     static void CheckNpcFleetRecovery(UniverseManager universe)
     {
         var other = FleetEnemy;

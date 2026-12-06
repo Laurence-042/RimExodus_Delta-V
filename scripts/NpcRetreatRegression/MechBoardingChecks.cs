@@ -1,0 +1,429 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeltaV;
+using HarmonyLib;
+using RimWorld;
+using RimWorld.Planet;
+using Verse;
+using Verse.AI;
+using Verse.AI.Group;
+
+internal static partial class Program
+{
+    static List<Pawn> boardingGuards;
+    static Dictionary<Pawn, Job> exitJobs;
+    static bool BoarderRoster(ref List<Pawn> __result) { __result = boardingGuards; return false; }
+    static bool BoarderMobile(ref bool __result) { __result = true; return false; }
+    static bool RecordExitJob(Pawn ___pawn, Job newJob)
+    {
+        exitJobs[___pawn] = newJob;
+        return false;
+    }
+    static bool NoVacuumDamage(ref bool __result) { __result = false; return false; }
+    static Region alarmRoom;
+    static Action duringBoarderHit;
+    static bool BoarderRegion(ref Region __result) { __result = alarmRoom; return false; }
+    static bool BoarderHearing(ref float __result) { __result = 1f; return false; }
+    static bool BoarderTestDamage(Thing __instance, DamageInfo dinfo, ref DamageWorker.DamageResult __result)
+    {
+        GenClamor.DoClamor(__instance, 18f, ClamorDefOf.Harm);
+        var during = duringBoarderHit;
+        duringBoarderHit = null;
+        during?.Invoke();
+        __result = new DamageWorker.DamageResult { totalDamageDealt = dinfo.Amount };
+        return false;
+    }
+
+    static bool WriteBoarderRoof(Map ___map, RoofDef[] ___roofGrid, IntVec3 c, RoofDef def)
+    {
+        ___roofGrid[___map.cellIndices.CellToIndex(c)] = def;
+        return false;
+    }
+
+    static bool BoarderLord(Faction faction, LordJob lordJob, Map map, IEnumerable<Pawn> startingPawns)
+    {
+        Check(lordJob is LordJob_AssaultColony && faction == FleetEnemy && startingPawns.Single().Map == map,
+            "the invader joins a hostile assault on its actual destination map");
+        return false;
+    }
+
+    static bool BoarderVerb(ref Verb __result)
+    {
+        __result = new Verb_Shoot { verbProps = new VerbProperties { verbClass = typeof(Verb_Shoot) } };
+        return false;
+    }
+
+    static int generatedBoarders;
+    static bool GenerateBoarder(PawnKindDef kindDef, Faction faction, ref Pawn __result)
+    {
+        var pawn = (Pawn)Raw(typeof(Pawn));
+        pawn.def = kindDef.race;
+        pawn.kindDef = kindDef;
+        pawn.thingIDNumber = 78500 + generatedBoarders++;
+        pawn.stackCount = 1;
+        pawn.Name = new NameSingle("Boarder" + generatedBoarders);
+        pawn.health = new Pawn_HealthTracker(pawn);
+        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)-1);
+        Set(typeof(Thing), pawn, "factionInt", faction);
+        Set(typeof(ThingWithComps), pawn, "comps", new List<ThingComp> { new CompPawnFleetCommand { parent = pawn } });
+        __result = pawn;
+        return false;
+    }
+
+    static void CheckBoarderBreach(UniverseManager universe)
+    {
+        using var odyssey = new FixtureOdyssey();
+        Current.Game.uniqueIDsManager ??= new UniqueIDsManager();
+        WorldObjectDefOf.Gravship ??= new WorldObjectDef();
+        var host = FleetMap(universe, 78400);
+        Map main = host.map, roof = TestMap(78401);
+        host.SetRoofMap(roof);
+        roof.storyState = new StoryState(roof);
+        roof.autoSlaughterManager = new AutoSlaughterManager(roof);
+        roof.zoneManager = new ZoneManager(roof);
+        roof.areaManager = new AreaManager(roof);
+        roof.storageGroups = new StorageGroupManager(roof);
+        main.lordManager = new LordManager(main);
+        main.roofGrid = new RoofGrid(main);
+        var ship = AddTestConsole(main, Faction.OfPlayer, 78402).Vessel;
+        var deck = FixtureFoundation("boarderDeck");
+        var hullRoof = new RoofDef { defName = "boarderRoof" };
+        var first = new IntVec3(1, 0, 1);
+        var second = new IntVec3(4, 0, 1);
+        SetFixtureFoundation(main, ship.Anchor.Position, deck, ship.Identity.key);
+        var roofs = (RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid").GetValue(main.roofGrid);
+        for (int x = first.x; x <= second.x; x++)
+        {
+            var cell = new IntVec3(x, 0, 1);
+            SetFixtureFoundation(main, cell, deck, ship.Identity.key);
+            roofs[main.cellIndices.CellToIndex(cell)] = hullRoof;
+        }
+        ShipStructureChanges.Notify(main);
+        JobDefOf.AttackStatic ??= new JobDef { defName = "AttackStatic" };
+        JobDefOf.AttackMelee ??= new JobDef { defName = "AttackMelee" };
+        DeltaVDefOf.DeltaV_MechDrillRoof = new JobDef { defName = "DeltaV_MechDrillRoof", driverClass = typeof(JobDriver_MechDrillRoof) };
+        var group = new List<CompPawnFleetCommand>();
+        foreach (var cell in new[] { first, second })
+        {
+            var pawn = RoofFixturePawn(roof, cell, 78410 + group.Count);
+            pawn.kindDef = new PawnKindDef { race = pawn.def };
+            pawn.mindState = new Pawn_MindState(pawn);
+            pawn.health = new Pawn_HealthTracker(pawn);
+            pawn.jobs = new Pawn_JobTracker(pawn);
+            pawn.def.modExtensions = new List<DefModExtension> { new DefModExtension_PawnSpaceflight { canDrill = true } };
+            Set(typeof(Thing), pawn, "factionInt", FleetEnemy);
+            var comp = pawn.TryGetComp<CompPawnFleetCommand>();
+            comp.boarding = new MechBoardingOrder { shipKey = ship.Identity.key, shipKind = ship.Identity.kind,
+                phase = BoardingPhase.Approach, cell = cell };
+            universe.Boarders.Track(comp);
+            group.Add(comp);
+        }
+        var hooks = new Harmony("DeltaV.Regression.BoarderBreach");
+        exitJobs = new Dictionary<Pawn, Job>();
+        try
+        {
+            void Patch(System.Reflection.MethodBase method, string prefix) =>
+                hooks.Patch(method, prefix: new HarmonyMethod(typeof(Program), prefix));
+            Patch(AccessTools.Method(typeof(GenGrid), nameof(GenGrid.Walkable), new[] { typeof(IntVec3), typeof(Map) }), nameof(PawnSpaceflightWalkable));
+            Patch(AccessTools.Method(typeof(ReservationUtility), nameof(ReservationUtility.CanReserveAndReach),
+                new[] { typeof(Pawn), typeof(LocalTargetInfo), typeof(PathEndMode), typeof(Danger),
+                    typeof(int), typeof(int), typeof(ReservationLayerDef), typeof(bool) }), nameof(BoarderMobile));
+            Patch(AccessTools.Method(typeof(Pawn_JobTracker), nameof(Pawn_JobTracker.StartJob)), nameof(RecordExitJob));
+            Patch(AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof)), nameof(WriteBoarderRoof));
+            Patch(AccessTools.Method(typeof(GravshipInterop), "StripDomain"), nameof(RoofFixtureStrip));
+            Patch(AccessTools.Method(typeof(GravshipInterop), "PlaceIntoMap"), nameof(RoofFixturePlaceManifest));
+            Patch(AccessTools.Method(typeof(LordMaker), nameof(LordMaker.MakeNewLord)), nameof(BoarderLord));
+            Patch(AccessTools.Method(typeof(Pawn), nameof(Pawn.TryGetAttackVerb)), nameof(BoarderVerb));
+            var kind = new PawnKindDef { race = group[0].Pawn.def, combatPower = 100 };
+            var worker = new IncidentWorker_MechBoarding { def = new IncidentDef { modExtensions = new List<DefModExtension> {
+                new MechBoardingRaidSettings { raiders = new List<PawnKindDef> { kind } } } } };
+            Set(Find.FactionManager, "ofMechanoids", FleetEnemy);
+            var threats = AccessTools.Field(typeof(Faction), "predatorThreats");
+            foreach (var faction in new[] { FleetEnemy, Faction.OfPlayer })
+                threats.SetValue(faction, Activator.CreateInstance(threats.FieldType));
+            DeltaVMod.CurrentSettings.loadedMapLimit = 12;
+            bool CanRaid(Map map, float points) => (bool)Call(worker, "CanFireNowSub", new IncidentParms { target = map, points = points });
+            Check(CanRaid(main, 200) && !CanRaid(main, 199) && !CanRaid(roof, 900),
+                "the actual incident worker admits the interior once and requires two affordable boarders");
+            DeltaVMod.CurrentSettings.loadedMapLimit = Find.Maps.Count + 1;
+            Check(!CanRaid(main, 900), "the raid respects the available map slots even at high threat points");
+            DeltaVMod.CurrentSettings.loadedMapLimit = 12;
+            foreach (var comp in group)
+            {
+                Check(MechBoardingController.ValidLanding(comp, main, comp.Pawn.Position), "arrival checks the target ship's roof");
+                universe.Boarders.Landed(comp);
+            }
+            var left = group[0].Pawn;
+            var right = group[1].Pawn;
+            var otherJob = exitJobs[right];
+            Check(exitJobs[left].targetA.Cell == first && otherJob.targetA.Cell == second
+                && exitJobs.Values.All(job => job.def == DeltaVDefOf.DeltaV_MechDrillRoof), "landed mechs drill at distinct work cells");
+            var leftDriver = new JobDriver_MechDrillRoof { pawn = left, job = exitJobs[left] };
+            var rightDriver = new JobDriver_MechDrillRoof { pawn = right, job = otherJob };
+            var defender = RoofFixturePawn(roof, first + IntVec3.South, 78420);
+            defender.kindDef = new PawnKindDef { race = defender.def };
+            defender.mindState = new Pawn_MindState(defender);
+            Set(typeof(Thing), defender, "factionInt", Faction.OfPlayer);
+            defender.health = new Pawn_HealthTracker(defender);
+            leftDriver.Notify_DamageTaken(new DamageInfo(DamageDefOf.Bullet, 1f, instigator: defender));
+            Check(exitJobs[left].def == JobDefOf.AttackStatic && exitJobs[left].targetA.Thing == defender
+                && exitJobs[right] == otherJob, "only the hit driller targets its attacker");
+            var toils = ((IEnumerable<Toil>)Call(rightDriver, "MakeNewToils")).ToList();
+            Check(toils[1].defaultDuration == 600, "the native drilling toil uses the configured game-tick duration");
+            string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "boarding-order.xml");
+            var restored = new MechBoardingOrder();
+            try
+            {
+                Scribe.saver.InitSaving(path, "boarding-order");
+                group[1].boarding.ExposeData();
+                Scribe.saver.FinalizeSaving();
+                Scribe.loader.InitLoading(path);
+                restored.ExposeData();
+                Scribe.loader.FinalizeLoading();
+            }
+            finally { Scribe.ForceStop(); }
+            Check(restored.phase == BoardingPhase.Roof && restored.cell == second && restored.Target == ship.Identity,
+                "saving during drilling preserves the target ship, layer phase and work cell");
+            group[1].boarding = restored;
+            toils.Last().initAction();
+            Check(main.roofGrid.RoofAt(second) == null && SubstructureOwnership.HasFoundation(main, second)
+                && main.roofGrid.RoofAt(first) == hullRoof && right.Map == roof, "the finishing job removes only its roof before settlement");
+            Call(universe.ShipLayers, "Settle", host, roof, second);
+            Check(right.Map == main && right.Position == second && group[1].boarding == null
+                && left.Map == roof && group[0].boarding.phase == BoardingPhase.Roof, "only the driller over the breach falls into its matching interior cell");
+            // Replace random pawn generation and the native global roster. The worker itself
+            // must capture two real pawn payloads outside the ship and register a single fleet.
+            boardingGuards = new List<Pawn>();
+            Patch(AccessTools.PropertyGetter(typeof(PawnsFinder), nameof(PawnsFinder.AllMaps)), nameof(BoarderRoster));
+            Patch(AccessTools.Method(typeof(PawnGenerator), nameof(PawnGenerator.GeneratePawn),
+                new[] { typeof(PawnKindDef), typeof(Faction), typeof(PlanetTile?) }), nameof(GenerateBoarder));
+            var parms = new IncidentParms { target = main, points = 200, silent = true };
+            Check((bool)Call(worker, "TryExecuteWorker", parms), "the incident creates a two-mech boarding wave");
+            var outside = universe.objects.Where(o => o.Payload?.Entity is Pawn).ToList();
+            var launched = outside.Select(o => ((Pawn)o.Payload.Entity).TryGetComp<CompPawnFleetCommand>()).ToList();
+            Check(launched.Count == 2 && launched.All(m => !m.Pawn.Spawned && m.boarding.Target == ship.Identity)
+                && outside.All(o => OrbitSphere.ArcCells(o.pose.position, host.pose.position) > 30f)
+                && universe.Fleets.RootOf(launched[1].Vessel.Identity) == launched[0].Vessel.Identity,
+                "spawned wave has one fleet, two distinct external payloads and the selected ship as target");
+        }
+        finally { hooks.UnpatchAll(hooks.Id); exitJobs = null; boardingGuards = null; }
+    }
+
+    static void CheckBoarderRetaliation(UniverseManager universe)
+    {
+        using var odyssey = new FixtureOdyssey();
+        Current.Game.uniqueIDsManager ??= new UniqueIDsManager();
+        var port = FleetMap(universe, 78300);
+        var fireMap = FleetMap(universe, 78301);
+        var split = FleetMap(universe, 78302);
+        var escort = AddTestConsole(fireMap.map, Faction.OfPlayer, 78303);
+        var shooter = AddTestConsole(fireMap.map, Faction.OfPlayer, 78304);
+        ShipStructureChanges.Notify(fireMap.map);
+        var foundation = FixtureFoundation("boarderFoundation");
+        var stand = new IntVec3(2, 0, 2);
+        var second = stand + IntVec3.East;
+        port.map.roofGrid = new RoofGrid(port.map);
+        SetFixtureFoundation(port.map, stand, foundation, 78305);
+        SetFixtureFoundation(port.map, second, foundation, 78305);
+        boardingGuards = new List<Pawn>();
+        exitJobs = new Dictionary<Pawn, Job>();
+        var harmony = new Harmony("DeltaV.Regression.BoarderRetaliation");
+        try
+        {
+            // Keep vanilla clamor traversal, the production damage hooks and real launch job creation.
+            void Patch(System.Reflection.MethodBase method, string prefix) =>
+                harmony.Patch(method, prefix: new HarmonyMethod(typeof(Program), prefix));
+            Patch(AccessTools.PropertyGetter(typeof(DeltaVResourceCatalog), nameof(DeltaVResourceCatalog.ModRootDirectory)),
+                nameof(UseOfflineModRoot));
+            Patch(AccessTools.PropertyGetter(typeof(PawnsFinder), nameof(PawnsFinder.AllMaps)), nameof(BoarderRoster));
+            Patch(AccessTools.Method(typeof(PawnCapacitiesHandler), nameof(PawnCapacitiesHandler.CapableOf)), nameof(BoarderMobile));
+            Patch(AccessTools.Method(typeof(GenGrid), nameof(GenGrid.Walkable), new[] { typeof(IntVec3), typeof(Map) }), nameof(PawnSpaceflightWalkable));
+            Patch(AccessTools.PropertyGetter(typeof(Pawn), nameof(Pawn.HarmedByVacuum)), nameof(NoVacuumDamage));
+            Patch(AccessTools.Method(typeof(Pawn_JobTracker), nameof(Pawn_JobTracker.StartJob)), nameof(RecordExitJob));
+            PawnCapacityDefOf.Moving ??= new PawnCapacityDef { defName = "Moving" };
+            if (DefDatabase<PawnCapacityDef>.AllDefsListForReading.Count == 0) DefDatabase<PawnCapacityDef>.Add(PawnCapacityDefOf.Moving);
+            DeltaVDefOf.DeltaV_FleetPersonnelExit = new JobDef { defName = "DeltaV_FleetPersonnelExit",
+                driverClass = typeof(JobDriver_FleetPersonnelExit) };
+            DeltaVDefOf.DeltaV_MechDrillRoof = new JobDef { defName = "DeltaV_MechDrillRoof", driverClass = typeof(JobDriver_MechDrillRoof) };
+            Patch(AccessTools.Method(typeof(GridsUtility), nameof(GridsUtility.GetRegion)), nameof(BoarderRegion));
+            Patch(AccessTools.Method(typeof(PawnCapacitiesHandler), nameof(PawnCapacitiesHandler.GetLevel)), nameof(BoarderHearing));
+            Patch(AccessTools.Method(typeof(Pawn), nameof(Pawn.HearClamor)), nameof(BattleSceneOnly));
+            harmony.CreateClassProcessor(typeof(Patch_MechHarmDamage)).Patch();
+            harmony.CreateClassProcessor(typeof(Patch_MechHarmListener)).Patch();
+            harmony.Patch(AccessTools.Method(typeof(Thing), nameof(Thing.TakeDamage)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(BoarderTestDamage)) { priority = Priority.Last });
+            ClamorDefOf.Harm ??= new ClamorDef();
+            alarmRoom = Region.MakeNewUnfilled(stand, port.map);
+            var doorRegion = Region.MakeNewUnfilled(second, port.map);
+            doorRegion.door = (Building_Door)Raw(typeof(Building_Door));
+            var link = new RegionLink { RegionA = alarmRoom, RegionB = doorRegion };
+            alarmRoom.links.Add(link);
+            doorRegion.links.Add(link);
+            for (int i = 0; i < 3; i++)
+            {
+                var pawn = RoofFixturePawn(port.map, i == 0 ? stand : second, 78310 + i);
+                pawn.Name = new NameSingle("Guard" + i);
+                pawn.kindDef = new PawnKindDef { race = pawn.def };
+                pawn.def.modExtensions = new List<DefModExtension> { new DefModExtension_PawnSpaceflight { canDrill = true } };
+                pawn.jobs = new Pawn_JobTracker(pawn);
+                pawn.health = new Pawn_HealthTracker(pawn);
+                pawn.inventory = new Pawn_InventoryTracker(pawn);
+                var region = i == 2 ? doorRegion : alarmRoom;
+                var lists = (List<Thing>[])AccessTools.Field(typeof(ListerThings), "listsByGroup").GetValue(region.ListerThings);
+                (lists[(int)ThingRequestGroup.Pawn] ??= new List<Thing>()).Add(pawn);
+                Set(typeof(Thing), pawn, "factionInt", FleetEnemy);
+                pawn.TryGetComp<CompPawnFleetCommand>().PostPostMake();
+                boardingGuards.Add(pawn);
+            }
+            universe.Fleets.RebuildAndValidate();
+            var first = boardingGuards[0].TryGetComp<CompPawnFleetCommand>();
+            var follower = boardingGuards[1].TryGetComp<CompPawnFleetCommand>();
+            var damage = new DamageInfo(DamageDefOf.Bullet, 1f);
+            var source = SpaceDamageSource.From(shooter.Vessel, fireMap);
+            first.Pawn.TakeDamage(damage);
+            using (universe.DamageSources.Enter(source)) first.Pawn.TakeDamage(new DamageInfo(DamageDefOf.Bullet, 0f));
+            Check(boardingGuards.All(p => p.TryGetComp<CompPawnFleetCommand>().boarding == null),
+                "ordinary and fully absorbed damage do not dispatch hearers");
+            var isolated = boardingGuards[2].TryGetComp<CompPawnFleetCommand>();
+            var escortSource = SpaceDamageSource.From(escort.Vessel, fireMap);
+            duringBoarderHit = () =>
+            {
+                var outerRoom = alarmRoom;
+                alarmRoom = doorRegion;
+                // A clamor starting at the door could travel back into the room. Isolate the
+                // nested hit from the outer listeners to check the two collections separately.
+                doorRegion.links.Clear();
+                try { using (universe.DamageSources.Enter(escortSource)) isolated.Pawn.TakeDamage(damage); }
+                finally { doorRegion.links.Add(link); alarmRoom = outerRoom; }
+            };
+            using (universe.DamageSources.Enter(source)) first.Pawn.TakeDamage(new DamageInfo(DamageDefOf.Bullet, 0f));
+            Check(isolated.boarding?.Target == escort.Vessel.Identity && first.boarding == null && follower.boarding == null,
+                "a nested impact retains its own listeners and attacker when the outer hit is absorbed");
+            universe.Boarders.Cancel(isolated);
+            using (universe.DamageSources.Enter(source))
+                first.Pawn.TakeDamage(damage);
+            using (universe.DamageSources.Enter(SpaceDamageSource.From(escort.Vessel, fireMap)))
+                first.Pawn.TakeDamage(damage);
+            Check(first.boarding?.Target == shooter.Vessel.Identity && follower.boarding?.Target == shooter.Vessel.Identity,
+                "victim and uninjured hearer retain the first actual attacker across repeated clamor");
+            Check(boardingGuards[2].TryGetComp<CompPawnFleetCommand>().boarding == null,
+                "a closed door blocks the original Harm clamor");
+            TransferFixtureBuilding((Building)shooter.parent, split.map);
+            universe.Boarders.Tick();
+            Check(first.boarding.phase == BoardingPhase.Launch && follower.boarding.phase == BoardingPhase.Launch
+                && !universe.Fleets.TryGetParent(follower.Vessel.Identity, out _)
+                && universe.FrameForShip(ShipRegistry.ShipByIdentity(first.boarding.Target)) == split,
+                "independent mechs retain the gunship after it splits from its escort");
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 31);
+            universe.Boarders.Tick();
+            Check(exitJobs.Count == 2 && boardingGuards.Take(2).All(p => exitJobs[p].def == DeltaVDefOf.DeltaV_FleetPersonnelExit
+                && exitJobs[p].targetA.Cell == p.Position), "victim and hearer start independent exit jobs at reachable deck cells");
+            Check(PawnSpaceflightSnapshot.TryCreate(first.Pawn, out var snapshot, out _), "a mech with no apparel tracker creates a flight snapshot");
+            var report = new ShipPhysics.MassReport(snapshot.CreateThrusters(first.Pawn).ToList());
+            ShipPhysics.RefreshOperational(report);
+            Check(report.thrusters.Count == 4 && report.thrusters.All(t => t.operational && t.thrust > 0),
+                "all four body thrusters survive the shared physics refresh");
+            Set(first.Pawn.health, "healthState", PawnHealthState.Down);
+            ShipPhysics.RefreshOperational(report);
+            Check(report.thrusters.All(t => !t.operational), "downing the mech disables real thrust");
+            Set(first.Pawn.health, "healthState", PawnHealthState.Mobile);
+            ShipPhysics.RefreshOperational(report);
+            Check(report.thrusters.All(t => t.operational), "restoring movement re-enables body thrust");
+            Set(doorRegion.door, "openInt", true);
+            duringBoarderHit = () => Set(first.Pawn.health, "healthState", PawnHealthState.Dead);
+            using (universe.DamageSources.Enter(escortSource)) first.Pawn.TakeDamage(damage);
+            Check(isolated.boarding?.Target == escort.Vessel.Identity && follower.boarding?.Target == shooter.Vessel.Identity,
+                "opening the door alerts its guard even when the original victim is killed");
+            universe.Boarders.Cancel(isolated);
+            var shuttleFrame = FleetMap(universe, 78335);
+            shuttleFrame.pose.position = OrbitSphere.Move(fireMap.pose.position, UnityEngine.Vector2.right * 36f);
+            var shuttle = AddTestHull(shuttleFrame.map, Faction.OfPlayer, 78336).Vessel;
+            ShipStructureChanges.Notify(shuttleFrame.map);
+            using (universe.DamageSources.Enter(SpaceDamageSource.From(shuttle, shuttleFrame)))
+                isolated.Pawn.TakeDamage(damage);
+            Check(isolated.boarding?.Target == shuttle.Identity && isolated.Vessel.CanAutoAttack(shuttle),
+                "a shuttle gunner is a valid retaliation source and personal weapon target");
+            var flight = FleetMap(universe, 78337);
+            var attack = new FleetBehaviorState { id = "attack" };
+            attack.config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
+            var watch = new FleetBehaviorState { id = "watch" };
+            watch.transitions.Add(new FleetBehaviorTransition { targetStateId = attack.id,
+                condition = new FleetBehaviorCondition { kind = FleetConditionKind.TargetHostileDetected,
+                    target = new FleetTargetSelector { kind = FleetTargetSelectorKind.Self } } });
+            FleetCommandService.InstallPolicy(isolated.command, new FleetBehaviorGraph { initialStateId = watch.id,
+                states = new List<FleetBehaviorState> { watch, attack } });
+            Check(universe.Fleets.BehaviorFor(isolated.Vessel.Identity) == null,
+                "hearing a gunshot leaves an independent guard on its ordinary interior job");
+            Patch(AccessTools.Method(typeof(StatExtension), nameof(StatExtension.GetStatValue)), nameof(HullBenchStat));
+            ProbeRemoveCargo(isolated.Pawn);
+            RoofFixturePlace(isolated.Pawn, flight.map, stand, Rot4.North);
+            flight.SetPersonnel(isolated.Pawn, PawnSpaceflightSnapshot.FromEquipment(isolated.Pawn));
+            universe.Controls.PrepareNonFoundationLaunch(isolated.Vessel, true);
+            universe.Fleets.NotifyRepresentationChanged(null, flight);
+            universe.Controls.NotifyRepresentationReady(flight);
+            var pilot = universe.Controls.NpcFor(isolated.Vessel);
+            pilot.Ai.Tick(pilot);
+            Check(universe.Controls.IsFleetAutomatic(isolated.Vessel) && isolated.command.activeStateId == attack.id
+                && !universe.Fleets.TryGetParent(isolated.Vessel.Identity, out _),
+                "promotion runs the guard's own hostile-detected transition without a leader");
+            Check(pilot.FireControl.Target.Ship == shuttle.Identity && universe.Autopilot.IsCombatOrbit(isolated.Vessel.Identity)
+                && !universe.HardDocking.IsActive(flight) && !isolated.boarding.cell.IsValid,
+                "the flying responder locks the firing shuttle and uses combat maneuvering without a roof order");
+            FleetCommandService.InstallPolicy(isolated.command, new FleetBehaviorGraph { initialStateId = "hold",
+                states = new List<FleetBehaviorState> { new FleetBehaviorState { id = "hold",
+                    config = new FleetBehaviorConfig { hostileResponse = FleetHostileResponse.Ignore,
+                        movement = FleetMovementMode.Stay } } } });
+            pilot.Ai.Tick(pilot);
+            Check(isolated.boarding?.phase == BoardingPhase.Maneuver && !pilot.FireControl.Target.HasLock
+                && !universe.Autopilot.IsCombatOrbit(isolated.Vessel.Identity) && !universe.HardDocking.IsActive(flight),
+                "an ignore node retains the attacker but releases the previous combat order");
+            ProbeRemoveCargo(isolated.Pawn);
+            RoofFixturePlace(isolated.Pawn, port.map, stand, Rot4.North);
+            universe.UnregisterObject(flight);
+            isolated.Vessel.NotifyLanded();
+            Check(universe.Fleets.BehaviorFor(isolated.Vessel.Identity) == null,
+                "removing the independent flight representation releases its graph runtime");
+            split.map.roofGrid = new RoofGrid(split.map);
+            var roofCell = new IntVec3(1, 0, 1);
+            SetFixtureFoundation(split.map, shooter.parent.Position, foundation, shooter.Vessel.Identity.key);
+            SetFixtureFoundation(split.map, roofCell, foundation, shooter.Vessel.Identity.key);
+            ((RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid").GetValue(split.map.roofGrid))
+                [split.map.cellIndices.CellToIndex(roofCell)] = new RoofDef { defName = "retaliationRoof" };
+            ShipStructureChanges.Notify(split.map);
+            var pursuing = FleetMap(universe, 78338);
+            ProbeRemoveCargo(follower.Pawn);
+            RoofFixturePlace(follower.Pawn, pursuing.map, stand, Rot4.North);
+            pursuing.SetPersonnel(follower.Pawn, PawnSpaceflightSnapshot.FromEquipment(follower.Pawn));
+            universe.Controls.PrepareNonFoundationLaunch(follower.Vessel, true);
+            universe.Fleets.NotifyRepresentationChanged(null, pursuing);
+            universe.Controls.NotifyRepresentationReady(pursuing);
+            var boarder = universe.Controls.NpcFor(follower.Vessel);
+            boarder.Ai.Tick(boarder);
+            Check(follower.boarding?.Target == shooter.Vessel.Identity && follower.boarding.cell == roofCell
+                && universe.HardDocking.IsActive(pursuing) && !universe.Fleets.TryGetParent(follower.Vessel.Identity, out _),
+                "the uninjured listener's default personnel preset commits to the split gunship's roof");
+            void SwitchResponse(FleetHostileResponse response)
+            {
+                FleetCommandService.InstallPolicy(follower.command, new FleetBehaviorGraph { initialStateId = "respond",
+                    states = new List<FleetBehaviorState> { new FleetBehaviorState { id = "respond",
+                        config = new FleetBehaviorConfig { hostileResponse = response, hostileTarget =
+                            new FleetTargetSelector { kind = FleetTargetSelectorKind.SpecificSpaceObject,
+                                objectId = port.objectId } } } } });
+                boarder.Ai.Tick(boarder);
+            }
+            SwitchResponse(FleetHostileResponse.Flee);
+            Check(!universe.HardDocking.IsActive(pursuing) && !follower.boarding.cell.IsValid
+                && universe.Autopilot.IsActive(follower.Vessel.Identity) && !boarder.FireControl.Target.HasLock,
+                "flee replaces the roof approach and releases its claimed cell");
+            SetFixtureFoundation(port.map, port.map.Center, foundation, 78305);
+            SwitchResponse(FleetHostileResponse.DockToTarget);
+            Check(universe.HardDocking.IsActive(pursuing) && follower.command.nodeFacts?.dockObjectId == port.objectId
+                && follower.boarding.phase == BoardingPhase.Maneuver && !follower.boarding.cell.IsValid,
+                "dock-to-target uses the configured vessel instead of drilling the attacker");
+            CheckApparelThrustRefresh(isolated.Pawn);
+        }
+        finally { harmony.UnpatchAll(harmony.Id); boardingGuards = null; exitJobs = null; alarmRoom = null; duringBoarderHit = null; }
+    }
+}

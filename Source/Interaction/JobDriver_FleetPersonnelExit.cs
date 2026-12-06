@@ -15,7 +15,8 @@ namespace DeltaV
         internal static void CaptureLaunchRequest(Job job, Pawn pawn, UniverseManager universe, FleetEventEnvelope cause)
         {
             var request = (JobDriver_FleetPersonnelExit)job.GetCachedDriver(pawn);
-            request.launchFocus = ShipFlightTransitionService.LaunchFocusHandoff.CapturePersonnel(universe, pawn);
+            request.launchFocus = pawn.TryGetComp<CompPawnFleetCommand>()?.boarding != null && pawn.Faction != Faction.OfPlayer
+                ? default : ShipFlightTransitionService.LaunchFocusHandoff.CapturePersonnel(universe, pawn);
             request.launchCause = cause;
         }
 
@@ -32,7 +33,7 @@ namespace DeltaV
         protected override IEnumerable<Toil> MakeNewToils()
         {
             this.FailOn(() => pawn.Dead || pawn.Downed
-                || !PawnSpaceflightSnapshot.HasMobilityApparel(pawn));
+                || !PawnSpaceflightSnapshot.HasMobility(pawn));
             yield return Toils_Goto.GotoCell(TargetIndex.A, PathEndMode.OnCell);
             Toil release = ToilMaker.MakeToil("FleetPersonnelExit");
             release.initAction = () =>

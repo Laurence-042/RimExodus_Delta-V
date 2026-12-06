@@ -244,6 +244,8 @@ namespace DeltaV
         public TractorLinkService TractorLinks => tractorLinks ?? (tractorLinks = new TractorLinkService(this));
         [NonSerialized] private HardDockingService hardDocking;
         public HardDockingService HardDocking => hardDocking ??= new HardDockingService(this);
+        [NonSerialized] private MechBoardingController boarders;
+        internal MechBoardingController Boarders => boarders ??= new MechBoardingController(this);
         private int unpublishedPayloads;
         internal bool HasUnpublishedPayload => unpublishedPayloads > 0;
         internal Pawn TransferringPawn { get; private set; }
@@ -971,7 +973,11 @@ namespace DeltaV
             SweepEmptyDepartedMaps();
             Weapons.RebuildWeaponIndex();
             if (SoftDockEnabled) SoftDock.RestoreEnabled();
-            foreach (ShipBase ship in ShipRegistry.AllLiveShips) ship.Control.ValidateLoadedTargets(this);
+            foreach (ShipBase ship in ShipRegistry.AllLiveShips)
+            {
+                ship.Control.ValidateLoadedTargets(this);
+                if (ship is PawnSpaceflightShip mech && mech.holder.boarding != null) Boarders.Track(mech.holder);
+            }
             Fleets.RebuildAndValidate();
             Controls.Rebuild();
             ApplyCameraZoomScope();
@@ -1166,6 +1172,7 @@ namespace DeltaV
             fleetDrones?.Tick();
             Performance.Record(PerformanceStage.Npc, stageStart);
             Personnel.Tick();
+            boarders?.Tick();
             HardDocking.Tick();
             TractorLinks.Tick();
             stageStart = Performance.Start();
@@ -1494,6 +1501,7 @@ namespace DeltaV
             tractorLinks = null;
             hardDocking?.Reset();
             hardDocking = null;
+            boarders = null;
             softDock = null;
             stationTrade = null;
             worksites = null;

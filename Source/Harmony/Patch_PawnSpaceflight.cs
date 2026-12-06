@@ -9,6 +9,38 @@ using Verse;
 
 namespace DeltaV
 {
+    [HarmonyPatch(typeof(Thing), nameof(Thing.TakeDamage))]
+    internal static class Patch_MechHarmDamage
+    {
+        private static void Prefix(Thing __instance, out SpaceDamageAttributionService.PawnHit __state)
+        {
+            __state = null;
+            if (__instance is not Pawn { Spawned: true } pawn || pawn.Faction == null || pawn.Faction == Faction.OfPlayer) return;
+            var universe = Current.Game?.GetComponent<UniverseManager>();
+            if (universe?.DamageSources.TryGetCurrent(out var source) == true && universe.FrameOf(pawn.Map) != null)
+                __state = universe.DamageSources.BeginPawnHit(pawn, source);
+        }
+
+        private static void Finalizer(SpaceDamageAttributionService.PawnHit __state,
+            DamageWorker.DamageResult __result, Exception __exception)
+        {
+            if (__state != null)
+                __state.owner.FinishPawnHit(__state, __exception == null ? __result?.totalDamageDealt ?? 0f : 0f);
+        }
+    }
+
+    [HarmonyPatch(typeof(Pawn), nameof(Pawn.HearClamor))]
+    internal static class Patch_MechHarmListener
+    {
+        private static void Postfix(Pawn __instance, Thing source, ClamorDef type)
+        {
+            if (type != ClamorDefOf.Harm || source is not Pawn victim || __instance == victim
+                || victim.Faction == null || victim.Faction == Faction.OfPlayer
+                || __instance.Dead || __instance.Downed || __instance.Deathresting || __instance.IsSelfShutdown()) return;
+            Current.Game?.GetComponent<UniverseManager>()?.DamageSources.AddResponder(victim, __instance);
+        }
+    }
+
     [HarmonyPatch(typeof(Pawn_HealthTracker), nameof(Pawn_HealthTracker.SetDead))]
     internal static class Patch_FleetPersonnelDeath
     {
@@ -89,6 +121,25 @@ namespace DeltaV
             foreach (Gizmo gizmo in source) yield return gizmo;
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             if (universe == null || pawn?.Faction != Faction.OfPlayerSilentFail || !pawn.Drafted) yield break;
+            if (pawn.IsColonyMech && !universe.Pilot.CanPlayerControl(pawn.TryGetComp<CompPawnFleetCommand>()?.Vessel)) yield break;
+            if (pawn.TryGetComp<CompPawnFleetCommand>() is { CanBoard: true } mech && universe.FrameOf(pawn.Map) != null)
+            {
+                bool assigned = mech.boarding != null;
+                yield return new Command_Action
+                {
+                    defaultLabel = (assigned ? "DeltaV_MechBoardCancel" : "DeltaV_MechBoardOrder").Translate(),
+                    defaultDesc = "DeltaV_MechBoardOrderDesc".Translate(),
+                    icon = TexCommand.Attack,
+                    action = () =>
+                    {
+                        if (mech.boarding != null) { universe.Boarders.Cancel(mech); return; }
+                        var options = universe.Boarders.PossibleTargets(mech).Select(target =>
+                            new FloatMenuOption(target.Label, () => universe.Boarders.OrderFromPlayer(mech, target))).ToList();
+                        if (options.Count == 0) options.Add(new FloatMenuOption("DeltaV_MechBoardNoTarget".Translate(), null));
+                        Find.WindowStack.Add(new FloatMenu(options));
+                    }
+                };
+            }
             if (universe.Personnel.IsActive(pawn))
                 yield break;
             if (universe.FrameOf(pawn.Map) == null) yield break;

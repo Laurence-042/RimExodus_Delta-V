@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_MechBoarding.label>机械体登舰袭击</DeltaV_MechBoarding.label>
+  <DeltaV_MechBoarding.letterLabel>机械体正在接近</DeltaV_MechBoarding.letterLabel>
+  <DeltaV_MechBoarding.letterText>{COUNT} 台机械体正向{SHIP}接近，准备降落在舰顶并钻穿船壳。</DeltaV_MechBoarding.letterText>
+</LanguageData>

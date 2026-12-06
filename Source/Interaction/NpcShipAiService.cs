@@ -395,7 +395,7 @@ namespace DeltaV
         }
     }
 
-    internal sealed class NpcCombatAi : INpcShipAi
+    internal class NpcCombatAi : INpcShipAi
     {
         private readonly UniverseManager universe;
         private readonly DriveSubject ownerId;
@@ -422,7 +422,7 @@ namespace DeltaV
 
         public void ComposeCommand(ShipBase ship, ref PilotService.PilotCommand command) { }
 
-        public void Tick(NpcShipController controller)
+        public virtual void Tick(NpcShipController controller)
         {
             ShipBase ship = ShipRegistry.ShipByIdentity(ownerId);
             if (!HasAuthority(ship)) return;

@@ -19,6 +19,7 @@ namespace DeltaV
     public sealed class DefModExtension_PawnSpaceflight : DefModExtension
     {
         public float thrust = 800f;
+        public bool canDrill;
     }
 
     public sealed class PawnSpaceflightSource : IExposable
@@ -47,13 +48,13 @@ namespace DeltaV
         {
             if (pawn == null || pawn.Destroyed || pawn.Dead) return PawnSpaceflightEligibility.MissingPawn;
             if (!CanAct(pawn)) return PawnSpaceflightEligibility.CannotAct;
-            if (pawn.apparel == null) return PawnSpaceflightEligibility.NoApparelTracker;
-            return HasMobilityApparel(pawn)
-                ? PawnSpaceflightEligibility.Eligible
+            if (HasMobility(pawn)) return PawnSpaceflightEligibility.Eligible;
+            return pawn.apparel == null ? PawnSpaceflightEligibility.NoApparelTracker
                 : PawnSpaceflightEligibility.NoTorsoVacuumApparel;
         }
 
-        internal static bool HasMobilityApparel(Pawn pawn) => pawn?.apparel?.WornApparel
+        internal static bool HasMobility(Pawn pawn) => pawn?.def?.GetModExtension<DefModExtension_PawnSpaceflight>()?.thrust > 0f
+            || pawn?.apparel?.WornApparel
             .Any(IsMobilityApparel) == true;
 
         private static bool IsMobilityApparel(Apparel apparel) => apparel?.def?.apparel?.bodyPartGroups
@@ -73,6 +74,10 @@ namespace DeltaV
         internal static PawnSpaceflightSnapshot FromEquipment(Pawn pawn)
         {
             var result = new PawnSpaceflightSnapshot();
+            var body = pawn.def?.GetModExtension<DefModExtension_PawnSpaceflight>();
+            if (body?.thrust > 0f)
+                result.sources.Add(new PawnSpaceflightSource { thingId = pawn.thingIDNumber,
+                    thrust = body.thrust, required = true });
             if (pawn.apparel == null) return result;
             foreach (Apparel apparel in pawn.apparel.WornApparel)
             {
@@ -106,8 +111,14 @@ namespace DeltaV
         internal bool CanMove(Pawn pawn) => CanAct(pawn)
             && sources.Any(source => source.required && SourcePresent(pawn, source.thingId));
 
-        internal bool SourcePresent(Pawn pawn, int thingId) => pawn?.apparel?.WornApparel
-            .Any(apparel => apparel.thingIDNumber == thingId && !apparel.Destroyed) == true;
+        private static Thing ResolveSource(Pawn pawn, int thingId) =>
+            pawn?.thingIDNumber == thingId && pawn.def?.GetModExtension<DefModExtension_PawnSpaceflight>()?.thrust > 0f
+                ? pawn : pawn?.apparel?.WornApparel.FirstOrDefault(item => item.thingIDNumber == thingId && !item.Destroyed);
+
+        internal bool SourcePresent(Pawn pawn, int thingId) => ResolveSource(pawn, thingId) != null;
+
+        internal static bool ThrustAvailable(Pawn pawn, Thing source) => CanAct(pawn)
+            && source?.Destroyed == false && ResolveSource(pawn, source.thingIDNumber) == source;
 
         internal IEnumerable<ShipPhysics.Thruster> CreateThrusters(Pawn pawn)
         {
@@ -126,9 +137,8 @@ namespace DeltaV
         private static IEnumerable<ShipPhysics.Thruster> CreateThrusters(Pawn pawn,
             PawnSpaceflightSource source)
         {
-            Apparel apparel = pawn?.apparel?.WornApparel
-                .FirstOrDefault(item => item.thingIDNumber == source.thingId && !item.Destroyed);
-            if (apparel == null) yield break;
+            Thing origin = ResolveSource(pawn, source.thingId);
+            if (origin == null) yield break;
             float diagonalThrust = source.thrust / Mathf.Sqrt(2f);
             foreach ((Vector2 position, Vector2 direction) in DiagonalThrusters)
             {
@@ -140,7 +150,7 @@ namespace DeltaV
                     baseThrust = diagonalThrust,
                     operational = CanAct(pawn),
                     personnel = pawn,
-                    personnelSource = apparel
+                    personnelSource = origin
                 };
             }
         }
@@ -243,13 +253,14 @@ namespace DeltaV
         }
         public override SpaceObjectTag RolesIn(SpaceObject container) => SpaceObjectTag.Ship | SpaceObjectTag.Personnel;
         internal override bool HasCombatWeapon =>
-            PawnSpaceWeaponBridge.SupportsCapturedProjectile(pawn?.equipment?.PrimaryEq?.PrimaryVerb);
+            PawnSpaceWeaponBridge.SupportsCapturedProjectile(PawnSpaceWeaponBridge.PersonalVerb(pawn));
         private const SpaceObjectTag PersonalTargets = SpaceObjectTag.Personnel | SpaceObjectTag.Projectile;
-        internal override bool CanAutoAttack(ShipBase target) => (PersonalTargets & target.AutoTargetRole) != 0;
+        internal override bool CanAutoAttack(ShipBase target) => (PersonalTargets & target.AutoTargetRole) != 0
+            || target is ShuttleShip && holder.Responding && holder.boarding.Target == target.Identity;
 
         internal bool TryInterceptMissile(UniverseManager universe, SpaceObject own)
         {
-            var verb = pawn?.equipment?.PrimaryEq?.PrimaryVerb;
+            var verb = PawnSpaceWeaponBridge.PersonalVerb(pawn);
             if (!PawnSpaceWeaponBridge.SupportsCapturedProjectile(verb)
                 || pawn.stances?.curStance is Stance_Busy || universe.MapStates.IsFrozen(Map)) return false;
             var speed = AutoSpaceWeaponTurretBridge.SpeedCellsPerSecond(verb.verbProps.defaultProjectile);
@@ -280,7 +291,7 @@ namespace DeltaV
                 || pawn?.jobs?.jobQueue.Any(q => q.job.def == DeltaVDefOf.DeltaV_FleetPersonnelExit) == true) return;
             if (pawn?.Spawned != true || pawn.Dead || pawn.Downed || pawn.HarmedByVacuum
                 || pawn.carryTracker?.CarriedThing != null || pawn.CurJob?.playerForced == true
-                || pawn.jobs.jobQueue.AnyPlayerForced || !PawnSpaceflightSnapshot.HasMobilityApparel(pawn))
+                || pawn.jobs.jobQueue.AnyPlayerForced || !PawnSpaceflightSnapshot.HasMobility(pawn))
             {
                 FleetLaunchBlocked(universe, cause, "personnel unavailable for launch");
                 return;
@@ -292,6 +303,11 @@ namespace DeltaV
             }
             Job job = JobMaker.MakeJob(DeltaVDefOf.DeltaV_FleetPersonnelExit, exit.cell);
             JobDriver_FleetPersonnelExit.CaptureLaunchRequest(job, pawn, universe, cause);
+            if (holder.boarding?.phase == BoardingPhase.Launch)
+            {
+                pawn.jobs.StartJob(job, JobCondition.InterruptForced);
+                return;
+            }
             if (!pawn.jobs.TryTakeOrderedJob(job, JobTag.Misc))
                 FleetLaunchBlocked(universe, cause, "personnel job refused");
         }
@@ -355,11 +371,16 @@ namespace DeltaV
         }
         internal void NotifySpaceflightEntered()
         {
-            if (pawn?.Spawned == true && pawn.drafter != null && !pawn.Drafted)
+            if (pawn?.Spawned == true && pawn.drafter != null && !pawn.Drafted
+                && (!holder.CanBoard || pawn.Faction == Faction.OfPlayer))
                 pawn.drafter.Drafted = true;
         }
 
-        public override void NotifyManualControlEntered() => NotifySpaceflightEntered();
+        public override void NotifyManualControlEntered()
+        {
+            if (holder.boarding != null) Current.Game?.GetComponent<UniverseManager>()?.Boarders.Cancel(holder);
+            NotifySpaceflightEntered();
+        }
         public override void NotifyLanded()
         {
             if (!HasActiveRepresentation)
@@ -398,11 +419,17 @@ namespace DeltaV
         }
         bool IHardDockingExecutor.TargetStillValid(SpaceObject target,
             HardDockingDestination destination)
-            => destination.state is PersonnelLandingSite site
+            => holder.boarding?.phase == BoardingPhase.Approach
+                ? MechBoardingController.ValidLanding(holder, target?.map, destination.cell)
+                : destination.state is PersonnelLandingSite site
                 ? site.map == target?.map && PersonnelAccess.StillValid(site)
                 : PersonnelAccess.TryResolveLanding(target?.map, destination.cell, out _);
         void IHardDockingExecutor.NotifyHardDockingActive(bool active) { }
         void IHardDockingExecutor.CompleteHardDocking(UniverseManager universe,
-            HardDockingContact contact) => universe.Personnel.CompleteHardDocking(contact);
+            HardDockingContact contact)
+        {
+            if (holder.boarding?.phase == BoardingPhase.Maneuver) universe.Boarders.Cancel(holder);
+            universe.Personnel.CompleteHardDocking(contact);
+        }
     }
 }

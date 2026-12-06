@@ -10,6 +10,7 @@ namespace DeltaV
         private readonly FleetBehaviorSignalService signals;
         private readonly System.Collections.Generic.List<IDisposable> contextSubscriptions = new();
         private FleetCommandState command;
+        private CompPawnFleetCommand personnel;
         private int boundRevision = -1;
         private DriveSubject boundLeader;
         private DriveSubject? ownThreat, leaderThreat;
@@ -25,12 +26,14 @@ namespace DeltaV
                 CurrentFact, Transitioned, OnLeaderAction);
         }
 
-        internal bool Eligible => command?.behavior != null && Leader().key > 0;
+        internal bool Eligible => command?.behavior != null && (boundLeader.key > 0
+            || personnel?.Responding == true && personnel.Vessel.HasActiveRepresentation);
         internal bool Automatic => active && Eligible;
         internal string ActiveState => command?.activeStateId;
 
         internal void Bind(ShipBase ship)
         {
+            personnel = (ship as PawnSpaceflightShip)?.holder;
             FleetCommandState next = ship?.FleetCommand;
             if (!ReferenceEquals(next, command))
             {
@@ -84,6 +87,7 @@ namespace DeltaV
         {
             Bind(ship);
             if (!Automatic || !ship.IsValid) return;
+            NotifyAttacker();
             signals.RefreshWeaponStatus();
             ScheduleCurrent();
         }
@@ -105,7 +109,16 @@ namespace DeltaV
         {
             RebindContext(leader);
             signals.Bind(command);
+            NotifyAttacker();
             ScheduleCurrent();
+        }
+
+        private void NotifyAttacker()
+        {
+            if (personnel?.Responding != true || !personnel.Vessel.HasActiveRepresentation
+                || personnel.boarding.threatAnnounced) return;
+            personnel.boarding.threatAnnounced = true;
+            universe.FleetEvents.Publish(FleetEventKind.HostileDetected, subject, personnel.boarding.Target);
         }
 
         private void Deactivate(ShipBase ship)
@@ -224,13 +237,16 @@ namespace DeltaV
                 if (state.config.hostileResponse != FleetHostileResponse.CoordinateWithLeader)
                     universe.FleetPlanner.Clear(subject);
             }
-            DriveSubject? threat = ownThreat is { key: > 0 } ? ownThreat : leaderThreat ?? ownThreat;
+            DriveSubject? threat = personnel?.Responding == true ? personnel.boarding.Target
+                : ownThreat is { key: > 0 } ? ownThreat : leaderThreat ?? ownThreat;
             universe.Controls.ForFleetCommand(ship)?.ApplyFleetState(state, threat.HasValue,
                 threat.GetValueOrDefault(), cause);
         }
 
         private void OnLeaderAction(FleetEventEnvelope evt)
         {
+            if (personnel?.Responding == true || evt.kind == FleetEventKind.LaunchRequested
+                && ShipRegistry.ShipByIdentity(evt.subject) is PawnSpaceflightShip leader && leader.holder.Responding) return;
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
             ShipController controller = universe.Controls.ForFleetCommand(ship);
             if (evt.kind == FleetEventKind.LaunchRequested) controller?.RequestFleetLaunch(evt);

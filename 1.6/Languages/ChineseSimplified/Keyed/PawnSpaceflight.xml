@@ -33,4 +33,9 @@
   <DeltaV_ViewInterior>查看舰内</DeltaV_ViewInterior>
   <DeltaV_RoofMapLabel>{0}（舰顶）</DeltaV_RoofMapLabel>
   <DeltaV_RoofLandingLost>所选屋顶已无法承载登舰人员。</DeltaV_RoofLandingLost>
+  <DeltaV_MechBoarderLanded>{0} 已登上舰顶。</DeltaV_MechBoarderLanded>
+  <DeltaV_MechBoardOrder>登上敌舰</DeltaV_MechBoardOrder>
+  <DeltaV_MechBoardCancel>取消登舰</DeltaV_MechBoardCancel>
+  <DeltaV_MechBoardOrderDesc>命令机械体出舱，扑向目标舰并钻穿舰顶。</DeltaV_MechBoardOrderDesc>
+  <DeltaV_MechBoardNoTarget>附近没有可登舰的敌船</DeltaV_MechBoardNoTarget>
 </LanguageData>

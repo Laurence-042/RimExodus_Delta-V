@@ -174,4 +174,6 @@
   <DeltaV_DroneStateFlying>出击</DeltaV_DroneStateFlying>
   <DeltaV_DroneStateReady>就绪</DeltaV_DroneStateReady>
   <DeltaV_DroneStateServicing>整备</DeltaV_DroneStateServicing>
+  <DeltaV_FleetPromoteChild>本舰被毁时，由第一艘直属子舰接任</DeltaV_FleetPromoteChild>
+  <DeltaV_FleetSuccessor>第一继任者：{0}</DeltaV_FleetSuccessor>
 </LanguageData>

@@ -1,3 +1,4 @@
+using System.Linq;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -18,10 +19,19 @@ namespace DeltaV
         internal static bool SupportsCapturedProjectile(Verb verb) =>
             verb?.verbProps?.defaultProjectile?.projectile != null;
 
+        internal static Verb PersonalVerb(Pawn pawn)
+        {
+            Verb equipped = pawn?.equipment?.PrimaryEq?.PrimaryVerb;
+            if (SupportsCapturedProjectile(equipped)
+                || pawn?.def?.GetModExtension<DefModExtension_PawnSpaceflight>() == null) return equipped;
+            return pawn.verbTracker?.AllVerbs.FirstOrDefault(verb => verb.CasterPawn == pawn
+                && SupportsCapturedProjectile(verb)) ?? equipped;
+        }
+
         internal static bool IsSpacePrimaryVerb(Verb verb)
         {
             if (verb?.CasterPawn is not Pawn pawn || pawn.Spawned != true
-                || pawn.equipment?.PrimaryEq?.PrimaryVerb != verb) return false;
+                || PersonalVerb(pawn) != verb) return false;
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             return universe?.FrameOf(pawn.Map) is MapSpaceObject frame
                 && frame.PersonnelPawn == pawn && frame.PersonnelShip?.IsValid == true;
@@ -31,7 +41,10 @@ namespace DeltaV
         {
             angle = 0f;
             if (!IsSpacePrimaryVerb(verb)) return false;
-            return TryAimAngle(verb.EquipmentSource, out angle);
+            if (verb.EquipmentSource != null) return TryAimAngle(verb.EquipmentSource, out angle);
+            var direction = verb.CasterPawn.TryGetComp<CompPawnFleetCommand>().Vessel.WeaponAimDirection;
+            angle = new Vector3(direction.x, 0f, direction.y).AngleFlat();
+            return true;
         }
 
         internal static bool TryAimAngle(Thing equipment, out float angle)
@@ -110,13 +123,13 @@ namespace DeltaV
                 || pawn.WorkTagIsDisabled(WorkTags.Violent)
                 || pawn.WorkTagIsDisabled(WorkTags.Shooting))
                 return false;
-            Verb verb = pawn.equipment?.PrimaryEq?.PrimaryVerb;
+            Verb verb = PersonalVerb(pawn);
             if (!SupportsCapturedProjectile(verb))
             {
                 if (verb != null)
-                    Log.WarningOnce($"[DeltaV] EVA personnel weapon '{pawn.equipment.Primary.LabelCap}' "
+                    Log.WarningOnce($"[DeltaV] EVA personnel weapon on '{pawn.LabelCap}' "
                         + $"uses unsupported projectile behavior ({verb.GetType().FullName}).",
-                        Gen.HashCombineInt(pawn.thingIDNumber, pawn.equipment.Primary.thingIDNumber));
+                        Gen.HashCombineInt(pawn.thingIDNumber, verb.GetType().GetHashCode()));
                 return false;
             }
             if (!verb.Available())

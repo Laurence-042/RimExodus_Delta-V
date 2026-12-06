@@ -73,6 +73,8 @@ namespace DeltaV
                     ? ShipControlSource.Player : ShipControlSource.Npc;
             if (slot.Activate(desired))
                 ControlSourceChanged(slot, ship);
+            if (!fleetCommand && ship.IsPersonnel && slot.FleetBehavior is { } behavior)
+                behavior.SetActive(ship, fleetAutomatic && desired == ShipControlSource.Npc);
             return slot.Active;
         }
 
@@ -90,13 +92,21 @@ namespace DeltaV
 
         internal static bool FleetSelected(ShipBase ship) =>
             ship?.IsValid == true && ship.Control.controlMode == ShipControlMode.Automatic
-            && ship.Control.task == PlayerAutoTaskKind.Fleet;
+            && (ship.Control.task == PlayerAutoTaskKind.Fleet || ship is PawnSpaceflightShip personnel
+                && personnel.holder.Responding && personnel.HasActiveRepresentation);
 
         internal void DecideFleetFollower(NpcShipController controller, ShipBase ship)
         {
             if (ship?.IsValid != true || controller == null
                 || !controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)) return;
             SpaceObject own = universe.FrameForShip(ship);
+            if (ship is PawnSpaceflightShip responder && responder.holder.Responding)
+            {
+                slot.FleetBehavior?.Decide(ship);
+                return;
+            }
+            if (ship is PawnSpaceflightShip mech && mech.holder.boarding != null
+                && universe.Boarders.Decide(controller, mech, false)) return;
             if (universe.HardDocking.IsActive(own))
             {
                 universe.FleetMining.Release(ship.Identity);
@@ -174,6 +184,7 @@ namespace DeltaV
             SpaceObject frame = universe.FrameOf(map);
             bool takeover = ship is not FoundationShip
                 && !(player.HasActiveAutoTask
+                    || ship is PawnSpaceflightShip mech && mech.holder.boarding != null
                     || universe.HardDocking.IsActive(frame)
                     || universe.Approach.PlanFor(ship.Identity) != null);
             if (takeover && universe.Pilot.GetControlState(ship) != PilotControlStatus.Manual)
@@ -630,6 +641,8 @@ namespace DeltaV
         internal void ReplaceTask(ShipBase ship, PlayerAutoTaskKind next, PlayerNavigationTarget navigation,
             SyncTarget sync, SoftDockTarget dock)
         {
+            if (ship is PawnSpaceflightShip mech && mech.holder.boarding != null)
+                universe.Boarders.Cancel(mech.holder);
             DriveSubject owner = ship.Identity;
             universe.Pilot.EndNavigationTargeting();
             switch (ship.Control.task)

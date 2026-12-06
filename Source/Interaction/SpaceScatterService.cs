@@ -458,9 +458,13 @@ namespace DeltaV
             IntVec3 origin = exit.cell;
             int version = owner.RepresentationVersion;
             ShipBase vessel = pawn.TryGetComp<CompPawnFleetCommand>()?.Vessel;
+            if (pawn.IsColonyMech && !universe.Pilot.CanPlayerControl(vessel)) return false;
             int taskRevision = vessel?.Control.Revision ?? 0;
-            bool RequestValid() => !automatic || ShipControlService.FleetSelected(vessel)
-                && vessel.Control.Revision == taskRevision;
+            var launchOrder = (vessel as PawnSpaceflightShip)?.holder.boarding;
+            bool RequestValid() => (!pawn.IsColonyMech || universe.Pilot.CanPlayerControl(vessel))
+                && (!automatic || vessel != null && vessel.Control.Revision == taskRevision
+                && (launchOrder == null ? ShipControlService.FleetSelected(vessel)
+                    : ((PawnSpaceflightShip)vessel).holder.boarding == launchOrder && launchOrder.phase == BoardingPhase.Launch));
             void QueueRelease()
             {
                 DriveSubject subject = new DriveSubject(0, pawn.thingIDNumber,
@@ -496,7 +500,7 @@ namespace DeltaV
 
         private static string PersonnelReleaseWarning(Pawn pawn)
         {
-            bool canMove = PawnSpaceflightSnapshot.HasMobilityApparel(pawn);
+            bool canMove = PawnSpaceflightSnapshot.HasMobility(pawn);
             bool vacuumRisk = pawn?.HarmedByVacuum == true;
             if (canMove && !vacuumRisk) return null;
             var warnings = new List<string>(2);

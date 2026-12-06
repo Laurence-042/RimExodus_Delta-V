@@ -55,6 +55,7 @@ namespace DeltaV
                     GravshipInterop.StripDomain(cargo, source, cells, includeTerrain: false);
                     GravshipInterop.PlaceIntoMap(cargo, root, destination, 0);
                 }
+                RefreshRoofJobs(destination);
             }
 
             internal void Restore()
@@ -67,6 +68,14 @@ namespace DeltaV
                     GravshipInterop.PlaceIntoMap(cargo, cargo.originalPosition, source, 0);
                 }
                 started = false;
+                RefreshRoofJobs(source);
+            }
+
+            private void RefreshRoofJobs(Map map)
+            {
+                if (Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) is MapSpaceObject owner
+                    && owner.RoofMap == map)
+                    foreach (Pawn pawn in cargo.Pawns) MechBoardingController.MovedOnRoof(pawn);
             }
 
             internal static void Drop(Map source, Map target, IntVec3 cell)

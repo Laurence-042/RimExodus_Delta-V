@@ -77,7 +77,14 @@ namespace DeltaV
             if (owner.RoofMap != roof || universe.ObjectById(owner.objectId) != owner
                 || Supports(owner.map, cell)) return;
             if (SubstructureOwnership.HasFoundation(owner.map, cell) && cell.Walkable(owner.map))
+            {
+                var drilling = roof.thingGrid.ThingsListAtFast(cell).OfType<Pawn>()
+                    .Where(p => p.TryGetComp<CompPawnFleetCommand>()?.boarding?.phase == BoardingPhase.Roof).ToList();
                 ShipFlightTransitionService.TransferRoofCell(roof, owner.map, cell);
+                foreach (Pawn pawn in drilling)
+                    if (pawn.Map == owner.map && pawn.Position == cell)
+                        universe.Boarders.EnteredInterior(pawn);
+            }
             else
                 foreach (Thing thing in roof.thingGrid.ThingsListAtFast(cell).Where(SpaceScatterService.IsCargo).ToList())
                     universe.Scatter.TryScatter(thing);

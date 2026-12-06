@@ -76,7 +76,7 @@ namespace DeltaV
             internal ThrusterVisualProfile normalVisuals;
             internal CompSpaceShuttle shuttle;
             internal Pawn personnel;
-            internal Apparel personnelSource;
+            internal Thing personnelSource;
             internal float baseThrust;
             internal bool boostable;
 
@@ -439,9 +439,7 @@ namespace DeltaV
                 }
                 if (thruster.personnel != null)
                 {
-                    bool available = PawnSpaceflightSnapshot.CanAct(thruster.personnel)
-                        && thruster.personnelSource?.Destroyed == false
-                        && thruster.personnel.apparel?.WornApparel.Contains(thruster.personnelSource) == true;
+                    bool available = PawnSpaceflightSnapshot.ThrustAvailable(thruster.personnel, thruster.personnelSource);
                     if (available != thruster.operational) { thruster.operational = available; report.version++; }
                     continue;
                 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+  <Operation Class="PatchOperationAdd">
+    <xpath>Defs/StorytellerDef[defName="Randy"]/comps/li[@Class="StorytellerCompProperties_RandomMain" and categoryWeights/ThreatBig]/allowedTargetTags</xpath>
+    <value><li>DeltaV_BoardableShip</li></value>
+  </Operation>
+</Patch>

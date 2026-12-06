@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using RimWorld;
 using RimWorld.Planet;
 using UnityEngine;
 using Verse;
@@ -18,6 +20,13 @@ namespace DeltaV
     public class ShipPocketParent_DeltaV : PocketMapParent
     {
         [NonSerialized] private PlanetTile environmentalTile = PlanetTile.Invalid;
+
+        public override IEnumerable<IncidentTargetTagDef> IncidentTargetTags()
+        {
+            foreach (var tag in base.IncidentTargetTags()) yield return tag;
+            if (IncidentWorker_MechBoarding.EligibleFrame(Current.Game?.GetComponent<UniverseManager>(), Map) != null)
+                yield return DeltaVDefOf.DeltaV_BoardableShip;
+        }
 
         /// <summary>
         /// 只供天体、天气和当地时间采样的动态轨道格。它不写入 WorldObject.Tile，

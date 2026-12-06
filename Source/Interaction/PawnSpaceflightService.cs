@@ -203,15 +203,18 @@ namespace DeltaV
             int sourceVersion = contact.source.RepresentationVersion;
             int targetId = contact.target.objectId;
             int targetVersion = contact.target.RepresentationVersion;
+            var boardingOrder = personnel.PersonnelShip?.holder.boarding;
             universe.QueueMapTransition(() =>
             {
                 if (universe.ObjectById(sourceId) is not MapSpaceObject current
                     || current.RepresentationVersion != sourceVersion
                     || universe.ObjectById(targetId) is not SpaceObject target
                     || target.RepresentationVersion != targetVersion || target.map != landing.map
-                    || !PersonnelAccess.StillValid(landing))
+                    || !PersonnelAccess.StillValid(landing)
+                    || boardingOrder != null && (current.PersonnelShip?.holder.boarding != boardingOrder
+                        || !MechBoardingController.ValidLanding(current.PersonnelShip.holder, landing.map, landing.cell)))
                 {
-                    Messages.Message((landing.kind == PersonnelAccessKind.RoofDeck ? "DeltaV_RoofLandingLost" : "DeltaV_PersonnelLandingFailed").Translate(),
+                    if (boardingOrder == null) Messages.Message((landing.kind == PersonnelAccessKind.RoofDeck ? "DeltaV_RoofLandingLost" : "DeltaV_PersonnelLandingFailed").Translate(),
                         MessageTypeDefOf.RejectInput, false);
                     return;
                 }
@@ -221,18 +224,20 @@ namespace DeltaV
                 if (arrival == null || !universe.ShipTransitions.TransferPersonnelIntoHost(universe, current,
                     arrival, landing.cell, out Map sourceMap))
                 {
-                    Messages.Message("DeltaV_PersonnelLandingFailed".Translate(),
+                    if (boardingOrder == null) Messages.Message("DeltaV_PersonnelLandingFailed".Translate(),
                         MessageTypeDefOf.RejectInput, false);
                     return;
                 }
                 var completion = new DockingCompletion(universe, vessel,
-                    landing.map, sourceMap, default, "DeltaV_PersonnelLandingComplete");
+                    landing.map, sourceMap, default, boardingOrder == null
+                        ? "DeltaV_PersonnelLandingComplete" : "DeltaV_MechBoarderLanded");
                 completion.OnTransferedIntoHost();
                 universe.FleetEvents.Publish(FleetEventKind.DockingCompleted, vessel.Identity,
                     target.PrimaryDriver, representationVersion: target.RepresentationVersion,
                     point: new Vector2(landing.cell.x + .5f, landing.cell.z + .5f),
                     hasPoint: true, targetObjectId: target.objectId);
                 completion.Finish();
+                if (boardingOrder != null) universe.Boarders.Landed(vessel.holder);
             });
         }
 

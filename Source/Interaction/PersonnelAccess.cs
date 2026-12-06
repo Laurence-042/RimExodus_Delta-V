@@ -158,6 +158,10 @@ namespace DeltaV
             return false;
         }
 
+        internal static bool Drillable(Map map, IntVec3 cell) => ShipMapLayers.Supports(map, cell)
+            && SupportedOpenCell(map, cell) && !MoonPoolUtility.IsMoonPoolAt(map, cell)
+            && map.roofGrid.RoofAt(cell) != null;
+
         internal static bool StillValid(PersonnelLandingSite site)
             => site.kind == PersonnelAccessKind.RoofDeck ? ShipMapLayers.Supports(site.map, site.cell)
                 : TryLandingAt(site.map, site.cell, site.kind, out PersonnelLandingSite current)

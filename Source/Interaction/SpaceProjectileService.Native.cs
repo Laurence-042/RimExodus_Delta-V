@@ -333,7 +333,7 @@ namespace DeltaV
                     && candidate.Valid(now)) authorization = candidate;
             }
             else if (launcher is Pawn pawn && pawn.Map == map
-                && pawn.equipment?.PrimaryEq?.PrimaryVerb is Verb pawnVerb
+                && PawnSpaceWeaponBridge.PersonalVerb(pawn) is Verb pawnVerb
                 && (equipment == null || equipment == pawnVerb.EquipmentSource)
                 && PawnSpaceWeaponBridge.IsSpacePrimaryVerb(pawnVerb))
             {
