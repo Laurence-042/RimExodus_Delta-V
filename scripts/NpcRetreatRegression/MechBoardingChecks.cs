@@ -6,9 +6,11 @@ using DeltaV;
 using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
+using UnityEngine;
 using Verse;
 using Verse.AI;
 using Verse.AI.Group;
+using Verse.Sound;
 
 internal static partial class Program
 {
@@ -84,6 +86,148 @@ internal static partial class Program
     }
 
     static int generatedBoarders;
+
+    static CellRect drillViewport;
+    static readonly List<(Map map, FleckCreationData fleck)> drillFlecks = new();
+    static bool DrillCellInView(IntVec3 loc, bool drawOffscreen, ref bool __result)
+    {
+        __result = !drawOffscreen && drillViewport.Contains(loc);
+        return false;
+    }
+    static bool CaptureDrillFleck(FleckManager __instance, FleckCreationData fleckData)
+    {
+        drillFlecks.Add((__instance.parent, fleckData));
+        return false;
+    }
+    // The headless maps omit vanilla reservation and AI managers. Release this job at
+    // their boundary; the live damage handler still chooses whether and how to retaliate.
+    static bool EndFixtureDrillJob(Pawn_JobTracker __instance, JobCondition condition)
+    {
+        if (__instance.curJob?.def != DeltaVDefOf.DeltaV_MechDrillRoof) return true;
+        Check(condition == JobCondition.InterruptForced, "the hit interrupts the active drilling job");
+        __instance.curJob = null;
+        return false;
+    }
+
+    static void CheckDrillFeedback(UniverseManager universe, MapSpaceObject host, Map observer,
+        JobDriver_MechDrillRoof left, JobDriver_MechDrillRoof right, Pawn defender)
+    {
+        var main = host.map;
+        var roof = host.RoofMap;
+        foreach (Map map in new[] { main, roof })
+        {
+            map.flecks = (FleckManager)Raw(typeof(FleckManager));
+            Set(map.flecks, "parent", map);
+        }
+        FleckDefOf.ShotFlash ??= new FleckDef();
+        FleckDefOf.MicroSparksFast ??= new FleckDef();
+        FleckDefOf.DustPuff ??= new FleckDef();
+        DeltaVDefOf.DeltaV_RoofDrillStrike = new SoundDef { defName = "DeltaV_RoofDrillStrike" };
+        var previousFocus = Current.Game.currentMapIndex;
+        bool previousMode = universe.ShowShipHulls;
+        bool previousSound = DeltaVMod.CurrentSettings.spaceImpactSound;
+        void Focus(Map map, bool hulls)
+        {
+            Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(map);
+            universe.SetHullView(hulls);
+        }
+        Building_RoofBreach Begin(JobDriver_MechDrillRoof driver)
+        {
+            driver.pawn.jobs.curJob = driver.job;
+            ((IEnumerable<Toil>)Call(driver, "MakeNewToils")).Last().initAction();
+            return (Building_RoofBreach)driver.job.targetB.Thing;
+        }
+        void Tick(Building_RoofBreach breach, int ticks)
+        {
+            drillFlecks.Clear();
+            hullSounds.Clear();
+            Call(breach, "TickInterval", ticks);
+        }
+        bool Silent() => drillFlecks.Count == 0 && hullSounds.Count == 0;
+        bool SoundAt(Map map, IntVec3 cell, float volume, float pitch) =>
+            hullSounds.Count == 1 && hullSounds[0].sound == DeltaVDefOf.DeltaV_RoofDrillStrike
+            && hullSounds[0].info.Maker.Map == map && hullSounds[0].info.Maker.Cell == cell
+            && Math.Abs(hullSounds[0].info.volumeFactor - volume) < 0.001f
+            && Math.Abs(hullSounds[0].info.pitchFactor - pitch) < 0.001f;
+        var a = Begin(left);
+        var b = Begin(right);
+        int period = 54 + b.thingIDNumber % 13;
+        try
+        {
+            drillViewport = CellRect.WholeMap(main);
+            Focus(roof, true);
+            DeltaVMod.CurrentSettings.spaceImpactSound = true;
+            Tick(a, 1);
+            var tip = a.Position.ToVector3Shifted() + left.pawn.Rotation.FacingCell.ToVector3() * 0.35f;
+            Check(SoundAt(roof, a.Position, 1f, 1f) && drillFlecks.Count == 5
+                && drillFlecks.All(x => x.map == roof && (x.fleck.spawnPosition - tip).sqrMagnitude < 0.0001f)
+                && drillFlecks[0].fleck.def == FleckDefOf.ShotFlash && drillFlecks[0].fleck.scale == 1.1f
+                && drillFlecks.Skip(1).All(x => x.fleck.def == FleckDefOf.MicroSparksFast && x.fleck.velocitySpeed == 1.25f)
+                && drillFlecks.Last().fleck.velocityAngle - drillFlecks[1].fleck.velocityAngle == 80f,
+                "first contact makes one positional strike and four sparks across the drill's 80-degree arc");
+            Tick(b, 1);
+            Tick(a, 5);
+            Check(Silent(), "the space between strikes is silent");
+            left.Notify_DamageTaken(new DamageInfo(DamageDefOf.Bullet, 1f, instigator: defender));
+            left.pawn.jobs.curJob = exitJobs[left.pawn];
+            Tick(a, 5);
+            Check(Silent(), "taking the retaliation job cancels the pending light strike");
+            Focus(main, false);
+            Tick(b, 9);
+            Check(Silent(), "switching inside does not replay first contact");
+            Tick(b, 1);
+            Check(SoundAt(main, b.Position, 0.48f, 0.9856f) && drillFlecks.Count == 1
+                && drillFlecks[0].map == main && drillFlecks[0].fleck.def == FleckDefOf.MicroSparksFast
+                && drillFlecks[0].fleck.velocityAngle == 180f, "the uninterrupted driller's light strike lands inside at tick ten");
+            Tick(b, period - 11);
+            Check(Silent(), "the second heavy strike waits for the fracture's own period");
+            Tick(b, 1);
+            var ceiling = b.Position.ToVector3Shifted() + Vector3.forward * 0.35f;
+            Check(SoundAt(main, b.Position, 0.80f, 0.88f) && drillFlecks.Count == 3
+                && drillFlecks.All(x => x.map == main && (x.fleck.spawnPosition - ceiling).sqrMagnitude < 0.0001f)
+                && drillFlecks[0].fleck.def == FleckDefOf.DustPuff && drillFlecks[0].fleck.scale == 0.65f
+                && drillFlecks.Skip(1).All(x => x.fleck.def == FleckDefOf.MicroSparksFast && x.fleck.velocitySpeed == 0.48f),
+                "the next heavy strike drops dust and two short sparks under the matching ceiling tile");
+            Focus(roof, true);
+            DeltaVMod.CurrentSettings.spaceImpactSound = false;
+            Tick(b, 10);
+            Check(hullSounds.Count == 0 && drillFlecks.Count == 3 && drillFlecks[0].fleck.scale == 0.75f,
+                "muting impacts leaves the light roof flash and its two sparks");
+            DeltaVMod.CurrentSettings.spaceImpactSound = true;
+            Focus(observer, true);
+            Tick(b, period - 10);
+            Check(hullSounds.Count == 0 && drillFlecks.Count == 5 && drillFlecks.All(x => x.map == roof),
+                "a visible distant hull draws only roof impacts and emits no local sound");
+            Focus(observer, false);
+            Tick(b, 10);
+            Check(hullSounds.Count == 0 && drillFlecks.Count == 1 && drillFlecks[0].map == main,
+                "the distant interior receives the light spark instead of the roof");
+            drillViewport = CellRect.Empty;
+            Tick(b, period - 10);
+            Check(Silent(), "a distant drill outside the displayed view emits nothing");
+            drillViewport = CellRect.WholeMap(main);
+            Focus(roof, true);
+            left.pawn.jobs.curJob = left.job;
+            Tick(a, 1);
+            Check(SoundAt(roof, a.Position, 1f, 1f) && drillFlecks.Count == 5, "resuming contact starts with a heavy strike");
+            Tick(a, 10);
+            Check(SoundAt(roof, a.Position, 0.60f, 1.12f) && drillFlecks.Count == 3,
+                "the lighter follow-up retains the drill position and raises pitch");
+        }
+        finally
+        {
+            left.pawn.jobs.curJob = right.pawn.jobs.curJob = null;
+            a.Destroy();
+            b.Destroy();
+            Current.Game.currentMapIndex = previousFocus;
+            universe.SetHullView(previousMode);
+            DeltaVMod.CurrentSettings.spaceImpactSound = previousSound;
+            drillViewport = CellRect.Empty;
+            drillFlecks.Clear();
+            hullSounds.Clear();
+        }
+    }
+
     static bool GenerateBoarder(PawnKindDef kindDef, Faction faction, ref Pawn __result)
     {
         var pawn = (Pawn)Raw(typeof(Pawn));
@@ -168,6 +312,11 @@ internal static partial class Program
             Patch(AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof)), nameof(WriteBoarderRoof));
             Patch(AccessTools.Method(typeof(TerrainGrid), nameof(TerrainGrid.SetTerrain)), nameof(WriteBoarderDeck));
             Patch(AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)), nameof(TestHullMaxHitPoints));
+            Patch(AccessTools.PropertyGetter(typeof(WorldRendererUtility), nameof(WorldRendererUtility.DrawingMap)), nameof(ReadDrawingMap));
+            Patch(AccessTools.Method(typeof(GenView), nameof(GenView.ShouldSpawnMotesAt), new[] { typeof(IntVec3), typeof(Map), typeof(bool) }), nameof(DrillCellInView));
+            Patch(AccessTools.Method(typeof(FleckManager), nameof(FleckManager.CreateFleck)), nameof(CaptureDrillFleck));
+            Patch(AccessTools.Method(typeof(Pawn_JobTracker), nameof(Pawn_JobTracker.EndCurrentJob)), nameof(EndFixtureDrillJob));
+            Patch(AccessTools.Method(typeof(SoundStarter), nameof(SoundStarter.PlayOneShot)), nameof(HullSoundEndpoint));
             Patch(AccessTools.Method(typeof(GenSpawn), nameof(GenSpawn.Spawn), new[] { typeof(Thing), typeof(IntVec3),
                 typeof(Map), typeof(WipeMode) }), nameof(SpawnBoarderFracture));
             Patch(AccessTools.Method(typeof(Building), nameof(Building.Destroy)), nameof(RemoveBoarderFracture));
@@ -207,7 +356,8 @@ internal static partial class Program
             defender.mindState = new Pawn_MindState(defender);
             Set(typeof(Thing), defender, "factionInt", Faction.OfPlayer);
             defender.health = new Pawn_HealthTracker(defender);
-            leftDriver.Notify_DamageTaken(new DamageInfo(DamageDefOf.Bullet, 1f, instigator: defender));
+            var observer = FleetMap(universe, 78460);
+            CheckDrillFeedback(universe, host, observer.map, leftDriver, rightDriver, defender);
             Check(exitJobs[left].def == JobDefOf.AttackStatic && exitJobs[left].targetA.Thing == defender
                 && exitJobs[right] == otherJob, "only the hit driller targets its attacker");
             var toils = ((IEnumerable<Toil>)Call(rightDriver, "MakeNewToils")).ToList();
@@ -281,7 +431,6 @@ internal static partial class Program
             Call(breach, "TickInterval", (duration - 200) * 10 - 1);
             Check(main.roofGrid.RoofAt(second) == hullRoof && breach.HitPoints == 1,
                 "the fracture survives until the exact last unattended tick");
-            var observer = FleetMap(universe, 78460);
             using var view = new ShipViewFixture();
             universe.SetHullView(true);
             universe.ShellFrame.Build(universe, observer, observer.map);

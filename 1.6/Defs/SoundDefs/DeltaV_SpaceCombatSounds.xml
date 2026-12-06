@@ -932,4 +932,21 @@
       </li>
     </subSounds>
   </SoundDef>
+  <SoundDef>
+    <defName>DeltaV_RoofDrillStrike</defName>
+    <context>MapOnly</context>
+    <maxSimultaneous>3</maxSimultaneous>
+    <subSounds>
+      <li>
+        <grains>
+          <li Class="AudioGrain_Folder">
+            <clipFolderPath>Impact/Bullet_Metal</clipFolderPath>
+          </li>
+        </grains>
+        <volumeRange>50~55</volumeRange>
+        <pitchRange>0.76~0.82</pitchRange>
+        <distRange>8~45</distRange>
+      </li>
+    </subSounds>
+  </SoundDef>
 </Defs>

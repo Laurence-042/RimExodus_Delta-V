@@ -10,6 +10,8 @@ namespace DeltaV
     {
         private int drillTicks;
         private int wearRemainder;
+        private int? soundingJobId;
+        private int strikePhase;
 
         public override int UpdateRateTicks => 1;
 
@@ -66,20 +68,20 @@ namespace DeltaV
                 universe.ShipLayers.QueueEmptyRelease(host);
                 return;
             }
-            bool drilling = false;
+            Pawn driller = null;
             foreach (Thing thing in Map.thingGrid.ThingsListAtFast(Position))
             {
                 if (thing is not Pawn pawn || pawn.Downed || pawn.CurJob?.targetB.Thing != this
                     || pawn.CurJobDef != DeltaVDefOf.DeltaV_MechDrillRoof) continue;
-                drilling = true;
+                driller = pawn;
                 break;
             }
 
-            if (drilling && this.IsHashIntervalTick(75, delta) && Position.ShouldSpawnMotesAt(Map))
-                universe.Projectiles.DrillImpact(host, Position);
+            if (driller == null) soundingJobId = null;
+            else TickStrikes(universe, host, driller, delta);
             // Start one point below full health so native repair work can find even a fresh fissure.
             int cost = drillTicks * 10;
-            wearRemainder += delta * (MaxHitPoints - 1) * (drilling ? 10 : 1);
+            wearRemainder += delta * (MaxHitPoints - 1) * (driller != null ? 10 : 1);
             int damage = wearRemainder / cost;
             wearRemainder %= cost;
             if (damage == 0) return;
@@ -92,6 +94,24 @@ namespace DeltaV
             Destroy();
             host.map.roofGrid.SetRoof(cell, null);
             universe.ShipLayers.QueueEmptyRelease(host);
+        }
+
+        private void TickStrikes(UniverseManager universe, MapSpaceObject host, Pawn driller, int delta)
+        {
+            if (soundingJobId != driller.CurJob.loadID)
+            {
+                soundingJobId = driller.CurJob.loadID;
+                strikePhase = 0;
+            }
+            else
+            {
+                int period = 54 + thingIDNumber % 13;
+                strikePhase = (strikePhase + delta) % period;
+                // Batched updates submit only the most recent strike crossed in this interval.
+                int lastStrike = strikePhase < 10 ? 0 : 10;
+                if (strikePhase - lastStrike >= delta) return;
+            }
+            universe.Projectiles.DrillImpact(host, Position, driller.Rotation, light: strikePhase >= 10);
         }
 
         public override IEnumerable<FloatMenuOption> GetFloatMenuOptions(Pawn pawn)

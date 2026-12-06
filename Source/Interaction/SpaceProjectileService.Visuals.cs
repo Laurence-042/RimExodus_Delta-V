@@ -94,15 +94,45 @@ namespace DeltaV
         private void QueueVisualContact(SpaceCollision.VisualContact contact) =>
             AddBounded(visualContacts, contact, 1024);
 
-        internal void DrillImpact(MapSpaceObject host, IntVec3 cell)
+        internal void DrillImpact(MapSpaceObject host, IntVec3 cell, Rot4 facing, bool light)
         {
-            var roof = host.RoofMap;
-            FleckMaker.Static(cell, roof, FleckDefOf.ShotFlash, 0.48f);
-            if (roof != Current.Game.CurrentMap || DeltaVMod.CurrentSettings?.spaceImpactSound == false
-                || !WorldRendererUtility.DrawingMap) return;
-            var sound = SoundInfo.InMap(new TargetInfo(cell, roof));
-            sound.pitchFactor = 0.65f;
-            ThingDefOf.Steel.stuffProps.soundImpactBullet?.PlayOneShot(sound);
+            Map focus = Current.Game.CurrentMap;
+            if (focus == null || !WorldRendererUtility.DrawingMap) return;
+            bool onRoof = universe.ShowShipHulls || focus == host.RoofMap;
+            Map shown = onRoof ? host.RoofMap : host.map;
+            if (cell.ShouldSpawnMotesAt(shown, drawOffscreen: false))
+                DrawDrillStrike(shown, cell, facing, onRoof, light);
+
+            if (!host.ContainsLayer(focus) || DeltaVMod.CurrentSettings?.spaceImpactSound == false) return;
+            var sound = SoundInfo.InMap(new TargetInfo(cell, focus));
+            sound.volumeFactor = (light ? 0.60f : 1f) * (onRoof ? 1f : 0.80f);
+            sound.pitchFactor = (light ? 1.12f : 1f) * (onRoof ? 1f : 0.88f);
+            DeltaVDefOf.DeltaV_RoofDrillStrike.PlayOneShot(sound);
+        }
+
+        private static void DrawDrillStrike(Map map, IntVec3 cell, Rot4 facing, bool onRoof, bool light)
+        {
+            Vector3 origin = cell.ToVector3Shifted() +
+                (onRoof ? facing.FacingCell.ToVector3() * 0.35f : Vector3.forward * 0.35f);
+            if (onRoof)
+                FleckMaker.Static(origin, map, FleckDefOf.ShotFlash, light ? 0.75f : 1.1f);
+            else if (!light)
+            {
+                var dust = FleckMaker.GetDataStatic(origin, map, FleckDefOf.DustPuff, 0.65f);
+                dust.velocityAngle = 180f;
+                dust.velocitySpeed = 0.4f;
+                map.flecks.CreateFleck(dust);
+            }
+            int count = onRoof ? (light ? 2 : 4) : (light ? 1 : 2);
+            float direction = onRoof ? facing.AsAngle : 180f;
+            float spread = onRoof ? 40f : 15f;
+            for (int i = 0; i < count; i++)
+            {
+                var spark = FleckMaker.GetDataStatic(origin, map, FleckDefOf.MicroSparksFast, onRoof ? 0.85f : 0.45f);
+                spark.velocityAngle = direction + (count == 1 ? 0f : Mathf.Lerp(-spread, spread, i / (count - 1f)));
+                spark.velocitySpeed = onRoof ? 1.25f : 0.48f;
+                map.flecks.CreateFleck(spark);
+            }
         }
 
         private SpacePose AnchorPose(VisualAnchor anchor)

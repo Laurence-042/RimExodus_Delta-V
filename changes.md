@@ -68,6 +68,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 修复机械体钻孔声难以辨认、舰顶火花微弱、舰内看不出受钻位置的问题。钻孔时能听到一重一轻的金属双敲，舰顶可见钻头前方的喷溅，舰内可凭顶板落下的火星定位受钻格。
+  Mech drilling now produces a distinct heavy strike followed by a lighter tap. Sparks spray ahead of the drill on the hull and fall from the affected ceiling tile inside, showing the crew where the breach is forming.
+
 - 修复开启「查看船壳」后露天平台上的设备和机械体消失的问题。本船及邻船都保留真实主图。查看船壳无需生成舰顶图，搬走最后一件舰顶载荷后，镜头和驾驶仍在原船。
   Fixed equipment and mechanoids disappearing from open platforms in hull view. Each ship keeps its live map. Viewing a hull creates no roof map, and clearing its last occupant or item preserves the camera and helm on the same ship.
 
