@@ -1300,6 +1300,16 @@ namespace DeltaV
         private SpaceObject pendingClickObject;
         private Vector2 pendingClickScreen;
 
+        [HarmonyPatch(typeof(MapInterface), nameof(MapInterface.Notify_SwitchedMap))]
+        private static class ClearShellClickOnMapSwitch
+        {
+            private static void Postfix()
+            {
+                var universe = Current.Game?.GetComponent<UniverseManager>();
+                if (universe != null) universe.pendingClickObject = null;
+            }
+        }
+
         /// <summary>
         /// 点击显示中的宇宙对象外壳 → 聚焦切换到对应地图（容器与 POI 通用）。
         /// 让位规则：瞄准会话（Targeter 激活）或建造设计器选中时完全不参与；
@@ -1309,8 +1319,10 @@ namespace DeltaV
         /// </summary>
         internal void HandleShellClick()
         {
-            Map current = RimExodus.Maps.MapRuntime.Current?.Rendering.FrameHost;
-            if (current == null || current != Find.CurrentMap || ShellFrame.Host != current
+            // Waylith dispatches clicks before collecting this frame's render plans.
+            // Pick the last displayed order only while its host is still the focused map.
+            Map current = Find.CurrentMap;
+            if (current == null || current.Disposed || ShellFrame.Host != current
                 || !RimWorld.Planet.WorldRendererUtility.DrawingMap)
             {
                 pendingClickObject = null;

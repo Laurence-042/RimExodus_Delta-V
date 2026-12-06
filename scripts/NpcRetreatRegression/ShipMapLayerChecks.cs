@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using DeltaV;
 using HarmonyLib;
+using RimExodus.Maps;
 using RimWorld;
 using RimWorld.Planet;
 using UnityEngine;
@@ -123,9 +127,163 @@ internal static partial class Program
                     "a free-flying pawn in front of the host remains pickable over its hull");
             }
         }
+        CheckShellClickAcrossFrames(universe, host, roof, other, overlap, visible, vacuum);
         universe.ShellFrame.Clear();
         Check(universe.ShellFrame.Host == null && universe.ShellFrame.Objects.Count == 0,
             "discarding a frame releases old layers and candidates");
+    }
+
+    static int shellInputFrame;
+    static EventType shellMouseEvent;
+    static Vector3 shellMapPoint;
+    static Vector2 shellCameraPoint;
+    static float shellCameraSize;
+    static MapInterface shellMapUI;
+    enum ShellClickScenario { Visible, Covered, SwitchLayer, SwitchBack }
+
+    // Unity's IMGUI event accessors and frame clock are native calls in the headless runner.
+    // Substitute their values, leaving the click handler, REF frame gate and focus queue intact.
+    static IEnumerable<CodeInstruction> ShellClickInputReads(IEnumerable<CodeInstruction> instructions)
+    {
+        foreach (var instruction in instructions)
+        {
+            if (instruction.operand is MethodInfo method)
+            {
+                string replacement = method.DeclaringType == typeof(Event) ? method.Name switch
+                {
+                    "get_current" => nameof(ShellFixtureEvent),
+                    "get_type" or "get_rawType" => nameof(ShellFixtureEventType),
+                    "get_button" => nameof(ShellFixtureButton),
+                    "get_mousePosition" => nameof(ShellFixtureScreenPoint),
+                    _ => null
+                } : method.DeclaringType == typeof(Time) && method.Name == "get_frameCount" ? nameof(ShellFixtureFrame)
+                  : method.DeclaringType == typeof(MapRenderService) && method.Name == "get_FrameHost" ? nameof(ClickFrameHost)
+                  : method.DeclaringType == typeof(UI) && method.Name == nameof(UI.MouseMapPosition) ? nameof(ReadShellPoint) : null;
+                if (replacement != null)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = AccessTools.Method(typeof(Program), replacement);
+                }
+            }
+            yield return instruction;
+        }
+    }
+
+    static Event ShellFixtureEvent() => null;
+    static EventType ShellFixtureEventType(Event ev) => shellMouseEvent;
+    static int ShellFixtureButton(Event ev) => 0;
+    static Vector2 ShellFixtureScreenPoint(Event ev) => new Vector2(500f, 300f);
+    static int ShellFixtureFrame() => shellInputFrame;
+    static Vector3 ReadShellPoint() => shellMapPoint;
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void ClickRenderedHull(UniverseManager universe) => throw new NotSupportedException();
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static Map ClickFrameHost(MapRenderService service) => throw new NotSupportedException();
+    static bool ReadShellMapUI(ref MapInterface __result) { __result = shellMapUI; return false; }
+    static bool ShellInputUnclaimed(ref bool __result) { __result = false; return false; }
+    static bool SkipShellPresentation() => false;
+    static bool RecordShellCamera(Vector3 rootPos, float rootSize)
+    {
+        shellCameraPoint = new Vector2(rootPos.x, rootPos.z);
+        shellCameraSize = rootSize;
+        return false;
+    }
+
+    static void CheckShellClickAcrossFrames(UniverseManager universe, MapSpaceObject host, Map roof,
+        MapSpaceObject neighbor, IntVec3 cell, TerrainDef opaque, TerrainDef vacuum)
+    {
+        var hooks = new Harmony("DeltaV.Tests.ShellClick");
+        var runtime = MapRuntime.Current;
+        var render = runtime.Rendering;
+        var hostField = AccessTools.Field(render.GetType(), "host");
+        var frameField = AccessTools.Field(render.GetType(), "frame");
+        var previousHost = hostField.GetValue(render);
+        var previousFrame = frameField.GetValue(render);
+        var game = Current.Game;
+        var cameraField = AccessTools.Field(typeof(Current), "cameraDriverInt");
+        var previousCamera = cameraField.GetValue(null);
+        var previousFocus = game.currentMapIndex;
+        var previousRenderer = Find.World.renderer;
+        var camera = (CameraDriver)Raw(typeof(CameraDriver));
+        // Unity's null comparison treats a driver without a native handle as destroyed.
+        Set(typeof(UnityEngine.Object), camera, "m_CachedPtr", new IntPtr(1));
+        Set(camera, "rootSize", 22f);
+        shellMapUI = (MapInterface)Raw(typeof(MapInterface));
+        shellMapUI.targeter = new Targeter();
+        shellMapUI.designatorManager = new DesignatorManager();
+        void Stub(MethodInfo target, string prefix) => hooks.Patch(target, prefix: new HarmonyMethod(typeof(Program), prefix));
+        try
+        {
+            cameraField.SetValue(null, camera);
+            Find.World.renderer = (WorldRenderer)Raw(typeof(WorldRenderer));
+            var reads = AccessTools.Method(typeof(Program), nameof(ShellClickInputReads));
+            Harmony.ReversePatch(AccessTools.PropertyGetter(render.GetType(), "FrameHost"),
+                new HarmonyMethod(typeof(Program), nameof(ClickFrameHost)), reads);
+            Stub(AccessTools.PropertyGetter(typeof(Find), "MapUI"), nameof(ReadShellMapUI));
+            Stub(AccessTools.PropertyGetter(typeof(WorldRendererUtility), "DrawingMap"), nameof(ReadDrawingMap));
+            Stub(AccessTools.Method(typeof(SpaceAimController), "MouseOverUiWindow"), nameof(ShellInputUnclaimed));
+            Stub(AccessTools.PropertyGetter(typeof(ShipControlService), "AimSessionOnFocusedMap"), nameof(ShellInputUnclaimed));
+            Stub(AccessTools.Method(typeof(MapInterface), "Notify_SwitchedMap"), nameof(SkipShellPresentation));
+            Stub(AccessTools.Method(typeof(AmbientSoundManager), "Notify_SwitchedMap"), nameof(SkipShellPresentation));
+            Stub(AccessTools.Method(typeof(CameraDriver), "SetRootPosAndSize"), nameof(RecordShellCamera));
+            var switchHook = typeof(UniverseManager).GetNestedType("ClearShellClickOnMapSwitch", BindingFlags.NonPublic);
+            if (switchHook != null) hooks.CreateClassProcessor(switchHook).Patch();
+            Harmony.ReversePatch(AccessTools.Method(typeof(UniverseManager), "HandleShellClick"),
+                new HarmonyMethod(typeof(Program), nameof(ClickRenderedHull)), reads);
+
+            void Display(Map layer)
+            {
+                universe.ShellFrame.Build(universe, universe.FrameOf(layer), layer);
+                hostField.SetValue(render, layer);
+                frameField.SetValue(render, shellInputFrame);
+            }
+            void Click(EventType type)
+            {
+                shellInputFrame++;
+                Check(ClickFrameHost(render) == null, "GUI receives mouse input before REF begins the new frame");
+                shellMouseEvent = type;
+                ClickRenderedHull(universe);
+            }
+            shellMapPoint = cell.ToVector3Shifted();
+            foreach (var layer in new[] { host.map, roof })
+            foreach (bool native in new[] { false, true })
+            {
+                universe.UseNativeMapShellRendering = native;
+                Map alternate = layer == roof ? host.map : roof;
+                foreach (ShellClickScenario scenario in Enum.GetValues(typeof(ShellClickScenario)))
+                {
+                    game.CurrentMap = layer;
+                    host.map.terrainGrid.topGrid[host.map.cellIndices.CellToIndex(cell)] =
+                        scenario == ShellClickScenario.Covered ? opaque : vacuum;
+                    Display(layer);
+                    Click(EventType.MouseDown);
+                    Check(Find.CurrentMap == layer, "press leaves the source map focused");
+                    if (scenario is ShellClickScenario.SwitchLayer or ShellClickScenario.SwitchBack) game.CurrentMap = alternate;
+                    if (scenario == ShellClickScenario.SwitchBack) game.CurrentMap = layer;
+                    Map atRelease = Find.CurrentMap;
+                    Display(atRelease);
+                    shellCameraSize = 0f;
+                    Click(EventType.MouseUp);
+                    Check(Find.CurrentMap == atRelease, "release waits for the frame transition");
+                    runtime.FrameTransitions.Run();
+                    bool accepted = scenario == ShellClickScenario.Visible;
+                    Check(Find.CurrentMap == (accepted ? neighbor.map : atRelease),
+                        $"cross-frame shell click {scenario} ends on the expected map (roof={layer == roof}, native={native})");
+                    Check(accepted ? shellCameraSize == 22f && (shellCameraPoint - new Vector2(shellMapPoint.x, shellMapPoint.z)).sqrMagnitude < .001f
+                        : shellCameraSize == 0f, $"camera after {scenario}: ({shellCameraPoint.x}, {shellCameraPoint.y}), size {shellCameraSize}");
+                }
+            }
+        }
+        finally
+        {
+            hooks.UnpatchAll(hooks.Id);
+            game.currentMapIndex = previousFocus;
+            cameraField.SetValue(null, previousCamera);
+            Find.World.renderer = previousRenderer;
+            shellMapUI = null;
+            hostField.SetValue(render, previousHost);
+            frameField.SetValue(render, previousFrame);
+        }
     }
 
     static bool SwitchRoofFixtureFocus(SpaceObject target)

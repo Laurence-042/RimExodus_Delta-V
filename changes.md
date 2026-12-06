@@ -62,6 +62,9 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+- 修复在舰内或舰顶点击另一艘船露出的船壳无法切图的问题。点击后相机对准被点中的位置，按住鼠标期间切层或切图会取消这次点选。
+  Fixed clicks on another ship’s visible hull failing to switch maps from the interior or roof. The camera centers on the clicked point. Switching layers or maps while holding the mouse button cancels the click.
+
 - 修复舰顶缺少船壳光影、炮塔头、护盾和推进火焰，以及邻船在真实地图模式下遮住聚焦船的问题。两种模式下，舱外人员和独立飞行的穿梭机都显示在聚焦船上方。
   Fixed missing hull lighting, turret heads, shields and engine plumes in the roof view. Neighboring ships now stay behind the focused ship in both display modes, with spacewalking pawns and free-flying shuttles in front.
 
