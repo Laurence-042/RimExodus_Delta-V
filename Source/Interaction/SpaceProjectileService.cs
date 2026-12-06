@@ -441,6 +441,7 @@ namespace DeltaV
             projectile.mass = launchSpec.mass; projectile.beamEnergyScale = launchSpec.beamEnergyScale;
             projectile.timedFuseRemaining = launchSpec.timedFuseDistance;
             projectile.damageSource = launchSpec.damageSource;
+            if (props.hostileTargetsOnly && missileTarget.HasLock) ResolveTarget(projectile);
             projectiles.Add(projectile);
             if (diagnosticAim.HasValue && missileTarget.Kind == CombatTargetKind.Ship
                 && CombatTarget.ForShip(missileTarget.Ship).TryResolve(universe, out var aimed)
@@ -875,11 +876,29 @@ namespace DeltaV
             {
                 p.targetSampleTick = tick;
                 p.targetContainerId = 0;
-                if (p.target.TryResolve(universe, out var resolved))
+                if (p.target.TryResolve(universe, out var resolved)
+                    && (p.props?.hostileTargetsOnly != true || HostileLock(p, resolved)))
                 { p.targetContainerId = resolved.Container?.objectId ?? 0; p.targetPose = resolved.Pose; }
                 else ForgetTarget(p); // 身份消失后永久停止制导，不等待另一个同号对象。
             }
             return p.targetContainerId != 0 && universe.ObjectById(p.targetContainerId) != null;
+        }
+
+        private static bool HostileLock(Projectile p, ResolvedCombatTarget target)
+        {
+            Faction firingFaction = p.container.faction;
+            if (target.Ship != null) return target.Ship.Faction.HostileTo(firingFaction);
+            if (target.Container == null) return false;
+            if (p.target.MapPoint is Vector2 point)
+            {
+                var view = SpaceCollision.TargetView.Of(target.Container);
+                var cell = new IntVec3(Mathf.FloorToInt(point.x), 0, Mathf.FloorToInt(point.y));
+                if (!cell.InBounds(view.map)) return false;
+                view.TryStructure(cell, out _, out Thing thing);
+                return view.FactionAt(thing, cell).HostileTo(firingFaction);
+            }
+            // An unqualified lock on a mixed map cannot identify a particular enemy.
+            return target.Container.Factions.All(faction => faction.HostileTo(firingFaction));
         }
 
         private static void ForgetTarget(Projectile p)

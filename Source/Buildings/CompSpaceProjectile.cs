@@ -32,6 +32,8 @@ namespace DeltaV
 
         /// <summary>导弹：限速转向弹头，并沿朝向施加有限加速度追踪目标。</summary>
         public bool guided;
+        /// <summary>Only hostile targets can guide or trigger this projectile in flight.</summary>
+        public bool hostileTargetsOnly;
 
         /// <summary>转向率上限（度/秒；默认近似即时转向）。</summary>
         public float turnRateDegPerSec = 1080f;

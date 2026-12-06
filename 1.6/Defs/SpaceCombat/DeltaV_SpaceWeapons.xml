@@ -752,7 +752,7 @@
         <cooldownTicks>300</cooldownTicks>
         <minRange>12</minRange>
         <range>220</range>
-        <muzzleOffset>(0,1.6)</muzzleOffset>
+        <muzzleOffset>(0,2.1)</muzzleOffset>
         <intrinsicAimSkill>20</intrinsicAimSkill>
       </li>
       <li Class="DeltaV.CompProperties_LoadedProjectileGraphic">

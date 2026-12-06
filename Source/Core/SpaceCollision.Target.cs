@@ -91,6 +91,25 @@ namespace DeltaV
             }
             internal bool BelongsTo(DriveSubject ship, RayContact hit) =>
                 ship.key > 0 && ContactOwner(hit) == ship;
+            internal Faction FactionAt(Thing thing, IntVec3 cell)
+            {
+                if (thing is Pawn) return thing.Faction;
+                if (entityBacked) return entity?.Faction ?? owner.faction;
+                if (thing != null)
+                {
+                    ShipBase ship = ShipRegistry.ShipOf(thing);
+                    if (ship.IsValid) return ship.Faction;
+                    if (thing.Faction != null) return thing.Faction;
+                }
+                if (map != null && cell.InBounds(map))
+                {
+                    int key = SubstructureOwnership.TryGet(map)?.OwnerAt(cell) ?? 0;
+                    if (ShipRegistry.MainConsoleForOwner(map, key) is { } console)
+                        return console.Vessel.Faction;
+                }
+                // Environment ownership applies only to a map without active ships.
+                return owner.faction != null && !owner.Ships.Any() ? owner.faction : null;
+            }
             internal bool HasRigidStructure => Valid && map != null && !entityBacked;
             internal bool CanHullContact => HasRigidStructure && !owner.projectileRoleOverride && !owner.IsScattered;
             internal Vector2 ToLocal(Vector2 backendPoint) => map != null

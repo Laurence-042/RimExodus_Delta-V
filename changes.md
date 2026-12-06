@@ -73,6 +73,11 @@ This file records player-visible changes in released versions and the near-term 
 - 修复原版迫击炮在地面模式下装弹、有人操作后仍无法强制攻击的问题。舰炮在地面模式下按原版炮塔逻辑索敌和开火，由炮塔自己的停火开关控制。舰船解除武装、停用武器组或下令停火时，地面炮手仍会留岗。
   Fixed an issue that prevented a loaded, manned vanilla mortar from firing at a forced target in ground mode. Ground-mode ship turrets now acquire targets and fire using vanilla turret behavior and obey their own hold-fire toggle. Ground gunners stay at their posts when the ship is disarmed, their weapon group is disabled, or the ship is ordered to hold fire.
 
+本次实测反馈：「当前似乎导弹发射架总会把自己炸掉？」
+
+- 导弹架炮口前移半格。舰载导弹只追踪和命中敌对目标，离架或掉头穿过母舰时均可安全通过。命中敌舰后的爆炸仍可能波及附近友军。
+  Moved the missile launch point half a cell forward. Ship-launched missiles track and hit only hostiles, so they clear the launcher and can turn back through their own ship safely. Explosions on enemy ships can still damage nearby allies.
+
 ### 0.2.0 — 2026-12-05
 
 #### 核心开发路线进度 / Core development progress

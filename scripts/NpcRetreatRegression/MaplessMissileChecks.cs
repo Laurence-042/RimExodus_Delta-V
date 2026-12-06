@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Linq;
+using System.Xml.Linq;
 using DeltaV;
 using HarmonyLib;
 using RimWorld;
@@ -75,6 +76,8 @@ internal static partial class Program
         };
         DefDatabase<SpaceImpactEffectDef>.Add(hitEffect);
         var flak = new Harmony("DeltaV.Regression.MaplessMissile");
+        flak.Patch(typeof(CompProjectileInterceptor).TypeInitializer,
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
         flak.Patch(AccessTools.PropertyGetter(typeof(Find), nameof(Find.Selector)),
             prefix: new HarmonyMethod(typeof(Program), nameof(OfflineMissileSelector)));
         flak.Patch(AccessTools.Method(typeof(DamageWorker), nameof(DamageWorker.Apply)),
@@ -86,9 +89,10 @@ internal static partial class Program
             transpiler: new HarmonyMethod(typeof(Program), nameof(MaplessSoundBoundary)));
         SpaceObject missile = universe.CapturePayload(body, new SpacePose(Vector3.forward, .3f), null);
         Map[] maps = Find.Maps.ToArray();
-        Find.Maps.Clear(); // The production hit should need no Unity scene or map reservation managers.
         try
         {
+            CheckFlushMissileRack(universe);
+            Find.Maps.Clear(); // The production hit should need no Unity scene or map reservation managers.
             Check(missile.Payload is AbstractMissile && missile.IsTransient && missile.InterceptionEligible
                 && missile.map == null && missile.InterceptionBody == body, "mapless missile uses its real Building and transient role");
             var shots = Enumerable.Range(0, 4).Select(i => new SpaceCollision.SweptBody
@@ -139,8 +143,188 @@ internal static partial class Program
         {
             flak.UnpatchAll(flak.Id);
             universe.UnregisterObject(missile);
+            Find.Maps.Clear();
             Find.Maps.AddRange(maps);
         }
+    }
+
+    static void CheckFlushMissileRack(UniverseManager universe)
+    {
+        XElement Definition(string file, string name) => XDocument.Load($"1.6/Defs/SpaceCombat/{file}.xml")
+            .Root.Elements("ThingDef").Single(node => (string)node.Element("defName") == name);
+        var rackXml = Definition("DeltaV_SpaceWeapons", "DeltaV_Weapon_MissileLauncher");
+        var gunXml = rackXml.Element("comps").Elements().Single(c => (string)c.Attribute("Class") == "DeltaV.CompProperties_SpaceWeapon");
+        var roundXml = Definition("DeltaV_SpaceProjectiles", (string)gunXml.Element("projectileDef"));
+        var flightXml = roundXml.Element("comps").Elements().Single(c => (string)c.Attribute("Class") == "DeltaV.CompProperties_SpaceProjectile");
+        var round = TestBuildingDef((string)roundXml.Element("defName"));
+        round.size = IntVec2.FromString((string)roundXml.Element("size"));
+        var flight = new CompProperties_SpaceProjectile { speed = (float)flightXml.Element("speed"),
+            guided = (bool)flightXml.Element("guided"), hostileTargetsOnly = (bool)flightXml.Element("hostileTargetsOnly"),
+            coldLaunchSpeedFactor = (float)flightXml.Element("coldLaunchSpeedFactor") };
+        if (flightXml.Element("collisionRadius") is XElement radius) flight.collisionRadius = (float)radius;
+        round.comps.Add(flight);
+        var rackDef = TestBuildingDef((string)rackXml.Element("defName"));
+        rackDef.size = IntVec2.FromString((string)rackXml.Element("size"));
+        rackDef.rotatable = true;
+        rackDef.passability = Traversability.Impassable;
+        var gun = new CompProperties_SpaceWeapon { projectileDef = round, range = (float)gunXml.Element("range"),
+            topTurret = (bool)gunXml.Element("topTurret"), muzzleOffset = ParseHelper.FromString<Vector2>((string)gunXml.Element("muzzleOffset")) };
+        rackDef.comps.Add(gun);
+        var wall = TestBuildingDef("MissileRackWall");
+        wall.passability = Traversability.Impassable;
+        using var odyssey = new FixtureOdyssey();
+        foreach (var rotation in new[] { Rot4.North, Rot4.East, Rot4.South, Rot4.West })
+        {
+            var map = TestMap(47000 + rotation.AsInt, 15);
+            var frame = new MapSpaceObject(map.uniqueID, map, new SpacePose(Vector3.forward, 0));
+            universe.RegisterObject(frame);
+            try
+            {
+                var console = AddTestConsole(map, Faction.OfPlayer, 47100 + rotation.AsInt);
+                IntVec3 forward = rotation.FacingCell;
+                MoveCombatFixture(console.parent, map.Center - forward * 2);
+                var deck = FixtureFoundation("MissileRackDeck");
+                foreach (var cell in CellRect.CenteredOn(map.Center, 3).Cells)
+                    SetFixtureFoundation(map, cell, deck, console.shipId);
+                var rack = CreateFixtureBuilding(rackDef, 47200, map.Center, rotation, Faction.OfPlayer);
+                PlaceFixtureBuilding(rack, map);
+                var weapon = rack.GetComp<CompSpaceWeapon>();
+                IntVec3 side = new IntVec3(forward.z, 0, -forward.x);
+                IntVec3 lip = map.Center + forward;
+                PlaceHullFixtureBuilding(map, lip + side, wall, 100, 47201);
+                PlaceHullFixtureBuilding(map, lip - side, wall, 100, 47202);
+                var muzzle = SpaceWeaponGeometry.MuzzleMapPoint(weapon);
+                float angle = ShipOrientation.AngleFromRot4(rotation);
+                var source = SpaceDamageSource.From(weapon.OwnerShip, frame);
+                Check(source.IsValid && source.Attacker == console.Vessel.Identity, $"missile rack {rotation.AsInt} belongs to the firing ship");
+                (bool resolved, Thing building) Sweep(Vector2 start, Vector2 end)
+                {
+                    Thing hit = null;
+                    var body = new SpaceCollision.SweptBody { attacker = new SpaceObject(47300, frame.pose) { faction = rack.Faction },
+                        projectileDef = round, launcher = rack, weapon = weapon, excludeContainer = frame,
+                        selfFire = source.Attacker, damageSource = source, sweepRadius = SpaceProjectileService.FootprintRadius(round),
+                        from = SpaceTransform.MapPointToUniverse(frame, map, start), to = SpaceTransform.MapPointToUniverse(frame, map, end),
+                        onStructureImpact = (_, thing, _, _, _) => { hit = thing; return true; } };
+                    SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { body });
+                    return (body.resolvedHit, hit);
+                }
+                Vector2 launchAxis = SpaceTransform.Rotate(Vector2.right, angle);
+                var firstTick = muzzle + launchAxis * (flight.speed * flight.coldLaunchSpeedFactor / 60f);
+                var clearance = new SpaceCollision.RayQuery(frame, collectCover: false);
+                Check(!clearance.Next(muzzle, launchAxis, (firstTick - muzzle).magnitude, round,
+                    SpaceProjectileService.FootprintRadius(round), new HashSet<Thing> { rack }, null,
+                    _ => false, _ => false, out _, skipSubstructure: true),
+                    $"missile rack {rotation.AsInt} physically clears the wall corners before faction filtering");
+                console.combat.avoidFriendlyFire = true;
+                Check(ShipFireSafety.ClearOwnHull(weapon, muzzle, angle), $"missile rack {rotation.AsInt} can fire between flush walls");
+                Check(!Sweep(muzzle, firstTick).resolved, $"missile rack {rotation.AsInt} clears both flush side walls on its first flight tick");
+                PlaceHullFixtureBuilding(map, lip + forward, wall, 100, 47203);
+                Check(!ShipFireSafety.ClearOwnHull(weapon, muzzle, angle), $"missile rack {rotation.AsInt} holds fire for a wall ahead");
+                console.combat.avoidFriendlyFire = false;
+                Check(ShipFireSafety.ClearOwnHull(weapon, muzzle, angle) && !Sweep(muzzle, firstTick).resolved,
+                    $"missile rack {rotation.AsInt} fires through the forward wall with safety off");
+                Check(!Sweep(muzzle + launchAxis * 4, muzzle - launchAxis * 6).resolved,
+                    $"returning missile crosses its own hull without detonating, rotation {rotation.AsInt}");
+                if (rotation == Rot4.North) CheckMissileHostility(universe, frame, rack, round, wall, Sweep);
+            }
+            finally { RetireFixtureMap(map); }
+        }
+    }
+
+    static void CheckMissileHostility(UniverseManager universe, MapSpaceObject frame, Building rack,
+        ThingDef round, ThingDef wall, System.Func<Vector2, Vector2, (bool resolved, Thing building)> sweep)
+    {
+        Map map = frame.map;
+        Faction player = rack.Faction;
+        var enemy = AddTestConsole(map, FleetEnemy, 47400);
+        var enemyCell = new IntVec3(7, 0, 2);
+        MoveCombatFixture(enemy.parent, new IntVec3(7, 0, 1));
+        var deck = FixtureFoundation("EnemyMissileTargetDeck");
+        SetFixtureFoundation(map, enemy.parent.Position, deck, enemy.shipId);
+        SetFixtureFoundation(map, enemyCell, deck, enemy.shipId);
+        var enemyWall = PlaceHullFixtureBuilding(map, enemyCell, wall, 100, 47401);
+        var far = new Vector2(7.5f, 14.5f);
+        var near = new Vector2(7.5f, 1.5f);
+        PlaceHullFixtureBuilding(map, new IntVec3(7, 0, 13), wall, 100, 47402);
+        var friendly = PlaceHullFixtureBuilding(map, new IntVec3(7, 0, 11), wall, 100, 47403);
+        var relation = new FactionRelation { other = player, kind = FactionRelationKind.Neutral };
+        var neighbor = new Faction { def = new FactionDef() };
+        Set(neighbor, "relations", new List<FactionRelation> { relation });
+        SetFixtureFaction(friendly, neighbor);
+        frame.faction = FleetEnemy;
+        Check(sweep(far, near) == (true, enemyWall), "missile passes unowned wreckage, a neutral wall and its own ship to hit the enemy on the same map");
+        relation.kind = FactionRelationKind.Ally;
+        Check(sweep(far, near) == (true, enemyWall), "allied contact does not hide a later enemy in the same sweep");
+        var view = SpaceCollision.TargetView.Of(frame);
+        var attacker = new SpaceObject(47404, frame.pose) { faction = player };
+        universe.RegisterObject(attacker);
+        object record = CollisionFlight(universe, attacker, round, frame.pose.position);
+        try
+        {
+            var resolve = AccessTools.Method(typeof(SpaceProjectileService), "ResolveTarget");
+            bool Tracks() => (bool)resolve.Invoke(universe.Projectiles, new[] { record });
+            Set(record, "target", CombatTarget.ForContainer(frame));
+            Check(!Tracks(), "an unqualified lock on a mixed map cannot guide on the friendly ship");
+            Set(record, "target", CombatTarget.ForContainer(frame, new Vector2(7.5f, 7.5f)));
+            Set(record, "targetSampleTick", -1);
+            Check(!Tracks(), "a lock on a friendly part of an otherwise hostile map is refused");
+            Set(record, "target", CombatTarget.ForContainer(frame, new Vector2(7.5f, 2.5f)));
+            Set(record, "targetSampleTick", -1);
+            Check(Tracks(), "a lock on an enemy part of the same map is accepted");
+            Set(record, "target", CombatTarget.ForShip(enemy.Vessel.Identity));
+            Set(record, "targetSampleTick", -1);
+            Check(Tracks(), "a missile can guide on the hostile ship within a mixed map");
+
+            var fuse = AccessTools.Method(typeof(SpaceCollision), "TryFindTimedFuseContact");
+            bool TriggersAt(IntVec3 cell)
+            {
+                Vector3 point = view.BackendToUniverse(new Vector2(cell.x + .5f, cell.z + .5f));
+                var body = new SpaceCollision.SweptBody { attacker = attacker, projectileDef = round,
+                    from = point, to = point, timedFuseActive = true, timedFuseRemaining = 0 };
+                return (bool)fuse.Invoke(null, new object[] { universe, universe.objects, body, null });
+            }
+            Check(!TriggersAt(map.Center) && TriggersAt(enemyCell), "precision fuse accepts only the enemy deck on a mixed map");
+            SetFixtureFaction((Building)enemy.parent, player);
+            Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+            Check(!Tracks() && !((CombatTarget)AccessTools.Field(record.GetType(), "target").GetValue(record)).HasLock,
+                "guidance drops the lock when the target ceases to be hostile");
+            Check(!sweep(far, near).resolved, "a former enemy immediately becomes transparent to a returning missile");
+            SetFixtureFaction((Building)enemy.parent, FleetEnemy);
+            CheckMissileGuardContacts(universe, frame, attacker, round, enemyWall, friendly, far, near);
+        }
+        finally
+        {
+            ProjectileRecords(universe.Projectiles).Remove(record);
+            universe.UnregisterObject(attacker);
+        }
+    }
+
+    static void CheckMissileGuardContacts(UniverseManager universe, MapSpaceObject frame, SpaceObject attacker,
+        ThingDef round, Building enemyWall, Building allyWall, Vector2 from, Vector2 to)
+    {
+        CompProjectileInterceptor Guard(Building host)
+        {
+            var guard = (CompProjectileInterceptor)Raw(typeof(CompProjectileInterceptor));
+            guard.parent = host;
+            guard.Initialize(new CompProperties_ProjectileInterceptor { radius = 2f, hitPoints = 100 });
+            guard.PostPostMake();
+            guard.currentHitPoints = 100;
+            Set(guard, "lastInterceptTicks", -999999);
+            Set(guard, "startedChargingTick", -1);
+            AddFixtureComponents(host, guard);
+            return guard;
+        }
+        var allied = Guard(allyWall);
+        var hostile = Guard(enemyWall);
+        var view = SpaceCollision.TargetView.Of(frame);
+        var body = new SpaceCollision.SweptBody { attacker = attacker, projectileDef = round,
+            sweepRadius = SpaceProjectileService.FootprintRadius(round),
+            from = view.BackendToUniverse(from), to = view.BackendToUniverse(to) };
+        object[] args = { universe, universe.objects, body, null, null };
+        var find = AccessTools.Method(typeof(SpaceCollision), "TryFindFirstContact");
+        Check(allied.Active && hostile.Active && (bool)find.Invoke(null, args)
+            && ((SpaceCollision.SweepContact)args[4]).ray.guard?.interceptor == hostile,
+            "the missile passes an active allied guard shield and first contacts the hostile shield");
     }
 
     static void CheckDeferredDamageAdapters(UniverseManager universe, ThingDef bodyDef,
