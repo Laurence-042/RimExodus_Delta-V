@@ -201,7 +201,7 @@ namespace DeltaV
         }
 
         private static bool SupportedOpenCell(Map map, IntVec3 cell)
-            => cell.InBounds(map) && SubstructureOwnership.HasFoundation(map, cell)
+            => cell.InBounds(map) && SubstructureOwnership.SupportsAt(map, cell)
                 && cell.Walkable(map)
                 && !map.thingGrid.ThingsListAtFast(cell).Any(thing =>
                     SpaceStructureRules.IsSolidStructure(thing) && thing is not Building_DockingPort);

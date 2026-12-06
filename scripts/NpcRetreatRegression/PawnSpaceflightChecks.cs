@@ -7,6 +7,7 @@ using HarmonyLib;
 using RimWorld;
 using UnityEngine;
 using Verse;
+using Verse.AI;
 
 internal static partial class Program
 {
@@ -633,6 +634,122 @@ internal static partial class Program
             "wearing the same suit again restores only its recorded propulsion");
     }
 
+    // The adjacent western exit is in a disconnected room in this pathfinding fixture.
+    static bool AsteroidAccessReachable(Pawn pawn, LocalTargetInfo dest, ref bool __result)
+    {
+        __result = dest.Cell != pawn.Position + IntVec3.West;
+        return false;
+    }
+
+    static void CheckAsteroidPersonnelAccess()
+    {
+        Map map = TestMap(65011, 9);
+        map.roofGrid = new RoofGrid(map);
+        var roofs = (RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid").GetValue(map.roofGrid);
+        var rock = (TerrainDef)Raw(typeof(TerrainDef));
+        rock.defName = "accessRock";
+        rock.natural = true;
+        var roof = new RoofDef { defName = "accessRoof", isNatural = true };
+        var previousSpace = TerrainDefOf.Space;
+        var previousVoid = DeltaVDefOf.DeltaV_Void;
+        var pawn = (Pawn)Raw(typeof(Pawn));
+        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+        IntVec3 start = map.Center;
+        IntVec3 edge = start + IntVec3.East + IntVec3.East;
+        int Index(IntVec3 cell) => map.cellIndices.CellToIndex(cell);
+        void StandAt(IntVec3 cell) => Set(typeof(Thing), pawn, "positionInt", cell);
+        bool Exit(out PersonnelExitSite exit) => PersonnelAccess.TryResolveExit(pawn, out exit);
+        bool Land(IntVec3 cell, out PersonnelLandingSite site) => PersonnelAccess.TryResolveLanding(map, cell, out site);
+        var reachPatch = new Harmony("DeltaV.Regression.AsteroidAccessReach");
+        try
+        {
+            reachPatch.Patch(AccessTools.Method(typeof(ReachabilityUtility), nameof(ReachabilityUtility.CanReach),
+                new[] { typeof(Pawn), typeof(LocalTargetInfo), typeof(PathEndMode), typeof(Danger),
+                    typeof(bool), typeof(bool), typeof(TraverseMode) }),
+                prefix: new HarmonyMethod(typeof(Program), nameof(AsteroidAccessReachable)));
+            TerrainDefOf.Space = (TerrainDef)Raw(typeof(TerrainDef));
+            TerrainDefOf.Space.defName = "Space";
+            TerrainDefOf.Space.exposesToVacuum = true;
+            TerrainDefOf.Space.passability = Traversability.Impassable;
+            DeltaVDefOf.DeltaV_Void = (TerrainDef)Raw(typeof(TerrainDef));
+            DeltaVDefOf.DeltaV_Void.defName = "DeltaV_Void";
+            DeltaVDefOf.DeltaV_Void.passability = Traversability.Impassable;
+            Array.Fill(map.terrainGrid.topGrid, rock);
+            Array.Fill(roofs, roof);
+            roofs[Index(start)] = null;
+            StandAt(start);
+            bool canLand = Land(start, out var frozen);
+            Check(!SubstructureOwnership.HasFoundation(map, start)
+                && Exit(out var vertical) && vertical.Vertical && vertical.kind == PersonnelAccessKind.OpenDeck
+                && PersonnelAccess.TryFindReachableExit(pawn, out var local) && local.cell == start
+                && canLand && frozen.kind == PersonnelAccessKind.OpenDeck && frozen.cell == start,
+                "unroofed asteroid interior supports manual vertical exit, automatic exit in place and exact landing");
+            foreach (var vacuum in new[] { TerrainDefOf.Space, DeltaVDefOf.DeltaV_Void })
+            {
+                map.terrainGrid.topGrid[Index(start)] = vacuum;
+                Check(!Exit(out _) && !Land(start, out _) && !PersonnelAccess.StillValid(frozen),
+                    vacuum.defName + " cannot support personnel or retain a frozen rock landing");
+            }
+            map.terrainGrid.topGrid[Index(start)] = rock;
+            roofs[Index(start)] = roof;
+            map.terrainGrid.topGrid[Index(start + IntVec3.North + IntVec3.East)] = TerrainDefOf.Space;
+            Check(!Exit(out _) && !Land(start, out _) && !PersonnelAccess.StillValid(frozen)
+                && !PersonnelAccess.Drillable(map, start),
+                "roofed asteroid interior rejects exit, landing and drilling with vacuum only diagonally adjacent");
+            map.terrainGrid.topGrid[Index(start + IntVec3.North + IntVec3.East)] = rock;
+            roofs[Index(start + IntVec3.West)] = null;
+            map.terrainGrid.topGrid[Index(edge + IntVec3.East)] = TerrainDefOf.Space;
+            Check(PersonnelAccess.TryFindReachableExit(pawn, out var selected) && selected.cell == edge
+                && selected.kind == PersonnelAccessKind.VacuumEdge && selected.outward == IntVec3.East,
+                "automatic exit skips a nearer unreachable open cell and selects the reachable roofed rock edge");
+            StandAt(edge);
+            Check(Exit(out var lateral) && lateral.outward == IntVec3.East && !lateral.Vertical
+                && PersonnelAccess.StillValid(pawn, selected)
+                && Land(edge, out var rim) && rim.kind == PersonnelAccessKind.VacuumEdge && rim.cell == edge,
+                "arrival at the selected rock edge permits lateral exit and exact landing");
+            map.terrainGrid.topGrid[Index(edge + IntVec3.East)] = rock;
+            Check(!Exit(out _) && !PersonnelAccess.StillValid(pawn, selected) && !Land(edge, out _),
+                "a sealed rock edge rejects release when the job arrives");
+            roofs[Index(edge)] = null;
+            var wall = (Building)Raw(typeof(Building));
+            wall.def = TestBuildingDef("accessWall");
+            wall.def.building.isNaturalRock = true;
+            Set(typeof(Thing), wall, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+            Set(typeof(Thing), wall, "positionInt", edge);
+            map.thingGrid.ThingsListAtFast(edge).Add(wall);
+            Check(!Exit(out _) && !Land(edge, out _), "standing rock obstructs exit and landing on supported terrain");
+
+            map.thingGrid.ThingsListAtFast(edge).Remove(wall);
+            map.terrainGrid.foundationGrid[Index(edge)] = FixtureFoundation("accessDeck");
+            Check(Exit(out var deck) && deck.kind == PersonnelAccessKind.OpenDeck
+                && Land(edge, out var deckLanding) && deckLanding.kind == PersonnelAccessKind.OpenDeck,
+                "uncovered foundation deck supports vertical exit and landing");
+            roofs[Index(edge)] = roof;
+            map.terrainGrid.topGrid[Index(edge + IntVec3.East)] = TerrainDefOf.Space;
+            Check(Exit(out var deckEdge) && deckEdge.kind == PersonnelAccessKind.VacuumEdge
+                && Land(edge, out var deckRim) && deckRim.kind == PersonnelAccessKind.VacuumEdge,
+                "covered foundation deck beside vacuum supports lateral exit and landing");
+            var port = (Building_DockingPort)Raw(typeof(Building_DockingPort));
+            port.def = TestBuildingDef("accessPort");
+            port.def.thingClass = typeof(Building_DockingPort);
+            Set(typeof(Thing), port, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+            Set(typeof(Thing), port, "positionInt", edge);
+            Set(typeof(Building_Door), port, "openInt", true);
+            Set(typeof(Thing), port, "rotationInt", Rot4.East);
+            map.thingGrid.ThingsListAtFast(edge).Add(port);
+            Check(Exit(out var portExit) && portExit.kind == PersonnelAccessKind.DockingPort
+                && Land(edge, out var portLanding) && portLanding.kind == PersonnelAccessKind.DockingPort,
+                "open docking port facing vacuum takes precedence over the supporting deck edge");
+        }
+        finally
+        {
+            reachPatch.UnpatchAll(reachPatch.Id);
+            TerrainDefOf.Space = previousSpace;
+            DeltaVDefOf.DeltaV_Void = previousVoid;
+            Find.Maps.Remove(map);
+        }
+    }
+
     static void CheckPawnSpaceflight(UniverseManager universe)
     {
         if (DefDatabase<ThingDef>.GetNamedSilentFail("DeltaV_PawnSpaceflightProxy") == null)
@@ -853,6 +970,7 @@ internal static partial class Program
                 && (bool)access.GetMethod("TryResolveLanding", BindingFlags.Static | BindingFlags.NonPublic)
                     .Invoke(null, landingArgs),
                 "an empty moon-pool terrain cell resolves as an exact personnel landing target");
+            CheckAsteroidPersonnelAccess();
         }
         finally
         {

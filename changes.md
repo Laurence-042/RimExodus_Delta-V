@@ -68,6 +68,11 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+本次实测反馈：「目前在无顶的小行星地形和紧邻真空的小行星地形仍然无法出舱。」
+
+- 人员可以从露天岩面或紧邻真空的岩缘手动出舱。自动出舱会优先使用脚下的出口，也能寻找可达的岩缘；舱外人员可以落回选定的岩面。
+  Personnel can launch from uncovered asteroid ground or a rock edge directly beside vacuum. Automatic EVA uses the current cell when possible or finds a reachable exit. Returning personnel can land on the selected rock surface.
+
 - 修复机械体钻孔声难以辨认、舰顶火花微弱、舰内看不出受钻位置的问题。钻孔时能听到一重一轻的金属双敲，舰顶可见钻头前方的喷溅，舰内可凭顶板落下的火星定位受钻格。
   Mech drilling now produces a distinct heavy strike followed by a lighter tap. Sparks spray ahead of the drill on the hull and fall from the affected ceiling tile inside, showing the crew where the breach is forming.
 
