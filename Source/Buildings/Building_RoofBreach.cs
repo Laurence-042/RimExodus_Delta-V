@@ -56,6 +56,17 @@ namespace DeltaV
         public override string GetInspectString() => (base.GetInspectString() + "\n"
             + "DeltaV_RoofBreachDamage".Translate((1f - (float)HitPoints / MaxHitPoints).ToStringPercent())).Trim();
 
+        public override void Kill(DamageInfo? dinfo = null, Hediff exactCulprit = null)
+        {
+            var universe = Current.Game?.GetComponent<UniverseManager>();
+            Map roof = Map;
+            var host = universe?.FrameOf(roof) as MapSpaceObject;
+            IntVec3 cell = Position;
+            base.Kill(dinfo, exactCulprit);
+            if (!Destroyed || host == null || host.RoofMap != roof) return;
+            ShipMapLayers.RemoveSurface(roof, cell);
+        }
+
         protected override void TickInterval(int delta)
         {
             base.TickInterval(delta);
@@ -90,10 +101,7 @@ namespace DeltaV
                 HitPoints -= damage;
                 return;
             }
-            IntVec3 cell = Position;
-            Destroy();
-            host.map.roofGrid.SetRoof(cell, null);
-            universe.ShipLayers.QueueEmptyRelease(host);
+            Kill();
         }
 
         private void TickStrikes(UniverseManager universe, MapSpaceObject host, Pawn driller, int delta)

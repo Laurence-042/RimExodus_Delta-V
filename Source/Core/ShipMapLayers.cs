@@ -18,6 +18,17 @@ namespace DeltaV
         internal static bool Supports(Map main, IntVec3 cell) => main != null && cell.InBounds(main)
             && ShellHullVisuals.HasShellRoof(main, cell);
 
+        internal static bool HasSurface(Map map, IntVec3 cell) => map != null && cell.InBounds(map)
+            && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) is MapSpaceObject host
+            && host.RoofMap == map && cell.GetTerrain(map) == Deck;
+
+        internal static bool RemoveSurface(Map map, IntVec3 cell)
+        {
+            if (!HasSurface(map, cell)) return false;
+            map.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+            return true;
+        }
+
         internal static bool IsRoofContent(Thing thing) => thing is Building_RoofBreach || SpaceScatterService.IsCargo(thing);
 
         internal static bool HasContents(Map map) => map != null && !map.Disposed
@@ -58,17 +69,22 @@ namespace DeltaV
                 ShipStructureAspect.Roof | ShipStructureAspect.Foundation, batch =>
                 {
                     foreach (var change in batch.Changes)
-                    {
-                        if (change.Cell is not IntVec3 cell || !SyncSurface(owner.map, roof, cell)) continue;
-                        if (Building_RoofBreach.At(roof, cell) is { } breach)
-                        {
-                            breach.Destroy();
-                            QueueEmptyRelease(owner);
-                        }
-                        if (roof.thingGrid.ThingsListAtFast(cell).Any(SpaceScatterService.IsCargo))
-                            universe.QueueMapTransition(() => Settle(owner, roof, cell));
-                    }
+                        if (change.Cell is IntVec3 cell) SyncSurface(owner.map, roof, cell);
                 });
+            var surface = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Terrain, batch =>
+            {
+                foreach (var change in batch.Changes)
+                {
+                    // Read the current surface too: a batched removal may already have been rebuilt.
+                    if (change.Cell is not IntVec3 cell || change.Before != Deck || change.After == Deck
+                        || cell.GetTerrain(roof) == Deck) continue;
+                    owner.map.roofGrid.SetRoof(cell, null);
+                    Building_RoofBreach.At(roof, cell)?.Destroy();
+                    if (roof.thingGrid.ThingsListAtFast(cell).Any(SpaceScatterService.IsCargo))
+                        universe.QueueMapTransition(() => Settle(owner, roof, cell));
+                    QueueEmptyRelease(owner);
+                }
+            });
             void ContentsChanged(Thing thing)
             {
                 if (IsRoofContent(thing)) QueueContentsReview(owner);
@@ -78,6 +94,7 @@ namespace DeltaV
             watches.Add(roof, () =>
             {
                 structure.Dispose();
+                surface.Dispose();
                 roof.events.ThingSpawned -= ContentsChanged;
                 roof.events.ThingDespawned -= ContentsChanged;
             });
@@ -88,13 +105,12 @@ namespace DeltaV
             QueueContentsReview(owner);
         }
 
-        private static bool SyncSurface(Map main, Map roof, IntVec3 cell)
+        private static void SyncSurface(Map main, Map roof, IntVec3 cell)
         {
             bool supported = Supports(main, cell);
             TerrainDef terrain = supported ? Deck : DeltaVDefOf.DeltaV_Void;
-            if (cell.GetTerrain(roof) == terrain) return false;
+            if (cell.GetTerrain(roof) == terrain) return;
             roof.terrainGrid.SetTerrain(cell, terrain);
-            return !supported;
         }
 
         private void Settle(MapSpaceObject owner, Map roof, IntVec3 cell)

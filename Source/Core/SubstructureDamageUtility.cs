@@ -21,10 +21,14 @@ namespace DeltaV
         internal static bool TryDamage(Map map, IntVec3 cell, float amount, float breakThreshold,
             Thing instigator = null)
         {
-            if (amount <= 0f || !CanDamage(map, cell)) return false;
+            bool roof = ShipMapLayers.HasSurface(map, cell);
+            if (amount <= 0f || (roof
+                ? SpaceStructureRules.ClassifyCell(map, cell, out _) != SpaceCellKind.Empty
+                : !CanDamage(map, cell))) return false;
             float chance = breakThreshold > 0f ? Math.Min(1f, amount / breakThreshold) : 1f;
             return Rand.Chance(chance)
-                && TryDestroyHitFoundation(map, cell, instigator: instigator);
+                && (roof ? ShipMapLayers.RemoveSurface(map, cell)
+                    : TryDestroyHitFoundation(map, cell, instigator: instigator));
         }
 
         internal static bool TryDestroyHitFoundation(Map map, IntVec3 cell,

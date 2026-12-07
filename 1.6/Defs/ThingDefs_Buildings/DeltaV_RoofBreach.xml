@@ -15,7 +15,7 @@
     <building>
       <isEdifice>false</isEdifice>
       <deconstructible>false</deconstructible>
-      <canBeDamagedByAttacks>false</canBeDamagedByAttacks>
+      <canBeDamagedByAttacks>true</canBeDamagedByAttacks>
     </building>
     <statBases><MaxHitPoints>100</MaxHitPoints><Flammability>0</Flammability></statBases>
     <graphicData>

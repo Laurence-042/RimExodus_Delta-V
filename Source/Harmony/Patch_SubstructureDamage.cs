@@ -40,7 +40,7 @@ namespace DeltaV
             Map map = explosion.Map;
             if (map == null || Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) == null
                 || explosion.damType?.Worker is DamageWorker_SpaceHighExplosive
-                || !SubstructureOwnership.HasFoundation(map, c)) return;
+                || (!SubstructureOwnership.HasFoundation(map, c) && !ShipMapLayers.HasSurface(map, c))) return;
 
             ImpactOutcomePart part = SpaceImpactEffects.Resolve(explosion.projectile, null)?.defenderEffect;
             SubstructureDamageUtility.TryDamage(map, c, explosion.GetDamageAmountAt(c),

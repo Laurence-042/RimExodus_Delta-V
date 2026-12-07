@@ -47,17 +47,12 @@ internal static partial class Program
         return false;
     }
 
-    static bool WriteBoarderDeck(Map ___map, IntVec3 c, TerrainDef newTerr)
-    {
-        ___map.terrainGrid.topGrid[___map.cellIndices.CellToIndex(c)] = newTerr;
-        return false;
-    }
-
     static bool SpawnBoarderFracture(Thing newThing, IntVec3 loc, Map map, ref Thing __result)
     {
         if (newThing is not Building_RoofBreach breach) return true;
         RoofFixturePlace(breach, map, loc, Rot4.North);
         map.listerBuildingsRepairable.Notify_BuildingSpawned(breach);
+        ShipStructureChanges.Notify(map, breach);
         __result = breach;
         return false;
     }
@@ -65,10 +60,13 @@ internal static partial class Program
     static bool RemoveBoarderFracture(Building __instance)
     {
         if (__instance is not Building_RoofBreach breach) return true;
+        Map map = breach.Map;
+        CellRect footprint = breach.OccupiedRect();
         breach.Map.listerBuildingsRepairable.Notify_BuildingDeSpawned(breach);
         breach.Map.thingGrid.Deregister(breach);
         breach.Map.listerThings.AllThings.Remove(breach);
         Set(typeof(Thing), breach, "mapIndexOrState", (sbyte)-2);
+        ShipStructureChanges.Notify(map, breach, null, footprint);
         return false;
     }
 
@@ -261,6 +259,10 @@ internal static partial class Program
         var breachDef = TestBuildingDef("DeltaV_RoofBreach");
         breachDef.thingClass = typeof(Building_RoofBreach);
         breachDef.useHitPoints = true;
+        breachDef.passability = Traversability.Standable;
+        breachDef.building.canBeDamagedByAttacks = (bool)System.Xml.Linq.XDocument
+            .Load("1.6/Defs/ThingDefs_Buildings/DeltaV_RoofBreach.xml")
+            .Root.Element("ThingDef").Element("building").Element("canBeDamagedByAttacks");
         DefDatabase<ThingDef>.Add(breachDef);
         DeltaVDefOf.DeltaV_RoofBreach = breachDef;
         main.lordManager = new LordManager(main);
@@ -310,7 +312,10 @@ internal static partial class Program
                     typeof(int), typeof(int), typeof(ReservationLayerDef), typeof(bool) }), nameof(BoarderMobile));
             Patch(AccessTools.Method(typeof(Pawn_JobTracker), nameof(Pawn_JobTracker.StartJob)), nameof(RecordExitJob));
             Patch(AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof)), nameof(WriteBoarderRoof));
-            Patch(AccessTools.Method(typeof(TerrainGrid), nameof(TerrainGrid.SetTerrain)), nameof(WriteBoarderDeck));
+            // Keep native SetTerrain and the real structural postfix; omit Unity mesh effects only.
+            Patch(AccessTools.Method(typeof(TerrainGrid), "DoTerrainChangedEffects"), nameof(BattleSceneOnly));
+            hooks.CreateClassProcessor(typeof(Patch_ShipStructure_Terrain)).Patch();
+            hooks.CreateClassProcessor(typeof(Patch_SubstructureExplosionDamage)).Patch();
             Patch(AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)), nameof(TestHullMaxHitPoints));
             Patch(AccessTools.PropertyGetter(typeof(WorldRendererUtility), nameof(WorldRendererUtility.DrawingMap)), nameof(ReadDrawingMap));
             Patch(AccessTools.Method(typeof(GenView), nameof(GenView.ShouldSpawnMotesAt), new[] { typeof(IntVec3), typeof(Map), typeof(bool) }), nameof(DrillCellInView));
@@ -403,11 +408,13 @@ internal static partial class Program
             var repair = Building_RoofBreach.Start(host, first);
             var roofDeck = (TerrainDef)Raw(typeof(TerrainDef));
             roofDeck.defName = "DeltaV_RoofDeck";
+            roofDeck.destroyOnBombDamageThreshold = -1f;
             DefDatabase<TerrainDef>.Add(roofDeck);
             DeltaVDefOf.DeltaV_Void = (TerrainDef)Raw(typeof(TerrainDef));
             DeltaVDefOf.DeltaV_Void.defName = "fixtureRoofVoid";
             Array.Fill(roof.terrainGrid.topGrid, roofDeck);
             universe.ShipLayers.Watch(host);
+            CheckRoofTerrainLoss(universe, host, roofDeck, hullRoof, first + IntVec3.East);
             repair.HitPoints = repair.MaxHitPoints;
             Call(repair, "TickInterval", 1);
             Check(!repair.Spawned && main.roofGrid.RoofAt(first) == hullRoof,
@@ -421,10 +428,11 @@ internal static partial class Program
             int freshDuration = (int)AccessTools.Field(typeof(Building_RoofBreach), "drillTicks").GetValue(fresh);
             left.jobs.curJob = JobMaker.MakeJob(DeltaVDefOf.DeltaV_MechDrillRoof, first, fresh);
             Call(fresh, "TickInterval", freshDuration - 1);
-            Check(fresh.HitPoints == 1 && main.roofGrid.RoofAt(first) == hullRoof,
+            Check(fresh.HitPoints == 1 && main.roofGrid.RoofAt(first) == hullRoof && first.GetTerrain(roof) == roofDeck,
                 "continuous drilling preserves the roof through the penultimate tick");
             Call(fresh, "TickInterval", 1);
-            Check(!fresh.Spawned && main.roofGrid.RoofAt(first) == null && breach.Spawned,
+            Check(!fresh.Spawned && main.roofGrid.RoofAt(first) == null && breach.Spawned
+                && first.GetTerrain(roof) == DeltaVDefOf.DeltaV_Void,
                 "continuous drilling opens only the worked cell at its rolled infestation delay");
             left.jobs.curJob = null;
             main.roofGrid.SetRoof(first, hullRoof);
@@ -442,6 +450,7 @@ internal static partial class Program
                 "a neighboring ship renders the real driller and fracture on its roof");
             Call(breach, "TickInterval", 1);
             Check(main.roofGrid.RoofAt(second) == null && SubstructureOwnership.HasFoundation(main, second)
+                && second.GetTerrain(roof) == DeltaVDefOf.DeltaV_Void
                 && main.roofGrid.RoofAt(first) == hullRoof && right.Map == roof, "the finishing job removes only its roof before settlement");
             Call(universe.ShipLayers, "Settle", host, roof, second);
             Check(right.Map == main && right.Position == second && group[1].boarding == null
@@ -453,6 +462,33 @@ internal static partial class Program
             universe.ShellFrame.Build(universe, observer, observer.map);
             Check(ShipViewPlans(universe.ShellFrame, host, universe.ShellFrame.Objects.IndexOf(host)).Single().Source == right.Map,
                 "the fallen driller is visible in the interior view");
+            // Keep the native explosion -> TakeDamage -> Kill chain; only scene sound,
+            // damage statistics and flammability queries need headless substitutes.
+            Patch(AccessTools.Method(typeof(ImpactSoundUtility), "PlayImpactSound"), nameof(BattleSceneOnly));
+            Patch(AccessTools.Method(typeof(DamageWatcher), "Notify_DamageTaken"), nameof(BattleSceneOnly));
+            Patch(AccessTools.PropertyGetter(typeof(Thing), "FlammableNow"), nameof(BattleNotFlammable));
+            roof.damageWatcher = (DamageWatcher)Raw(typeof(DamageWatcher));
+            var bomb = new DamageDef { defName = "BreachBomb", workerClass = typeof(DamageWorker_AddInjury),
+                harmsHealth = true, buildingDamageFactorPassable = 2f };
+            var blast = new Explosion { damType = bomb, damAmount = 10 };
+            blast.Position = first;
+            Set(typeof(Thing), blast, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(roof));
+            var blasted = Building_RoofBreach.Start(host, first);
+            void BlastFracture() => Call(bomb.Worker, "ExplosionDamageThing", blast, blasted,
+                new List<Thing>(), null, first);
+            BlastFracture();
+            Check(blasted.HitPoints == 79 && blasted.Spawned && main.roofGrid.RoofAt(first) == hullRoof
+                && first.GetTerrain(roof) == roofDeck,
+                "a nonlethal explosion damages the real fracture without opening its roof");
+            blast.damAmount = 50;
+            BlastFracture();
+            Check(blasted.Destroyed && Building_RoofBreach.At(roof, first) == null
+                && main.roofGrid.RoofAt(first) == null && SubstructureOwnership.HasFoundation(main, first)
+                && first.GetTerrain(roof) == DeltaVDefOf.DeltaV_Void && left.Map == roof,
+                "lethal grenade damage removes the fracture and matching roof, retaining the interior foundation");
+            Call(universe.ShipLayers, "Settle", host, roof, first);
+            Check(left.Map == main && left.Position == first && group[0].boarding == null,
+                "an explosion-opened fracture uses the existing fall and boarding completion path");
             // Replace random pawn generation and the native global roster. The worker itself
             // must capture two real pawn payloads outside the ship and register a single fleet.
             boardingGuards = new List<Pawn>();
@@ -469,6 +505,84 @@ internal static partial class Program
                 "spawned wave has one fleet, two distinct external payloads and the selected ship as target");
         }
         finally { hooks.UnpatchAll(hooks.Id); exitJobs = null; boardingGuards = null; }
+    }
+
+    static void CheckRoofTerrainLoss(UniverseManager universe, MapSpaceObject host,
+        TerrainDef deck, RoofDef ceiling, IntVec3 cell)
+    {
+        Map main = host.map, roof = host.RoofMap;
+        var passenger = RoofFixturePawn(roof, cell, 78450);
+        passenger.health = new Pawn_HealthTracker(passenger);
+        var cargoDef = TestBuildingDef("roofLossCargo");
+        cargoDef.category = ThingCategory.Item;
+        cargoDef.bringAlongOnGravship = true;
+        cargoDef.stackLimit = 75;
+        var cargo = new Thing { def = cargoDef, thingIDNumber = 78451, stackCount = 13 };
+        RoofFixturePlace(cargo, roof, cell, Rot4.North);
+        var scar = Building_RoofBreach.Start(host, cell);
+        int removed = 0, opened = 0;
+        using var surfaceWatch = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Terrain, batch =>
+            removed += batch.Changes.Count(c => c.Cell == cell && c.Before == deck && c.After != deck));
+        using var ceilingWatch = universe.ShipStructure.WatchMap(main, ShipStructureAspect.Roof, batch =>
+        {
+            foreach (var change in batch.Changes.Where(c => c.Cell == cell && c.Before != null && c.After == null))
+            {
+                opened++;
+                Check(cell.GetTerrain(roof) != deck, "the roof terrain disappears before the ceiling notification");
+            }
+        });
+        // Bypass every damage and fracture-death entry point; the terrain event owns all consequences.
+        roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+        Check(main.roofGrid.RoofAt(cell) == null && scar.Destroyed && removed == 1 && opened == 1
+            && passenger.Map == roof && cargo.Map == roof,
+            "direct terrain loss opens the ceiling, cleans the fracture and defers cargo transfer");
+        Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+        Check(passenger.Map == main && cargo.Map == main && passenger.Position == cell && cargo.Position == cell
+            && cargo.stackCount == 13 && SubstructureOwnership.HasFoundation(main, cell),
+            "the terrain event queues the real fall of both a pawn and an entire item stack");
+        main.roofGrid.SetRoof(cell, ceiling);
+        Check(cell.GetTerrain(roof) == deck && roof.terrainGrid.FoundationAt(cell) == null,
+            "ceiling rebuilding restores the ordinary roof terrain without adding a foundation");
+        using (universe.ShipStructure.BeginChanges())
+        {
+            roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+            roof.terrainGrid.SetTerrain(cell, deck);
+        }
+        Check(main.roofGrid.RoofAt(cell) == ceiling && opened == 1,
+            "a stale terrain-loss event cannot remove a ceiling after its surface was restored");
+        var bomb = new DamageDef { defName = "IntactRoofBomb", workerClass = typeof(DamageWorker_AddInjury) };
+        var blast = new Explosion { damType = bomb, damAmount = 50 };
+        blast.Position = cell;
+        Set(typeof(Thing), blast, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(roof));
+        int broken = 0, beforeRemoved = removed;
+        Rand.PushState(78401);
+        try
+        {
+            for (int trial = 0; trial < 64; trial++)
+            {
+                bomb.Worker.ExplosionAffectCell(blast, cell, new List<Thing>(), null, false);
+                if (cell.GetTerrain(roof) != deck) broken++;
+                Check((main.roofGrid.RoofAt(cell) == null) == (cell.GetTerrain(roof) != deck),
+                    "a grenade on an intact roof keeps terrain and ceiling in agreement");
+                main.roofGrid.SetRoof(cell, ceiling);
+            }
+        }
+        finally { Rand.PopState(); }
+        Check(broken > 40 && broken < 64 && removed == beforeRemoved + broken && opened == 1 + broken,
+            $"intact roof grenades use the existing damage/60 probability once per cell ({broken}/64)");
+        var protectedScar = Building_RoofBreach.Start(host, cell);
+        Check(!SubstructureDamageUtility.TryDamage(roof, cell, 60f, 60f) && cell.GetTerrain(roof) == deck,
+            "a surviving fracture retains the existing building-first terrain damage protection");
+        protectedScar.Destroy();
+        universe.ShipLayers.Forget(host);
+        roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+        Check(main.roofGrid.RoofAt(cell) == ceiling, "forgetting the layer releases the terrain subscription");
+        roof.terrainGrid.SetTerrain(cell, deck);
+        host.SetRoofMap(roof);
+        universe.ShipLayers.Watch(host);
+        roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+        Check(main.roofGrid.RoofAt(cell) == null, "rebinding restores the terrain-loss subscription");
+        main.roofGrid.SetRoof(cell, ceiling);
     }
 
     static void CheckBoarderRetaliation(UniverseManager universe)

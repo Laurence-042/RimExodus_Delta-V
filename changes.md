@@ -68,6 +68,11 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+本次实测反馈：「当前在屋顶上爆炸反而没有摧毁屋顶。」
+
+- 手榴弹可炸开完整舰顶；屋顶地形消失时，同格天花板同步移除，人员和物品沿原流程下落。裂口被炸毁、钻穿或自行扩大至贯穿也会打开屋顶，修满则保留。
+  Grenades can break intact roof sections. Losing a section removes the matching ceiling and triggers the existing fall handling for people and items. Fractures open the roof when destroyed, drilled through or fully widened; full repairs preserve it.
+
 本次实测反馈：「目前在无顶的小行星地形和紧邻真空的小行星地形仍然无法出舱。」
 
 - 人员可以从露天岩面或紧邻真空的岩缘手动出舱。自动出舱会优先使用脚下的出口，也能寻找可达的岩缘；舱外人员可以落回选定的岩面。
