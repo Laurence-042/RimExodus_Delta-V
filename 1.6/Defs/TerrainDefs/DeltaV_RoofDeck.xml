@@ -9,6 +9,8 @@
     <fertility>0</fertility>
     <changeable>false</changeable>
     <layerable>false</layerable>
+    <isFoundation>true</isFoundation>
+    <tags><li>Substructure</li></tags>
     <holdSnowOrSand>false</holdSnowOrSand>
     <affordances />
   </TerrainDef>

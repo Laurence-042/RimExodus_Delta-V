@@ -14,7 +14,7 @@ namespace DeltaV
     /// 17x17 section 快照是可丢弃运行时缓存。所有 SpaceObject 共用同一条管线
     /// （2026-09-18 用户决策：不按对象类型分叉配置），纳入标准 = 结构外观：
     /// 地形走 TerrainAt 实际显示语义（原版回落链让基架顶替太空表面、地板盖住基架，
-    /// Space/Void 因 dontRender 天然排除）、墙门、气密结构与自然岩石（推进器/船壳/
+    /// Space 与遗留 Void 因 dontRender 天然排除）、墙门、气密结构与自然岩石（推进器/船壳/
     /// 岩石自动入壳）、ShellRenderRuleDef 显式规则及无顶基架上的建筑。屋顶面逐格
     /// 覆盖甲板层，屋顶上的显式部件继续使用 Exposed 层。建筑的静态层由原版 Print
     /// 生成，实时层在限定作用域内采集原版 DrawMesh；连接图与 Comp 附加层共用此路径。

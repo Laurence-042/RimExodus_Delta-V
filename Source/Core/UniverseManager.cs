@@ -810,7 +810,7 @@ namespace DeltaV
         /// <summary>
         /// 专用宿主口袋图：所有 Delta-V 口袋图 sourceMap 的统一锚。Tile 恒 Invalid、
         /// 只进 Find.World.pocketMaps（绝不进 Find.WorldObjects）、永不被聚焦。
-        /// 复用 DeltaV_ShipPocket 生成器（太空 biome、空 Void 图）。
+        /// 复用 DeltaV_ShipPocket 生成器（太空 biome、空 Space 图）。
         /// </summary>
         public Map GetOrCreateHostMap() => GetOrCreateHostMap(float.PositiveInfinity);
 

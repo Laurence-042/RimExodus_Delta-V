@@ -32,7 +32,7 @@
 		专用宿主口袋图：所有 Delta-V 口袋图 PocketMapParent.sourceMap 的统一锚
 		（原版"口袋图需要宿主"的引擎语义：storyteller 事件点数、财富统计、任务寻路
 		都从口袋图重定向到 sourceMap）。无 tile、永不聚焦、永不出现在世界视图、
-		tick 常冻结；复用 DeltaV_ShipPocket 生成器（太空 biome、空 Void 图）。
+		tick 常冻结；复用 DeltaV_ShipPocket 生成器（太空 biome、空 Space 图）。
 	-->
 	<WorldObjectDef>
 		<defName>DeltaV_UniverseHostParent</defName>

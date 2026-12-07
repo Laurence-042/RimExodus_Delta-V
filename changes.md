@@ -68,6 +68,11 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+本次实测反馈：「屋顶地形做成基架子类，但是不提供承载能力」；「基架化让其渲染变得很奇怪」。
+
+- 切割炸弹背包的破基架模式可切开舰顶，同步移除下方天花板并让人员和物品落入舰内；破墙模式保留舰顶。屋顶可行走，但不支持建筑建造。新生成舰顶使用太空底层，避免逐格岩缘图案；保留旧版虚空地形定义。
+  Cutting bombs in foundation mode can open ship roofs, remove the matching ceiling and drop pawns and items inside; wall mode preserves the roof. Roofs remain walkable but cannot support buildings. Newly generated roofs use a Space base to avoid per-cell rock borders, while the legacy Void terrain definition remains available.
+
 本次实测反馈：「当前在屋顶上爆炸反而没有摧毁屋顶。」
 
 - 手榴弹可炸开完整舰顶；屋顶地形消失时，同格天花板同步移除，人员和物品沿原流程下落。裂口被炸毁、钻穿或自行扩大至贯穿也会打开屋顶，修满则保留。

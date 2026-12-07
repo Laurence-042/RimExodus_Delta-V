@@ -21,14 +21,10 @@ namespace DeltaV
         internal static bool TryDamage(Map map, IntVec3 cell, float amount, float breakThreshold,
             Thing instigator = null)
         {
-            bool roof = ShipMapLayers.HasSurface(map, cell);
-            if (amount <= 0f || (roof
-                ? SpaceStructureRules.ClassifyCell(map, cell, out _) != SpaceCellKind.Empty
-                : !CanDamage(map, cell))) return false;
+            if (amount <= 0f || !CanDamage(map, cell)) return false;
             float chance = breakThreshold > 0f ? Math.Min(1f, amount / breakThreshold) : 1f;
             return Rand.Chance(chance)
-                && (roof ? ShipMapLayers.RemoveSurface(map, cell)
-                    : TryDestroyHitFoundation(map, cell, instigator: instigator));
+                && TryDestroyHitFoundation(map, cell, instigator: instigator);
         }
 
         internal static bool TryDestroyHitFoundation(Map map, IntVec3 cell,
@@ -53,6 +49,9 @@ namespace DeltaV
             Action<Building> removeAttachment = null)
         {
             if (SubstructureOwnership.HasFoundation(map, cell)) return;
+            // Roof loss is settled by its structural subscription, including interior falls.
+            if (Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) is MapSpaceObject host
+                && host.RoofMap == map) return;
             Current.Game?.GetComponent<UniverseManager>()?.Projectiles.NotifyFoundationDestroyed(map, cell);
             // 保留真实底层太空/天然地面；原版毁伤可能只清掉了最上层临时地形。
             map.terrainGrid.RemoveTempTerrain(cell, doLeavings: false, preventDestroyEffects: true);

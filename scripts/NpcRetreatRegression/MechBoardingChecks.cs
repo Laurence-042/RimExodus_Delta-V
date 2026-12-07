@@ -312,9 +312,11 @@ internal static partial class Program
                     typeof(int), typeof(int), typeof(ReservationLayerDef), typeof(bool) }), nameof(BoarderMobile));
             Patch(AccessTools.Method(typeof(Pawn_JobTracker), nameof(Pawn_JobTracker.StartJob)), nameof(RecordExitJob));
             Patch(AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof)), nameof(WriteBoarderRoof));
-            // Keep native SetTerrain and the real structural postfix; omit Unity mesh effects only.
+            // Keep native terrain/foundation mutations and structural hooks; omit Unity mesh effects only.
             Patch(AccessTools.Method(typeof(TerrainGrid), "DoTerrainChangedEffects"), nameof(BattleSceneOnly));
             hooks.CreateClassProcessor(typeof(Patch_ShipStructure_Terrain)).Patch();
+            hooks.CreateClassProcessor(typeof(Patch_TerrainGrid_SetFoundation_Ownership)).Patch();
+            hooks.CreateClassProcessor(typeof(Patch_TerrainGrid_RemoveFoundation_Ownership)).Patch();
             hooks.CreateClassProcessor(typeof(Patch_SubstructureExplosionDamage)).Patch();
             Patch(AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)), nameof(TestHullMaxHitPoints));
             Patch(AccessTools.PropertyGetter(typeof(WorldRendererUtility), nameof(WorldRendererUtility.DrawingMap)), nameof(ReadDrawingMap));
@@ -409,12 +411,28 @@ internal static partial class Program
             var roofDeck = (TerrainDef)Raw(typeof(TerrainDef));
             roofDeck.defName = "DeltaV_RoofDeck";
             roofDeck.destroyOnBombDamageThreshold = -1f;
+            var deckXml = System.Xml.Linq.XDocument.Load("1.6/Defs/TerrainDefs/DeltaV_RoofDeck.xml")
+                .Root.Element("TerrainDef");
+            roofDeck.isFoundation = (bool)deckXml.Element("isFoundation");
+            roofDeck.tags = deckXml.Element("tags").Elements("li").Select(e => e.Value).ToList();
+            roofDeck.affordances = deckXml.Element("affordances").Elements("li")
+                .Select(e => DefDatabase<TerrainAffordanceDef>.GetNamed(e.Value)).ToList();
+            roofDeck.passability = Enum.Parse<Traversability>(deckXml.Element("passability").Value);
+            roofDeck.dontRender = (bool)deckXml.Element("dontRender");
             DefDatabase<TerrainDef>.Add(roofDeck);
-            DeltaVDefOf.DeltaV_Void = (TerrainDef)Raw(typeof(TerrainDef));
-            DeltaVDefOf.DeltaV_Void.defName = "fixtureRoofVoid";
-            Array.Fill(roof.terrainGrid.topGrid, roofDeck);
+            TerrainDefOf.Space = DefDatabase<TerrainDef>.GetNamedSilentFail("Space") ?? (TerrainDef)Raw(typeof(TerrainDef));
+            TerrainDefOf.Space.defName = "Space";
+            if (DefDatabase<TerrainDef>.GetNamedSilentFail("Space") == null) DefDatabase<TerrainDef>.Add(TerrainDefOf.Space);
+            TerrainDefOf.Space.dontRender = true;
+            TerrainDefOf.Space.passability = Traversability.Impassable;
+            TerrainDefOf.Space.exposesToVacuum = true;
+            Array.Fill(roof.terrainGrid.topGrid, TerrainDefOf.Space);
+            foreach (IntVec3 cell in roof.AllCells)
+                AccessTools.Method(typeof(ShipMapLayers), "SyncSurface").Invoke(null, new object[] { main, roof, cell });
+            CheckRoofTerrainSave(roof, roofDeck);
             universe.ShipLayers.Watch(host);
             CheckRoofTerrainLoss(universe, host, roofDeck, hullRoof, first + IntVec3.East);
+            CheckRoofCuttingBomb(universe, host, roofDeck, hullRoof, hooks);
             repair.HitPoints = repair.MaxHitPoints;
             Call(repair, "TickInterval", 1);
             Check(!repair.Spawned && main.roofGrid.RoofAt(first) == hullRoof,
@@ -432,7 +450,7 @@ internal static partial class Program
                 "continuous drilling preserves the roof through the penultimate tick");
             Call(fresh, "TickInterval", 1);
             Check(!fresh.Spawned && main.roofGrid.RoofAt(first) == null && breach.Spawned
-                && first.GetTerrain(roof) == DeltaVDefOf.DeltaV_Void,
+                && first.GetTerrain(roof) == TerrainDefOf.Space,
                 "continuous drilling opens only the worked cell at its rolled infestation delay");
             left.jobs.curJob = null;
             main.roofGrid.SetRoof(first, hullRoof);
@@ -450,7 +468,7 @@ internal static partial class Program
                 "a neighboring ship renders the real driller and fracture on its roof");
             Call(breach, "TickInterval", 1);
             Check(main.roofGrid.RoofAt(second) == null && SubstructureOwnership.HasFoundation(main, second)
-                && second.GetTerrain(roof) == DeltaVDefOf.DeltaV_Void
+                && second.GetTerrain(roof) == TerrainDefOf.Space
                 && main.roofGrid.RoofAt(first) == hullRoof && right.Map == roof, "the finishing job removes only its roof before settlement");
             Call(universe.ShipLayers, "Settle", host, roof, second);
             Check(right.Map == main && right.Position == second && group[1].boarding == null
@@ -484,7 +502,7 @@ internal static partial class Program
             BlastFracture();
             Check(blasted.Destroyed && Building_RoofBreach.At(roof, first) == null
                 && main.roofGrid.RoofAt(first) == null && SubstructureOwnership.HasFoundation(main, first)
-                && first.GetTerrain(roof) == DeltaVDefOf.DeltaV_Void && left.Map == roof,
+                && first.GetTerrain(roof) == TerrainDefOf.Space && left.Map == roof,
                 "lethal grenade damage removes the fracture and matching roof, retaining the interior foundation");
             Call(universe.ShipLayers, "Settle", host, roof, first);
             Check(left.Map == main && left.Position == first && group[0].boarding == null,
@@ -507,6 +525,43 @@ internal static partial class Program
         finally { hooks.UnpatchAll(hooks.Id); exitJobs = null; boardingGuards = null; }
     }
 
+    static void CheckRoofTerrainSave(Map roof, TerrainDef deck)
+    {
+        // Real terrain serialization and PostLoadInit must keep the foundation separate from its base.
+        var hashes = DefDatabase<TerrainDef>.AllDefs.ToDictionary(def => def, def => def.shortHash);
+        ushort hash = 1;
+        foreach (var def in hashes.Keys) def.shortHash = hash++;
+        TerrainGrid source = roof.terrainGrid, loaded = null;
+        string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "roof-terrain.xml");
+        try
+        {
+            Scribe.saver.InitSaving(path, "roof-terrain");
+            Scribe_Deep.Look(ref source, "terrain", roof);
+            Scribe.saver.FinalizeSaving();
+            Scribe.loader.InitLoading(path);
+            Scribe_Deep.Look(ref loaded, "terrain", roof);
+            Scribe.loader.FinalizeLoading();
+            Check(roof.AllCells.All(c => loaded.TopTerrainAt(c) == TerrainDefOf.Space
+                && loaded.BaseTerrainAt(c) == TerrainDefOf.Space && loaded.UnderTerrainAt(c) == null
+                && loaded.FoundationAt(c) == source.FoundationAt(c)),
+                "native terrain save and PostLoadInit preserve Space below roof foundations and in empty cells");
+            var edges = (SectionLayer_TerrainEdges)Raw(typeof(SectionLayer_TerrainEdges));
+            Set(typeof(MapDrawLayer), edges, "map", roof);
+            var rockEdges = AccessTools.Method(typeof(SectionLayer_TerrainEdges), "ShouldDrawRockEdges");
+            Check(roof.AllCells.All(c => !(bool)rockEdges.Invoke(edges, new object[] { c, loaded, null, null })),
+                "native rock-edge detection emits no asteroid border on the restored roof map");
+            IntVec3 covered = roof.AllCells.First(c => loaded.FoundationAt(c) == deck);
+            loaded.RemoveFoundation(covered, doLeavings: false);
+            Check(loaded.TerrainAt(covered) == TerrainDefOf.Space,
+                "removing a restored roof foundation reveals Space rather than fallback Soil");
+        }
+        finally
+        {
+            Scribe.ForceStop();
+            foreach (var entry in hashes) entry.Key.shortHash = entry.Value;
+        }
+    }
+
     static void CheckRoofTerrainLoss(UniverseManager universe, MapSpaceObject host,
         TerrainDef deck, RoofDef ceiling, IntVec3 cell)
     {
@@ -521,7 +576,7 @@ internal static partial class Program
         RoofFixturePlace(cargo, roof, cell, Rot4.North);
         var scar = Building_RoofBreach.Start(host, cell);
         int removed = 0, opened = 0;
-        using var surfaceWatch = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Terrain, batch =>
+        using var surfaceWatch = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Foundation, batch =>
             removed += batch.Changes.Count(c => c.Cell == cell && c.Before == deck && c.After != deck));
         using var ceilingWatch = universe.ShipStructure.WatchMap(main, ShipStructureAspect.Roof, batch =>
         {
@@ -532,7 +587,7 @@ internal static partial class Program
             }
         });
         // Bypass every damage and fracture-death entry point; the terrain event owns all consequences.
-        roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+        roof.terrainGrid.RemoveFoundation(cell, doLeavings: false);
         Check(main.roofGrid.RoofAt(cell) == null && scar.Destroyed && removed == 1 && opened == 1
             && passenger.Map == roof && cargo.Map == roof,
             "direct terrain loss opens the ceiling, cleans the fracture and defers cargo transfer");
@@ -541,12 +596,22 @@ internal static partial class Program
             && cargo.stackCount == 13 && SubstructureOwnership.HasFoundation(main, cell),
             "the terrain event queues the real fall of both a pawn and an entire item stack");
         main.roofGrid.SetRoof(cell, ceiling);
-        Check(cell.GetTerrain(roof) == deck && roof.terrainGrid.FoundationAt(cell) == null,
-            "ceiling rebuilding restores the ordinary roof terrain without adding a foundation");
+        Check(cell.GetTerrain(roof) == deck && roof.terrainGrid.FoundationAt(cell) == deck
+            && roof.terrainGrid.TopTerrainAt(cell) == TerrainDefOf.Space,
+            "ceiling rebuilding restores the roof foundation above the unchanged Space terrain");
+        Check(deck.IsSubstructure && cell.GetAffordances(roof).Count == 0
+            && cell.GetTerrain(roof).passability == Traversability.Standable,
+            "the real roof Def is a walkable substructure with no building affordances");
+        Check(!universe.ShipStructure.For(roof).BoundShips.Any(),
+            "roof foundations do not introduce another ship identity");
+        object[] placement = { TestBuildingDef("roofFoundationBuilding"), roof, AcceptanceReport.WasAccepted };
+        Check(!(bool)AccessTools.Method(typeof(Patch_RoofConstruction), "Prefix").Invoke(null, placement)
+            && !((AcceptanceReport)placement[2]).Accepted,
+            "the existing construction gate also rejects buildings on the real roof foundation");
         using (universe.ShipStructure.BeginChanges())
         {
-            roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
-            roof.terrainGrid.SetTerrain(cell, deck);
+            roof.terrainGrid.RemoveFoundation(cell, doLeavings: false);
+            roof.terrainGrid.SetFoundation(cell, deck);
         }
         Check(main.roofGrid.RoofAt(cell) == ceiling && opened == 1,
             "a stale terrain-loss event cannot remove a ceiling after its surface was restored");
@@ -575,14 +640,83 @@ internal static partial class Program
             "a surviving fracture retains the existing building-first terrain damage protection");
         protectedScar.Destroy();
         universe.ShipLayers.Forget(host);
-        roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+        roof.terrainGrid.RemoveFoundation(cell, doLeavings: false);
         Check(main.roofGrid.RoofAt(cell) == ceiling, "forgetting the layer releases the terrain subscription");
-        roof.terrainGrid.SetTerrain(cell, deck);
+        roof.terrainGrid.SetFoundation(cell, deck);
         host.SetRoofMap(roof);
         universe.ShipLayers.Watch(host);
-        roof.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+        roof.terrainGrid.RemoveFoundation(cell, doLeavings: false);
         Check(main.roofGrid.RoofAt(cell) == null, "rebinding restores the terrain-loss subscription");
         main.roofGrid.SetRoof(cell, ceiling);
+    }
+
+    static bool RemoveRoofCuttingProjectile(Thing __instance)
+    {
+        if (__instance is not Projectile_CuttingBomb) return true;
+        Set(typeof(Thing), __instance, "mapIndexOrState", (sbyte)-2);
+        return false;
+    }
+
+    static void CheckRoofCuttingBomb(UniverseManager universe, MapSpaceObject host,
+        TerrainDef deck, RoofDef ceiling, Harmony hooks)
+    {
+        Map main = host.map, roof = host.RoofMap;
+        var center = new IntVec3(2, 0, 3);
+        var source = center + IntVec3.South;
+        var line = Projectile_CuttingBomb.CutCells(source, center).ToList();
+        var outside = center + IntVec3.North;
+        TerrainDef foundation = main.terrainGrid.FoundationAt(new IntVec3(1, 0, 1));
+        int owner = SubstructureOwnership.For(main).OwnerAt(new IntVec3(1, 0, 1));
+        foreach (IntVec3 cell in line.Append(outside))
+        {
+            SetFixtureFoundation(main, cell, foundation, owner);
+            main.roofGrid.SetRoof(cell, ceiling);
+        }
+        var passenger = RoofFixturePawn(roof, center, 78452);
+        passenger.health = new Pawn_HealthTracker(passenger);
+        var cargoDef = TestBuildingDef("roofCutCargo");
+        cargoDef.category = ThingCategory.Item;
+        cargoDef.bringAlongOnGravship = true;
+        cargoDef.stackLimit = 75;
+        var cargo = new Thing { def = cargoDef, thingIDNumber = 78453, stackCount = 17 };
+        RoofFixturePlace(cargo, roof, center, Rot4.North);
+        var scar = Building_RoofBreach.Start(host, center);
+        // Native projectile startup loads a Unity shadow material; no rendering is exercised here.
+        hooks.Patch(typeof(Projectile).TypeInitializer,
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        hooks.Patch(AccessTools.Method(typeof(Thing), nameof(Thing.Destroy)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(RemoveRoofCuttingProjectile)));
+        hooks.Patch(AccessTools.Method(typeof(FleckMaker), nameof(FleckMaker.ThrowDustPuff),
+            new[] { typeof(IntVec3), typeof(Map), typeof(float) }),
+            prefix: new HarmonyMethod(typeof(Program), nameof(BattleSceneOnly)));
+        void Explode(bool cutFoundation)
+        {
+            var bombDef = TestBuildingDef("roofCuttingProjectile");
+            bombDef.category = ThingCategory.Projectile;
+            bombDef.projectile = new ProjectileProperties();
+            var bomb = new Projectile_CuttingBomb { def = bombDef, Position = center };
+            Set(typeof(Thing), bomb, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(roof));
+            Set(typeof(Projectile), bomb, "origin", source.ToVector3Shifted());
+            Set(bomb, "cutFoundation", cutFoundation);
+            Call(bomb, "Explode");
+        }
+        Explode(false);
+        Check(line.All(c => roof.terrainGrid.FoundationAt(c) == deck && main.roofGrid.RoofAt(c) == ceiling)
+            && scar.Spawned, "the actual cutting bomb wall mode leaves roof foundations and fractures intact");
+        int losses = 0;
+        using var watch = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Foundation, batch =>
+            losses += batch.Changes.Count(c => c.Before == deck && c.After == null));
+        Explode(true);
+        Check(line.Count == 5 && losses == 5 && line.All(c => roof.terrainGrid.FoundationAt(c) == null
+            && main.roofGrid.RoofAt(c) == null && main.terrainGrid.FoundationAt(c) == foundation)
+            && scar.Destroyed && passenger.Map == roof && cargo.Map == roof,
+            "foundation mode cuts exactly the five preview cells through the shared structural subscription");
+        Check(roof.terrainGrid.FoundationAt(outside) == deck && main.roofGrid.RoofAt(outside) == ceiling,
+            "roof cutting does not scatter or remove the adjacent roof");
+        Current.Game.GetComponent<RimExodus.Maps.MapRuntime>().FrameTransitions.Run();
+        Check(passenger.Map == main && passenger.Position == center && cargo.Map == main
+            && cargo.Position == center && cargo.stackCount == 17,
+            "cutting queues the existing interior fall for both a pawn and its entire item stack");
     }
 
     static void CheckBoarderRetaliation(UniverseManager universe)

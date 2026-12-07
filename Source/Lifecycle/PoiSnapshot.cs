@@ -6,7 +6,7 @@ using Verse;
 namespace DeltaV
 {
     /// <summary>
-    /// POI 删除段的结构级快照（阶段3）：地形（foundation 层 + 非 Void 表层）、屋顶、
+    /// POI 删除段的结构级快照（阶段3）：地形（foundation 层 + 非空白表层）、屋顶、
     /// 建筑与物品。保真边界：不保 pawn（删除条件已保证图上无 pawn）、不保 comp 内部
     /// 状态（电力开关等）、不保燃气/雪/区带。
     ///
@@ -82,7 +82,7 @@ namespace DeltaV
                     snapshot.foundationDefs.Add(foundation);
                 }
                 TerrainDef top = map.terrainGrid.TerrainAt(cell);
-                if (top != null && top != DeltaVDefOf.DeltaV_Void && top != foundation)
+                if (top != null && top != TerrainDefOf.Space && top != DeltaVDefOf.DeltaV_Void && top != foundation)
                 {
                     snapshot.topCells.Add(cell);
                     snapshot.topDefs.Add(top);
@@ -120,7 +120,7 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// 回放到一张刚生成的空 POI 图（全 Void 底），建筑先于物品落位。ownerId 用于
+        /// 回放到一张刚生成的空 POI 图（全 Space 底），建筑先于物品落位。ownerId 用于
         /// 基架归属盖章（物化对象的 objectId），恢复出的基架与该对象同一归属。
         /// 边界守卫：快照格是源图绝对坐标，越界项（目标图小于源图——只应来自旧档无
         /// 尺寸记录的回放）跳过并在末尾一次性聚合报错；绝不带病回卷写图

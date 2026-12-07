@@ -20,12 +20,12 @@ namespace DeltaV
 
         internal static bool HasSurface(Map map, IntVec3 cell) => map != null && cell.InBounds(map)
             && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) is MapSpaceObject host
-            && host.RoofMap == map && cell.GetTerrain(map) == Deck;
+            && host.RoofMap == map && map.terrainGrid.FoundationAt(cell) == Deck;
 
         internal static bool RemoveSurface(Map map, IntVec3 cell)
         {
             if (!HasSurface(map, cell)) return false;
-            map.terrainGrid.SetTerrain(cell, DeltaVDefOf.DeltaV_Void);
+            map.terrainGrid.RemoveFoundation(cell, doLeavings: false);
             return true;
         }
 
@@ -71,13 +71,13 @@ namespace DeltaV
                     foreach (var change in batch.Changes)
                         if (change.Cell is IntVec3 cell) SyncSurface(owner.map, roof, cell);
                 });
-            var surface = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Terrain, batch =>
+            var surface = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Foundation, batch =>
             {
                 foreach (var change in batch.Changes)
                 {
                     // Read the current surface too: a batched removal may already have been rebuilt.
                     if (change.Cell is not IntVec3 cell || change.Before != Deck || change.After == Deck
-                        || cell.GetTerrain(roof) == Deck) continue;
+                        || roof.terrainGrid.FoundationAt(cell) == Deck) continue;
                     owner.map.roofGrid.SetRoof(cell, null);
                     Building_RoofBreach.At(roof, cell)?.Destroy();
                     if (roof.thingGrid.ThingsListAtFast(cell).Any(SpaceScatterService.IsCargo))
@@ -107,10 +107,15 @@ namespace DeltaV
 
         private static void SyncSurface(Map main, Map roof, IntVec3 cell)
         {
-            bool supported = Supports(main, cell);
-            TerrainDef terrain = supported ? Deck : DeltaVDefOf.DeltaV_Void;
-            if (cell.GetTerrain(roof) == terrain) return;
-            roof.terrainGrid.SetTerrain(cell, terrain);
+            TerrainGrid grid = roof.terrainGrid;
+            if (grid.TopTerrainAt(cell) != TerrainDefOf.Space)
+                grid.SetTerrain(cell, TerrainDefOf.Space);
+            if (Supports(main, cell))
+            {
+                if (grid.FoundationAt(cell) != Deck) grid.SetFoundation(cell, Deck);
+            }
+            else if (grid.FoundationAt(cell) != null)
+                grid.RemoveFoundation(cell, doLeavings: false);
         }
 
         private void Settle(MapSpaceObject owner, Map roof, IntVec3 cell)
