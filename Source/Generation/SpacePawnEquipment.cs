@@ -21,9 +21,15 @@ namespace DeltaV
             }
 
             ThingDef def = DefDatabase<ThingDef>.GetNamedSilentFail(defName);
-            if (def == null || ThingMaker.MakeThing(def) is not ThingWithComps weapon)
+            EquipWeapon(pawn, def);
+        }
+
+        internal static void EquipWeapon(Pawn pawn, ThingDef def, ThingDef stuff = null)
+        {
+            if (pawn.equipment == null) return;
+            if (def == null || ThingMaker.MakeThing(def, def.MadeFromStuff ? stuff ?? GenStuff.DefaultStuffFor(def) : null) is not ThingWithComps weapon)
             {
-                Log.Warning($"[DeltaV] Could not create {defName} for generated prefab crew "
+                Log.Warning($"[DeltaV] Could not create {def?.defName} for generated prefab crew "
                     + $"{pawn.LabelShortCap}; keeping generated equipment.");
                 return;
             }
@@ -44,7 +50,7 @@ namespace DeltaV
                     weapon.Destroy(DestroyMode.Vanish);
                 if (previous != null && previous.holdingOwner == null && !previous.Destroyed)
                     pawn.equipment.AddEquipment(previous);
-                Log.Warning($"[DeltaV] Could not equip {defName} on generated prefab crew "
+                Log.Warning($"[DeltaV] Could not equip {def?.defName} on generated prefab crew "
                     + $"{pawn.LabelShortCap}; keeping generated equipment. {exception}");
             }
         }

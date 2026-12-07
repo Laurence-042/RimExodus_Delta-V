@@ -17,6 +17,9 @@ This file records player-visible changes in released versions and the near-term 
 
 机械体上天
 
+登舰测试平台（待游戏内验收）：双船测试和 POI 可选空置的轨道中继平台。God 模式可配置人员和机械体的机型、派系与主武器，并从高级驾驶面板将船员及其编队保存为可复用的 prefab。人员标记可与门、电线同格，编辑时保留原位，展开时优先在该格生成人员。
+Boarding test platform (pending playtest): an uncrewed orbital relay is available for two-ship tests and prefab POIs. God mode lets authors set crew and mechanoid kinds, factions and primary weapons, then export the crew and their formation from the advanced piloting panel. Crew markers can share a cell with a door and a conduit, stay there during editing, and spawn their pawn there when the cell is available.
+
 - 为跳帮艇被击毁时的乘员死亡补充明确通知？单纯爆开把乘员无伤扔出来？
 
 ## 基于收集的用户反馈的正在排期的需求（排名不分先后）

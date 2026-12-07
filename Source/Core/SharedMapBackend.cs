@@ -15,7 +15,8 @@ namespace DeltaV
     {
         internal const string Owner = "RimExodus.DeltaV";
 
-        internal static MapPrefabDocument Export(Map map, string name, IEnumerable<IntVec3> cells, out string path)
+        internal static MapPrefabDocument Export(Map map, string name, IEnumerable<IntVec3> cells, out string path,
+            IReadOnlyList<Pawn> crew = null)
         {
             var selected = new HashSet<IntVec3>(cells);
             var growerCells = new HashSet<IntVec3>();
@@ -32,15 +33,80 @@ namespace DeltaV
             var blights = map.listerThings.AllThings.OfType<Blight>()
                 .Where(blight => plantCells.Contains(blight.Position)).Cast<Thing>().ToHashSet();
 
-            CommonDocument shared = MapPrefabs.Capture(map, new CellSelection(selected), name,
+            string target = crew == null ? new DeltaVResourceCatalog("Map prefab", "Prefabs", "Prefabs").ExportPath(name)
+                : MapPrefab.UserExportPath(name);
+            CommonDocument shared = MapPrefabs.Capture(map, new CellSelection(selected),
+                crew == null ? name : Path.GetFileNameWithoutExtension(target),
                 include: thing => ShouldExportThing(thing, plants, blights),
                 order: OrderExportThings);
             foreach (MapPrefabThingEntry entry in shared.thingEntries)
                 OmitInstanceOrders(entry);
-            string target = new DeltaVResourceCatalog("Map prefab", "Prefabs", "Prefabs")
-                .ExportPath(name);
-            path = ExportFileService.Write("map prefab", target, shared.Save, UniverseManager.MapTag(map));
+            if (crew?.Count > 0)
+                AddCrewEntries(shared, crew, Current.Game.GetComponent<UniverseManager>().Fleets);
+            if (crew != null) TrimCrewLinks(shared);
+            path = ExportFileService.Write("map prefab", target, destination =>
+            {
+                string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    shared.Save(temporary);
+                    if (File.Exists(destination)) File.Replace(temporary, destination, null);
+                    else File.Move(temporary, destination);
+                }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            }, UniverseManager.MapTag(map));
             return shared;
+        }
+
+        private static void AddCrewEntries(MapPrefabDocument doc, IReadOnlyList<Pawn> crew, FleetCommandService fleets)
+        {
+            ThingDef markerDef = DefDatabase<ThingDef>.GetNamed("DeltaV_PrefabPawnMarker");
+            List<int> Children(DriveSubject leader) => fleets.InDisplayOrder(fleets.Children(leader).Select(fleets.Node))
+                .Select(n => ShipRegistry.ShipByIdentity(n.Subject).Anchor?.thingIDNumber ?? 0).Where(k => k > 0).ToList();
+            foreach (Pawn pawn in crew)
+            {
+                // A detached marker has the source pawn's file-local identity. REF allocates a
+                // fresh Thing ID for every clone before we remap these edges.
+                Thing marker = ThingMaker.MakeThing(markerDef);
+                marker.thingIDNumber = pawn.thingIDNumber;
+                marker.Position = pawn.Position;
+                var comp = marker.TryGetComp<CompPrefabPawnSpawner>();
+                comp.CopyPawn(pawn);
+                if (pawn.TryGetComp<CompPawnFleetCommand>() is { } command)
+                {
+                    var id = command.Vessel.Identity;
+                    comp.childThingIds = Children(id);
+                    if (fleets.TryGetParent(id, out var leader))
+                    {
+                        comp.leaderThingId = ShipRegistry.ShipByIdentity(leader).Anchor?.thingIDNumber ?? 0;
+                        comp.peerThingIds = Children(leader);
+                    }
+                }
+                doc.thingEntries.Add(new MapPrefabThingEntry { def = markerDef, pos = pawn.Position - doc.sourceOrigin,
+                    hitPoints = marker.HitPoints, rotation = marker.Rotation, stateXml = MapPrefabThingState.Capture(marker) });
+            }
+        }
+
+        // Kept authoring markers may have been exported with a smaller selection this time.
+        private static void TrimCrewLinks(MapPrefabDocument doc)
+        {
+            var markers = new List<(MapPrefabThingEntry entry, XmlDocument xml)>();
+            var included = new HashSet<int>();
+            foreach (var entry in doc.thingEntries)
+            {
+                var xml = new XmlDocument();
+                xml.LoadXml(entry.stateXml);
+                foreach (XmlElement id in xml.SelectNodes("//*[def and id]/id"))
+                    included.Add(Thing.IDNumberFromThingID(id.InnerText));
+                if (entry.def.GetCompProperties<CompProperties_PrefabPawnSpawner>() != null) markers.Add((entry, xml));
+            }
+            foreach (var (entry, xml) in markers)
+            {
+                foreach (XmlElement id in xml.SelectNodes("/*/crewLeader|/*/crewChildren/li|/*/crewPeers/li|/*/crewFollowingAnchors/li"))
+                    if (!int.TryParse(id.InnerText, out int value) || !included.Contains(value))
+                        id.ParentNode.RemoveChild(id);
+                entry.stateXml = xml.DocumentElement.OuterXml;
+            }
         }
 
         internal static void OmitInstanceOrders(MapPrefabThingEntry entry)
@@ -167,15 +233,11 @@ namespace DeltaV
                     try
                     {
                         MapContentSpawner.RelinkGravshipComponents(target);
-                        if (runtime != null && fleet.Restore((leader, member) =>
-                            leader.Map == target && member.Map == target
-                            && (leader is not FoundationShip || leader.Anchor.TryGetComp<CompDeltaVPilotConsole>().isMain)
-                            && (member is not FoundationShip || member.Anchor.TryGetComp<CompDeltaVPilotConsole>().isMain)
-                            && runtime.Fleets.Attach(leader.Faction, leader.Identity, member.Identity).Accepted))
-                            runtime.Fleets.RebuildAndValidate();
+                        fleet.RebindCrewMarkers();
                         if (expandMarkers)
                         {
-                            var context = new PrefabSpawnContext(target, faction, ownerId, root, rotation, runtime);
+                            var context = new PrefabSpawnContext(target, faction, ownerId, root, rotation, runtime)
+                                { PawnExpanded = fleet.PawnExpanded };
                             if (runtime != null) runtime.MapStates.ExpandPrefabMarkers(context, things);
                             else foreach (Thing thing in things.ToList())
                             {
@@ -183,6 +245,22 @@ namespace DeltaV
                                 if (marker?.IsExternalSpaceObjectMarker == false) marker.Expand(context);
                             }
                             things.RemoveAll(t => t.Destroyed);
+                        }
+                        if (runtime != null)
+                        {
+                            using var batch = runtime.FleetEvents.BeginBatch();
+                            if (fleet.HasGeneratedCrew) runtime.Fleets.RebuildAndValidate();
+                            bool Attach(ShipBase leader, ShipBase member) =>
+                                leader.Map == target && member.Map == target
+                                && (leader is not FoundationShip || leader.Anchor.TryGetComp<CompDeltaVPilotConsole>().isMain)
+                                && (member is not FoundationShip || member.Anchor.TryGetComp<CompDeltaVPilotConsole>().isMain)
+                                && runtime.Fleets.Attach(leader.Faction, leader.Identity, member.Identity).Accepted;
+                            if (fleet.Restore(Attach)) runtime.Fleets.RebuildAndValidate();
+                            fleet.RestoreCrew(Attach, (leader, child) =>
+                            {
+                                if (runtime.Fleets.TryGetParent(child.Identity, out var parent) && parent == leader.Identity)
+                                    runtime.Fleets.Drop(leader.Faction, child.Identity, parent, TreePlacement.Inside);
+                            });
                         }
                     }
                     finally
@@ -213,10 +291,22 @@ namespace DeltaV
         private sealed class PrefabFleet
         {
             private readonly Dictionary<DriveSubject, (ShipBase ship, List<FleetMemberLink> members, bool follow)> anchors = new();
+            private readonly Dictionary<int, Thing> copies = new();
+            private readonly Dictionary<int, ShipBase> byThing = new();
+            private readonly List<CompPrefabPawnSpawner> markers = new();
+            private readonly List<CompPrefabPawnSpawner> expanded = new();
+            internal bool HasGeneratedCrew => expanded.Count > 0;
 
             internal void Capture(int sourceId, Thing clone)
             {
+                if (clone.TryGetComp<CompPrefabPawnSpawner>() is { } marker)
+                {
+                    if (sourceId > 0) copies.Add(sourceId, clone);
+                    markers.Add(marker);
+                    return;
+                }
                 ShipBase ship;
+                int oldThingId = sourceId;
                 if (clone.TryGetComp<CompDeltaVPilotConsole>() is { isMain: true } console)
                 {
                     ship = console.AnchoredVessel;
@@ -226,12 +316,67 @@ namespace DeltaV
                 else if (clone.TryGetComp<CompPawnFleetCommand>() is { } pawn) ship = pawn.Vessel;
                 else return;
 
+                if (oldThingId > 0) copies.Add(oldThingId, clone);
+                byThing[clone.thingIDNumber] = ship;
+
                 var command = ship.FleetCommand;
                 var members = command.members;
                 command.members = null;
                 bool follow = ship.Control.End(PlayerAutoTaskKind.Fleet);
                 if (sourceId > 0)
                     anchors.Add(new DriveSubject(0, sourceId, ship.Identity.kind), (ship, members, follow));
+            }
+
+            internal void RebindCrewMarkers()
+            {
+                int Resolve(int id) => copies.TryGetValue(id, out var copy) ? copy.thingIDNumber : 0;
+                var followingAnchors = anchors.Values.Where(a => a.follow).Select(a => a.ship).ToHashSet();
+                foreach (var marker in markers)
+                {
+                    marker.leaderThingId = Resolve(marker.leaderThingId);
+                    marker.childThingIds = marker.childThingIds?.Select(Resolve).Where(id => id > 0).ToList();
+                    marker.peerThingIds = marker.peerThingIds?.Select(Resolve).Where(id => id > 0).ToList();
+                    // While markers are kept, an ordinary child (e.g. a shuttle) cannot follow
+                    // its placeholder parent. Carry its selected task through a second export.
+                    var saved = marker.followingAnchorIds?.Select(Resolve).ToHashSet() ?? new HashSet<int>();
+                    marker.followingAnchorIds = marker.childThingIds?.Where(id => byThing.TryGetValue(id, out var ship)
+                        && (saved.Contains(id) || followingAnchors.Contains(ship))).ToList();
+                }
+            }
+
+            internal void PawnExpanded(CompPrefabPawnSpawner marker, PawnSpaceflightShip ship)
+            {
+                byThing[marker.parent.thingIDNumber] = ship;
+                expanded.Add(marker);
+            }
+
+            internal void RestoreCrew(Func<ShipBase, ShipBase, bool> attach, Action<ShipBase, ShipBase> order)
+            {
+                if (!HasGeneratedCrew) return;
+                var edges = new HashSet<(ShipBase parent, ShipBase child)>();
+                var orders = new Dictionary<ShipBase, List<int>>();
+                var follow = new HashSet<ShipBase>();
+                foreach (var marker in expanded)
+                {
+                    var pawn = byThing[marker.parent.thingIDNumber];
+                    if (marker.follow) follow.Add(pawn);
+                    if (marker.followingAnchorIds != null)
+                        foreach (int id in marker.followingAnchorIds) follow.Add(byThing[id]);
+                    if (byThing.TryGetValue(marker.leaderThingId, out var parent))
+                    {
+                        edges.Add((parent, pawn));
+                        if (marker.peerThingIds != null) orders[parent] = marker.peerThingIds;
+                    }
+                    if (marker.childThingIds == null) continue;
+                    orders[pawn] = marker.childThingIds;
+                    foreach (int id in marker.childThingIds)
+                        if (byThing.TryGetValue(id, out var child)) edges.Add((pawn, child));
+                }
+                foreach (var (parent, child) in edges)
+                    if (attach(parent, child) && follow.Contains(child)) child.Control.Select(PlayerAutoTaskKind.Fleet);
+                foreach (var group in orders)
+                    foreach (int id in group.Value)
+                        if (byThing.TryGetValue(id, out var child)) order(group.Key, child);
             }
 
             internal bool Restore(Func<ShipBase, ShipBase, bool> attach)

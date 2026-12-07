@@ -30,6 +30,7 @@ namespace DeltaV
         public IntVec3 Root { get; }
         public Rot4 Rotation { get; }
         public UniverseManager Universe { get; }
+        internal System.Action<CompPrefabPawnSpawner, PawnSpaceflightShip> PawnExpanded { get; set; }
 
         public PrefabSpawnContext(Map map, Faction faction, int ownerId, IntVec3 root, Rot4 rotation,
             UniverseManager universe)

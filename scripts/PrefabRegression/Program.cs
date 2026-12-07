@@ -14,7 +14,7 @@ using RimWorld.Planet;
 using Verse;
 
 // Runs real prefab loading, vanilla turret/Verb serialization and cross-reference resolution.
-// No Map/Unity rendering is created; this does not replace in-game prefab placement testing.
+// Headless cases use Scribe and a small map fixture without rendering.
 internal static class Program
 {
     static readonly List<string> errors = new List<string>();
@@ -36,6 +36,9 @@ internal static class Program
                 RegressionCaseRunner.Run("Prefab", new() {
                     ["state-roundtrip"] = () => NativeCase(CheckTurretRoundTrip),
                     ["ship-orders"] = () => NativeCase(() => CheckShipOrders(args[1])),
+                    ["crew-markers"] = () => NativeCase(() => CheckCrewMarkers(args[1])),
+                    ["crew-door-keep"] = () => NativeCase(() => CheckDoorStack(args[1], false)),
+                    ["crew-door-expand"] = () => NativeCase(() => CheckDoorStack(args[1], true)),
                     ["stable-ids"] = StablePrefabUuids,
                     ["missing-defs"] = () => NativeCase(ImportMissingDefs),
                     ["plant-growers"] = () => NativeCase(PlantGrowerContents)
@@ -447,6 +450,271 @@ internal static class Program
             Check(ReferenceEquals(copy.GetComp<CompPrefabRegressionReference>().target, copy.gun)
                 && ReferenceEquals(copy.GetComp<CompPrefabRegressionReference>().verb, copy.GunCompEq.PrimaryVerb)
                 && copy.GunCompEq.PrimaryVerb.LastShotTick == 123, "ordinary reload preserves each turret's own graph and Verb state");
+    }
+
+    static void CheckDoorStack(string gameRoot, bool expand)
+    {
+        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
+        var core = Path.Combine(gameRoot, "Data", "Core", "Defs", "ThingDefs_Buildings");
+        var markerPath = Path.Combine(AppContext.BaseDirectory, "../../../../1.6/Defs/ThingDefs_Buildings/MapPrefabMarkers.xml");
+        ThingDef ReadBuilding(string path, string name)
+        {
+            var xml = new System.Xml.XmlDocument();
+            xml.Load(path);
+            var node = xml.SelectSingleNode($"/Defs/ThingDef[defName='{name}']");
+            // Only placement properties are needed. Follow the file-local Door -> DoorBase inheritance.
+            string Value(string key)
+            {
+                for (var current = node; current != null; current = xml.SelectSingleNode(
+                    $"/Defs/ThingDef[@Name='{current.Attributes["ParentName"]?.Value}']"))
+                    if (current.SelectSingleNode(key) is { } value) return value.InnerText;
+                return null;
+            }
+            var def = new ThingDef { defName = name, category = ThingCategory.Building,
+                thingClass = GenTypes.GetTypeInAnyAssembly(Value("thingClass")), building = new BuildingProperties() };
+            if (Value("building/isEdifice") is string edifice) def.building.isEdifice = bool.Parse(edifice);
+            if (Value("building/isPowerConduit") is string conduit) def.building.isPowerConduit = bool.Parse(conduit);
+            if (Value("passability") is string passability) def.passability = Enum.Parse<Traversability>(passability);
+            foreach (System.Xml.XmlNode comp in node.SelectNodes("comps/li[@Class='CompProperties_Power' or @Class='DeltaV.CompProperties_PrefabPawnSpawner']"))
+                def.comps.Add(DirectXmlToObject.ObjectFromXml<CompProperties>(comp, false));
+            DefDatabase<ThingDef>.Add(def);
+            return def;
+        }
+        var door = ReadBuilding(Path.Combine(core, "Buildings_Structure.xml"), "Door");
+        var wire = ReadBuilding(Path.Combine(core, "Buildings_Power.xml"), "PowerConduit");
+        var marker = ReadBuilding(markerPath, "DeltaV_PrefabPawnMarker");
+        var kind = new PawnKindDef { defName = "Colonist", race = new ThingDef {
+            defName = "DoorStackPawn", category = ThingCategory.Pawn, thingClass = typeof(Pawn), race = new RaceProperties() } };
+        DefDatabase<PawnKindDef>.Add(kind);
+        DirectXmlCrossRefLoader.ResolveAllWantedCrossReferences(FailMode.LogErrors);
+        DirectXmlCrossRefLoader.Clear();
+        var binding = AccessTools.Field(typeof(DefOfHelper), "bindingNow");
+        binding.SetValue(null, true);
+        try { AccessTools.Method(typeof(DefOfHelper), "BindDefsFor").Invoke(null, new object[]{typeof(ThingDefOf)}); }
+        finally { binding.SetValue(null, false); }
+        Check(GenConstruct.CanPlaceBlueprintOver(marker, door) && GenConstruct.CanPlaceBlueprintOver(door, marker)
+            && GenConstruct.CanPlaceBlueprintOver(marker, wire) && GenConstruct.CanPlaceBlueprintOver(wire, marker),
+            "marker uses native overlay rules with a door and conduit in both directions");
+
+        var scene = new Harmony("DeltaV.Offline.PrefabDoor");
+        void Stub(MethodInfo method, string prefix) => scene.Patch(method, prefix: new HarmonyMethod(typeof(Program), prefix));
+        // Retain REF placement, GenSpawn wiping, the ThingGrid and the complete marker Expand path.
+        // Replace the Unity world services that a headless map cannot initialize.
+        Stub(AccessTools.Method(typeof(Building), "SpawnSetup"), nameof(RegisterStackThing));
+        Stub(AccessTools.Method(typeof(Building_Door), "SpawnSetup"), nameof(RegisterStackThing));
+        Stub(AccessTools.Method(typeof(Pawn), "SpawnSetup"), nameof(RegisterStackThing));
+        Stub(AccessTools.Method(typeof(Building), "Destroy"), nameof(RemoveStackThing));
+        Stub(AccessTools.Method(typeof(PawnGenerator), "GeneratePawn", new[]{typeof(PawnGenerationRequest)}), nameof(GenerateStackPawn));
+        Stub(AccessTools.Method(typeof(GenGrid), "Walkable", new[]{typeof(IntVec3), typeof(Map)}), nameof(WalkableTestFloor));
+        Stub(AccessTools.Method(exportBackend.Assembly.GetType("DeltaV.MapContentSpawner"), "RelinkGravshipComponents"), nameof(SkipStackRelink));
+        AccessTools.Field(typeof(Game), "maps").SetValue(Current.Game, new List<Map>());
+        Current.Game.components = new List<GameComponent>();
+        Current.Game.tickManager = (TickManager)RuntimeHelpers.GetUninitializedObject(typeof(TickManager));
+        try
+        {
+            foreach (bool occupied in expand ? new[]{false, true} : new[]{false})
+            {
+                var map = (Map)RuntimeHelpers.GetUninitializedObject(typeof(Map));
+                map.info = new MapInfo { Size = new IntVec3(9, 1, 9) };
+                map.cellIndices = new CellIndices(map);
+                map.thingGrid = new ThingGrid(map);
+                map.regionAndRoomUpdater = new RegionAndRoomUpdater(map);
+                Find.Maps.Add(map);
+                var cell = new IntVec3(4, 0, 4);
+                Pawn occupant = occupied ? (Pawn)GenSpawn.Spawn(new Pawn { def = kind.race }, cell, map) : null;
+                var doc = new MapPrefabDocument { name = "door stack", size = IntVec2.One };
+                foreach (var def in occupied ? new[]{marker, wire, door} : new[]{door, wire, marker})
+                {
+                    var thing = (Building)Activator.CreateInstance(def.thingClass);
+                    thing.def = def;
+                    thing.thingIDNumber = 900 + doc.thingEntries.Count;
+                    thing.InitializeComps();
+                    doc.thingEntries.Add(new MapPrefabThingEntry { def = def, stateXml = MapPrefabThingState.Capture(thing) });
+                }
+                var result = (PrefabPlacementResult)AccessTools.Method(exportBackend, "Place").Invoke(null,
+                    new object[]{doc, map, cell, null, 0, Rot4.North, null, false, expand});
+                Check(result.Success, "prefab placement succeeded " + string.Join("\n", result.Errors));
+                var stack = cell.GetThingList(map);
+                Check(new[]{door, wire}.All(d => stack.Count(t => t.def == d && t.Spawned) == 1),
+                    "the original door and conduit both survive on the authored cell");
+                var pawns = map.AllCells.SelectMany(c => c.GetThingList(map)).OfType<Pawn>().ToList();
+                Check(expand ? result.Things.Count == 2 && stack.All(t => t.def != marker)
+                    && pawns.Count == (occupied ? 2 : 1) : stack.Count(t => t.def == marker && t.Spawned) == 1
+                    && result.Things.Count == 3 && pawns.Count == 0, "mode keeps or consumes precisely one marker");
+                if (expand)
+                {
+                    var crew = pawns.Single(p => p != occupant);
+                    Check(occupied ? occupant.Position == cell && crew.Position != cell && crew.Position.InHorDistOf(cell, 3f)
+                        : crew.Position == cell, "only the generated pawn falls back when the doorway is occupied");
+                }
+            }
+        }
+        finally { scene.UnpatchAll(scene.Id); }
+    }
+
+    static bool RegisterStackThing(Thing __instance, Map map)
+    {
+        AccessTools.Field(typeof(Thing), "mapIndexOrState").SetValue(__instance, (sbyte)Find.Maps.IndexOf(map));
+        map.thingGrid.Register(__instance);
+        return false;
+    }
+    static bool RemoveStackThing(Building __instance)
+    {
+        __instance.Map.thingGrid.Deregister(__instance);
+        AccessTools.Field(typeof(Thing), "mapIndexOrState").SetValue(__instance, (sbyte)-2);
+        return false;
+    }
+    static bool GenerateStackPawn(PawnGenerationRequest __0, ref Pawn __result)
+    {
+        var map = Find.Maps.Last();
+        var door = map.AllCells.SelectMany(c => c.GetThingList(map)).OfType<Building_Door>().Single();
+        var stack = door.Position.GetThingList(map);
+        Check(stack.Any(t => t.def.building?.isPowerConduit == true)
+            && stack.Any(t => t.Spawned && t.TryGetComp<CompPrefabPawnSpawner>() != null),
+            "the live marker shares the doorway with the conduit before expansion consumes it");
+        __result = new Pawn { def = __0.KindDef.race, kindDef = __0.KindDef };
+        return false;
+    }
+    static bool WalkableTestFloor(ref bool __result) { __result = true; return false; }
+    static bool SkipStackRelink() => false;
+
+    static void CheckCrewMarkers(string gameRoot)
+    {
+        VanillaGameFixture.LoadStorageDefs(gameRoot, Check);
+        var race = new ThingDef { defName = "TestBoarder", category = ThingCategory.Pawn,
+            thingClass = typeof(PrefabRegressionPassenger), comps = new() { new CompProperties_PawnFleetCommand() } };
+        var kind = new PawnKindDef { defName = "TestLancer", race = race };
+        var defaultKind = new PawnKindDef { defName = "TestCrew", race = race };
+        var side = new Faction { def = new FactionDef { defName = "TestRelayFaction", basicMemberKind = defaultKind } };
+        var player = new Faction { def = new FactionDef { defName = "TestRelayPlayer", isPlayer = true } };
+        Find.FactionManager.AllFactionsListForReading.AddRange(new[] {side, player});
+        AccessTools.Field(typeof(FactionManager), "ofPlayer").SetValue(Find.FactionManager, player);
+        DefDatabase<FactionDef>.Add(side.def);
+        var weapon = new ThingDef { defName = "TestChargeWeapon", thingClass = typeof(ThingWithComps) };
+        var def = new ThingDef { defName = "TestBoardingMarker", category = ThingCategory.Building,
+            thingClass = typeof(ThingWithComps), comps = new() { new CompProperties_PrefabPawnSpawner() } };
+        DefDatabase<ThingDef>.Add(race); DefDatabase<ThingDef>.Add(weapon); DefDatabase<ThingDef>.Add(def);
+        DefDatabase<PawnKindDef>.Add(kind); DefDatabase<PawnKindDef>.Add(defaultKind);
+        var markerType = typeof(CompPrefabPawnSpawner);
+        var fleetType = exportBackend.GetNestedType("PrefabFleet", BindingFlags.NonPublic);
+        var instantiate = state.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(m => m.Name == "Instantiate" && m.GetParameters().Last().ParameterType == typeof(Action<int, Thing>));
+        CompPrefabPawnSpawner Marker(int id)
+        {
+            var obj = new ThingWithComps { def = def, thingIDNumber = id };
+            obj.InitializeComps();
+            return obj.GetComp<CompPrefabPawnSpawner>();
+        }
+        Pawn PawnAt(int id)
+        {
+            var pawn = new PrefabRegressionPassenger { def = race, kindDef = kind, thingIDNumber = id };
+            pawn.InitializeComps();
+            return pawn;
+        }
+        FieldInfo Field(string name) => AccessTools.Field(markerType, name);
+        var lead = Marker(2100320);
+        var left = Marker(2100321);
+        var right = Marker(2100322);
+        Check(AccessTools.Method(markerType, "ResolveFaction").Invoke(lead,new object[]{side}) == side
+            && AccessTools.Method(markerType, "ResolveKind").Invoke(lead,new object[]{side}) == defaultKind
+            && Field("weaponDef").GetValue(lead) == null && !(bool)Field("unarmed").GetValue(lead),
+            "blank marker inherits the host faction, basic member and ordinary weapon policy");
+        var source = PawnAt(2100329);
+        AccessTools.Method(markerType, "CopyPawn").Invoke(lead, new object[] { source });
+        source.SetFactionDirect(player);
+        AccessTools.Method(markerType, "CopyPawn").Invoke(left, new object[] {source});
+        source.SetFactionDirect(side);
+        AccessTools.Method(markerType, "CopyPawn").Invoke(right, new object[] {source});
+        Field("promote").SetValue(lead, true);
+        Field("weaponDef").SetValue(left, weapon);
+        Field("unarmed").SetValue(left, false);
+        Field("follow").SetValue(left, true);
+        Field("leaderThingId").SetValue(left, lead.parent.thingIDNumber);
+        Field("leaderThingId").SetValue(right, lead.parent.thingIDNumber);
+        var order = new List<int> { 98765, right.parent.thingIDNumber, left.parent.thingIDNumber };
+        Field("childThingIds").SetValue(lead, order);
+        MapPrefabDocument Export(IEnumerable<CompPrefabPawnSpawner> markers)
+        {
+            var doc = new MapPrefabDocument();
+            foreach (var marker in markers) doc.thingEntries.Add(new MapPrefabThingEntry {
+                def = def, stateXml = MapPrefabThingState.Capture(marker.parent) });
+            AccessTools.Method(exportBackend, "TrimCrewLinks").Invoke(null, new object[] { doc });
+            return doc;
+        }
+        var original = Export(new[] { lead, left, right });
+        Check(!original.thingEntries[0].stateXml.Contains("98765") && order.Count == 3,
+            "partial export omits the external sibling without changing live marker data");
+        var identities = new HashSet<int>();
+        List<CompPrefabPawnSpawner> Rebuild(MapPrefabDocument doc, bool expand)
+        {
+            var fleet = Activator.CreateInstance(fleetType, true);
+            var capture = AccessTools.Method(fleetType, "Capture").CreateDelegate(typeof(Action<int, Thing>), fleet);
+            var copies = ((List<Thing>)instantiate.Invoke(null, new object[] {
+                doc.thingEntries, "boarding", null, true, false, false, null, capture }))
+                .Select(t => t.TryGetComp<CompPrefabPawnSpawner>()).ToList();
+            AccessTools.Method(fleetType, "RebindCrewMarkers").Invoke(fleet, null);
+            int[] ids = copies.Select(m => m.parent.thingIDNumber).ToArray();
+            Check(ids.All(identities.Add) && ((List<int>)Field("childThingIds").GetValue(copies[0]))
+                .SequenceEqual(new[] {ids[2], ids[1]}) && (int)Field("leaderThingId").GetValue(copies[2]) == ids[0],
+                "this import owns fresh marker identities and the source sibling order");
+            Check(AccessTools.Method(markerType, "ResolveKind").Invoke(copies[0],new object[]{side}) == kind
+                && AccessTools.Method(markerType, "ResolveFaction").Invoke(copies[0],new object[]{side}) == null
+                && AccessTools.Method(markerType, "ResolveFaction").Invoke(copies[1],new object[]{side}) == player
+                && AccessTools.Method(markerType, "ResolveFaction").Invoke(copies[2],new object[]{player}) == side
+                && (bool)Field("unarmed").GetValue(copies[0]) && (bool)Field("promote").GetValue(copies[0])
+                && Field("weaponDef").GetValue(copies[1]) == weapon, "authored kind, allegiance, loadout and succession survive Scribe");
+            if (!expand) return copies;
+            var ships = ids.Select(id => PawnAt(id + 100000).GetComp<CompPawnFleetCommand>().Vessel).ToList();
+            for (int i = 0; i < copies.Count; i++) AccessTools.Method(fleetType, "PawnExpanded")
+                .Invoke(fleet, new object[]{copies[i], ships[i]});
+            var attached = new List<ShipBase>();
+            var ordered = new List<ShipBase>();
+            bool Attach(ShipBase parent, ShipBase child) { Check(parent == ships[0], "attach to this copy's leader"); attached.Add(child); return true; }
+            void Order(ShipBase parent, ShipBase child) { Check(parent == ships[0], "order this copy's children"); ordered.Add(child); }
+            AccessTools.Method(fleetType, "RestoreCrew").Invoke(fleet, new object[]{
+                (Func<ShipBase, ShipBase, bool>)Attach, (Action<ShipBase, ShipBase>)Order });
+            Check(attached.Count == 2 && attached.Contains(ships[1]) && attached.Contains(ships[2])
+                && ordered.SequenceEqual(new[] {ships[2],ships[1]})
+                && AccessTools.Field(typeof(ShipControlState), "task").GetValue(ships[1].Control).ToString() == "Fleet",
+                "expanded crew restores each edge once, exact order and the selected follow task");
+            return copies;
+        }
+        var edited = Export(Rebuild(original, false));
+        Rebuild(edited, true);
+        Rebuild(edited, true);
+
+        var shuttleDef = new ThingDef { defName = "TestBoardingShuttle", category = ThingCategory.Building,
+            thingClass = typeof(ThingWithComps), comps = new() { new CompProperties_SpaceShuttle() } };
+        DefDatabase<ThingDef>.Add(shuttleDef);
+        var shuttle = new ThingWithComps { def = shuttleDef, thingIDNumber = 2100330 };
+        shuttle.InitializeComps();
+        var task = AccessTools.Field(typeof(ShipControlState), "task");
+        task.SetValue(shuttle.GetComp<CompSpaceShuttle>().Vessel.Control, Enum.Parse(task.FieldType, "Fleet"));
+        Field("childThingIds").SetValue(lead, new List<int> {shuttle.thingIDNumber});
+        var mixed = new List<MapPrefabThingEntry> {
+            new() { def = def, stateXml = MapPrefabThingState.Capture(lead.parent) },
+            new() { def = shuttleDef, stateXml = MapPrefabThingState.Capture(shuttle) } };
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var fleet = Activator.CreateInstance(fleetType, true);
+            var capture = AccessTools.Method(fleetType, "Capture").CreateDelegate(typeof(Action<int, Thing>), fleet);
+            var copies = (List<Thing>)instantiate.Invoke(null, new object[] {mixed, "mixed", null, true, false, false, null, capture});
+            AccessTools.Method(fleetType, "RebindCrewMarkers").Invoke(fleet, null);
+            var marker = copies[0].TryGetComp<CompPrefabPawnSpawner>();
+            var child = copies[1].TryGetComp<CompSpaceShuttle>().Vessel;
+            if (pass == 0)
+            {
+                mixed = copies.Select(t => new MapPrefabThingEntry { def = t.def, stateXml = MapPrefabThingState.Capture(t) }).ToList();
+                continue;
+            }
+            var parent = PawnAt(2100339).GetComp<CompPawnFleetCommand>().Vessel;
+            AccessTools.Method(fleetType, "PawnExpanded").Invoke(fleet, new object[]{marker, parent});
+            bool Attach(ShipBase a, ShipBase b) => a == parent && b == child;
+            void Order(ShipBase a, ShipBase b) => Check(a == parent && b == child, "mixed member order is local");
+            AccessTools.Method(fleetType, "RestoreCrew").Invoke(fleet, new object[]{
+                (Func<ShipBase, ShipBase, bool>)Attach, (Action<ShipBase, ShipBase>)Order });
+            Check(task.GetValue(child.Control).ToString() == "Fleet", "ordinary escort retains follow across a kept personnel leader");
+        }
     }
 
     static void CheckShipOrders(string gameRoot)

@@ -15,6 +15,7 @@
 		<passability>Standable</passability>
 		<fillPercent>0.1</fillPercent>
 		<uiIconPath>Things/Building/Prefab/PawnMarker</uiIconPath>
+		<building><isEdifice>false</isEdifice></building>
 		<statBases>
 			<WorkToBuild>100</WorkToBuild>
 			<MaxHitPoints>50</MaxHitPoints>

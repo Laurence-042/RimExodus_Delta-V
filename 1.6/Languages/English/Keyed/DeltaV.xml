@@ -553,8 +553,25 @@ Separation retracts the related docking channels; pawns and items on them stay o
   <DeltaV_ShieldSettingPower>Current requested power: {0} (including regular-capacity recovery when in progress). Geometry affects continuous maintenance power; interception pulses draw battery energy separately.</DeltaV_ShieldSettingPower>
   <DeltaV_PrefabReplaceSelect>Select a prefab to replace the entire focused map (old contents will be removed)</DeltaV_PrefabReplaceSelect>
   <DeltaV_PrefabExportSaved>Prefab saved to {0}. See the debug log for details and to copy the path.</DeltaV_PrefabExportSaved>
-  <DeltaV_PrefabExportEmptyHome>Mark a home area on this map before exporting a prefab.</DeltaV_PrefabExportEmptyHome>
-  <DeltaV_PrefabExportFailed>Could not export the home area as a prefab. See the debug log for details.</DeltaV_PrefabExportFailed>
+  <DeltaV_PrefabExportFailed>Prefab export failed. See the debug log for details.</DeltaV_PrefabExportFailed>
+  <DeltaV_CrewFaction>Crew faction</DeltaV_CrewFaction>
+  <DeltaV_CrewNoFaction>No faction</DeltaV_CrewNoFaction>
+  <DeltaV_CrewWeapon>Primary weapon</DeltaV_CrewWeapon>
+  <DeltaV_CrewUnarmed>No primary weapon</DeltaV_CrewUnarmed>
+  <DeltaV_ExportTitle>Export as prefab</DeltaV_ExportTitle>
+  <DeltaV_ExportName>File name</DeltaV_ExportName>
+  <DeltaV_ExportRegion>Region · {0}</DeltaV_ExportRegion>
+  <DeltaV_ExportRegionShip>Selected vessel</DeltaV_ExportRegionShip>
+  <DeltaV_ExportRegionHome>Home area</DeltaV_ExportRegionHome>
+  <DeltaV_ExportRegionScene>Scene contents</DeltaV_ExportRegionScene>
+  <DeltaV_ExportCrew>Personnel · {0}</DeltaV_ExportCrew>
+  <DeltaV_ExportCrewAll>Convert everyone in the region</DeltaV_ExportCrewAll>
+  <DeltaV_ExportCrewAboard>Convert only pawns aboard the selected vessel</DeltaV_ExportCrewAboard>
+  <DeltaV_ExportCrewMarkers>Keep existing markers only</DeltaV_ExportCrewMarkers>
+  <DeltaV_ExportPreview>{0} cells, {1} pawns to convert, {2} fleet links cross the selection.</DeltaV_ExportPreview>
+  <DeltaV_ExportNoCells>The selected region is empty.</DeltaV_ExportNoCells>
+  <DeltaV_ExportInvalidName>Enter a valid file name or relative path.</DeltaV_ExportInvalidName>
+  <DeltaV_ExportReplace>Replace the existing user prefab at {0}?</DeltaV_ExportReplace>
   <DeltaV_PrefabReplaceSelectFaction>Select the faction for prefab: {0}</DeltaV_PrefabReplaceSelectFaction>
   <DeltaV_PrefabReplaceKeepFaction>Keep current map faction (default): {0}</DeltaV_PrefabReplaceKeepFaction>
   <DeltaV_PrefabReplaceNoFaction>No faction</DeltaV_PrefabReplaceNoFaction>

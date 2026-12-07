@@ -113,35 +113,6 @@ namespace DeltaV
             Messages.Message("DeltaV_DevCargoFillResult".Translate(def.LabelCap, added.ToString()), MessageTypeDefOf.TaskCompletion, false);
         }
 
-        // 通用地图 prefab 导出：把当前聚焦图居住区（Home Area 掩码）导出为
-        // RimWorld 用户数据 DeltaV/Prefabs/ 下的时间戳文件，供 MapPrefab.Spawn 重建（无需重启）。
-        [DebugAction("Delta-V", "Prefab: export home area as timestamped file", actionType = DebugActionType.Action, allowedGameStates = AllowedGameStates.PlayingOnMap)]
-        private static void ExportHomePrefabTimestamped()
-        {
-            Map map = Find.CurrentMap;
-            Area_Home home = map.areaManager.Home;
-            if (home.TrueCount == 0)
-            {
-                Messages.Message("DeltaV_PrefabExportEmptyHome".Translate(), MessageTypeDefOf.RejectInput, false);
-                return;
-            }
-
-            string name = "Prefab_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            string path;
-            try
-            {
-                MapPrefab.Export(name, home.ActiveCells, out path);
-            }
-            catch (System.Exception error)
-            {
-                Log.Error($"[DeltaV] Could not export home area as '{name}' on {UniverseManager.MapTag(map)}: {error}");
-                Messages.Message("DeltaV_PrefabExportFailed".Translate(), MessageTypeDefOf.RejectInput, false);
-                return;
-            }
-
-            Messages.Message("DeltaV_PrefabExportSaved".Translate(path), MessageTypeDefOf.PositiveEvent);
-        }
-
         [DebugAction("Delta-V", "Prefab: replace focused map...", actionType = DebugActionType.Action,
             allowedGameStates = AllowedGameStates.PlayingOnMap)]
         private static void ReplaceFocusedMapFromPrefab()

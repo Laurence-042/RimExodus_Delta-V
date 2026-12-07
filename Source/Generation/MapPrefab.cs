@@ -62,7 +62,7 @@ namespace DeltaV
         internal static string ModRootDirectory => DeltaVResourceCatalog.ModRootDirectory;
 
         /// <summary>
-        /// 导出当前聚焦图掩码内的内容（PrefabUtility.CreatePrefab 硬编码当前图）。
+        /// 自动化创作入口按当前聚焦图的掩码导出；高级驾驶面板显式传入地图和人员选区。
         /// thing 白名单 Building+Item，并携带已纳入的 Building_PlantGrower 占地内植物及其枯萎病；
         /// pawn/filth/blueprint 等丢弃。多格建筑按 anchor 在掩码内判定，植物自身格也须在掩码内；
         /// terrain 逐格裁剪且 isFoundation 条目丢弃（foundation 走侧车）。
@@ -76,6 +76,16 @@ namespace DeltaV
         internal static MapPrefabDocument Export(string name, IEnumerable<IntVec3> cells, out string path)
         {
             return SharedMapBackend.Export(Find.CurrentMap, name, cells, out path);
+        }
+
+        internal static string UserExportPath(string name)
+        {
+            string relative = name.Trim().Replace('\\', '/');
+            if (!relative.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) relative += ".xml";
+            if (relative.Split('/').Any(part => string.IsNullOrWhiteSpace(part) || part == "." || part == ".."
+                || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) || Path.GetFileNameWithoutExtension(relative).Length == 0)
+                throw new ArgumentException("Invalid prefab filename.");
+            return ResolveWithin(PrefabDirectory, relative);
         }
 
         /// <summary>加载导出目录内最后修改的一份 prefab；目录或文件缺失抛异常（触发调用方回退）。</summary>

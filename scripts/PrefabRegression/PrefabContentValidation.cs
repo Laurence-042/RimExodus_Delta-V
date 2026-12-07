@@ -73,7 +73,59 @@ internal static class PrefabContentValidation
             registry.RegisterLoaded(thing);
         }
         check(errors.Count == before, label + " native root and nested Thing IDs: " + string.Join("\n", errors.Skip(before)));
+        if (Path.GetFileNameWithoutExtension(label) == "OdysseyBoardingPlatform")
+            CheckBoardingPlatform(xml, label, check);
         return document;
+    }
+
+    private static void CheckBoardingPlatform(XmlDocument xml, string path, Action<bool, string> check)
+    {
+        // The layout generator resolves footprint and inherited Def data against the installed game.
+        // Register the names here so REF reads every real record instead of stripping its payload.
+        foreach (string name in xml.SelectNodes("/MapPrefab/thingStates/li/def|/MapPrefab/thingStates/li/stuff")
+            .Cast<XmlNode>().Select(n => n.InnerText).Distinct())
+        {
+            if (DefDatabase<ThingDef>.GetNamedSilentFail(name) != null) continue;
+            var def = (ThingDef)RuntimeHelpers.GetUninitializedObject(typeof(ThingDef));
+            def.defName = name;
+            DefDatabase<ThingDef>.Add(def);
+        }
+        foreach (string name in new[] {"MetalTile", "Substructure"})
+        {
+            var def = (TerrainDef)RuntimeHelpers.GetUninitializedObject(typeof(TerrainDef));
+            def.defName = name;
+            def.isFoundation = name == "Substructure";
+            DefDatabase<TerrainDef>.Add(def);
+        }
+        DefDatabase<RoofDef>.Add(new RoofDef { defName = "RoofConstructed" });
+        var full = MapPrefabDocument.Load(path);
+        check(full.thingEntries.Count == xml.SelectNodes("/MapPrefab/thingStates/li").Count
+            && full.thingEntries.All(e => e.def != null && e.stateXml != null),
+            "strict REF reader loads every platform building and its Scribe state");
+        HashSet<IntVec3> Cells(string xpath) => xml.SelectNodes("/MapPrefab/" + xpath)
+            .Cast<XmlNode>().Select(n => IntVec3.FromString(n.InnerText)).ToHashSet();
+        var foundations = Cells("foundations/li/pos");
+        var roofs = Cells("roofs/li/pos");
+        var open = Cells("noRoof/li");
+        check(full.terrain.SelectMany(data => data.rects).SelectMany(rect => rect.Cells).ToHashSet().SetEquals(foundations),
+            "native terrain rectangles exactly cover the platform deck");
+        var doors = Cells("thingStates/li[def='Door']/pos");
+        var relay = Cells("thingStates/li[def='MechRelay' and state/saveable/inert='True']/pos");
+        var helm = Cells("thingStates/li[def='PilotConsole']/pos");
+        check(relay.Count == 1 && helm.Count == 1 && doors.Count > 0
+            && xml.SelectNodes("/MapPrefab/thingStates/li[def='DeltaV_PrefabPawnMarker' or state/saveable/kindDef]").Count == 0,
+            "base platform has an inert relay, helm, doors and empty guard positions");
+        foreach (var rot in new[] { Rot4.North, Rot4.East, Rot4.South, Rot4.West })
+        {
+            IntVec3 Place(IntVec3 local) => new IntVec3(50, 0, 50) + RimWorld.PrefabUtility.GetAdjustedLocalPosition(local, rot);
+            var deck = foundations.Select(Place).ToHashSet();
+            var cabin = roofs.Select(Place).ToHashSet();
+            var outside = open.Select(Place).ToHashSet();
+            check(!cabin.Overlaps(outside) && deck.SetEquals(cabin.Concat(outside))
+                && cabin.Contains(Place(helm.Single())) && outside.Contains(Place(relay.Single()))
+                && doors.Select(Place).Any(door => GenAdj.CardinalDirections.Any(d => outside.Contains(door + d))),
+                "rotated platform retains roof coverage and a door onto the open deck " + rot.AsInt);
+        }
     }
 
     private static bool QuietLog(ref bool __result) { __result = false; return false; }

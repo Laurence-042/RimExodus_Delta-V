@@ -318,8 +318,9 @@ namespace DeltaV
                     combatBodyHeight += 29f + (advancedCombatExpanded ? combatActionsAfter.Count * 33f : 0f);
                 combatHeight = 29f + combatBodyHeight;
             }
-            bool hasAdvancedFlight = showRefocus || headingActions.Count > 0 || fleetManagementAction.HasValue;
+            bool hasAdvancedFlight = DebugSettings.godMode || showRefocus || headingActions.Count > 0 || fleetManagementAction.HasValue;
             float advancedFlightBodyHeight = (showRefocus ? 33f : 0f)
+                + (DebugSettings.godMode ? 33f : 0f)
                 + (fleetManagementAction.HasValue ? 33f : 0f)
                 + (headingActions.Count > 0 ? 20f + 26f * 3f + 6f : 0f);
             int panelRows = panelActions.Count == 0 ? 0 : 1 + Mathf.Max(0, panelActions.Count - 2);
@@ -536,6 +537,12 @@ namespace DeltaV
             }
             if (hasAdvancedFlight && advancedFlightExpanded)
             {
+                if (DebugSettings.godMode)
+                {
+                    if (DeltaVPanelStyle.Button(new Rect(0f, lineY, drawWidth, 27f), "DeltaV_ExportTitle".Translate()))
+                        Find.WindowStack.Add(new Dialog_PrefabExport(map, selected, universe));
+                    lineY += 33f;
+                }
                 if (fleetManagementAction is PilotPanelAction management)
                 {
                     if (DeltaVPanelStyle.Button(new Rect(0f, lineY, drawWidth, 27f), management.Label,

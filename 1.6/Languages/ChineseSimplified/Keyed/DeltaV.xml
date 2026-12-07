@@ -553,8 +553,25 @@
   <DeltaV_ShieldSettingPower>当前请求功率：{0}（包含正在进行的常规盾容回充负载）。几何设置影响持续维持用电，拦截脉冲另行扣除蓄电池电量。</DeltaV_ShieldSettingPower>
   <DeltaV_PrefabReplaceSelect>选择 prefab 替换整个聚焦地图（旧图内容将被移除）</DeltaV_PrefabReplaceSelect>
   <DeltaV_PrefabExportSaved>已导出 prefab，文件位于 {0}。详情见调试日志，可从日志复制路径。</DeltaV_PrefabExportSaved>
-  <DeltaV_PrefabExportEmptyHome>请先在当前地图划定居住区，再导出 prefab。</DeltaV_PrefabExportEmptyHome>
-  <DeltaV_PrefabExportFailed>居住区 prefab 导出失败，详见调试日志。</DeltaV_PrefabExportFailed>
+  <DeltaV_PrefabExportFailed>Prefab 导出失败，详见调试日志。</DeltaV_PrefabExportFailed>
+  <DeltaV_CrewFaction>人员派系</DeltaV_CrewFaction>
+  <DeltaV_CrewNoFaction>无派系</DeltaV_CrewNoFaction>
+  <DeltaV_CrewWeapon>主武器</DeltaV_CrewWeapon>
+  <DeltaV_CrewUnarmed>空手</DeltaV_CrewUnarmed>
+  <DeltaV_ExportTitle>导出为 prefab</DeltaV_ExportTitle>
+  <DeltaV_ExportName>文件名</DeltaV_ExportName>
+  <DeltaV_ExportRegion>范围 · {0}</DeltaV_ExportRegion>
+  <DeltaV_ExportRegionShip>所选船体</DeltaV_ExportRegionShip>
+  <DeltaV_ExportRegionHome>居住区</DeltaV_ExportRegionHome>
+  <DeltaV_ExportRegionScene>整张场景的实际内容</DeltaV_ExportRegionScene>
+  <DeltaV_ExportCrew>人员 · {0}</DeltaV_ExportCrew>
+  <DeltaV_ExportCrewAll>范围内全部转为标记</DeltaV_ExportCrewAll>
+  <DeltaV_ExportCrewAboard>仅将本船承载的人员转为标记</DeltaV_ExportCrewAboard>
+  <DeltaV_ExportCrewMarkers>只保留已有标记</DeltaV_ExportCrewMarkers>
+  <DeltaV_ExportPreview>包含 {0} 格，将转换 {1} 名人员，省略 {2} 条跨界编队关系。</DeltaV_ExportPreview>
+  <DeltaV_ExportNoCells>所选范围为空。</DeltaV_ExportNoCells>
+  <DeltaV_ExportInvalidName>请输入有效文件名或相对路径。</DeltaV_ExportInvalidName>
+  <DeltaV_ExportReplace>覆盖已有的用户 prefab 文件 {0}？</DeltaV_ExportReplace>
   <DeltaV_PrefabReplaceSelectFaction>选择 prefab 的派系：{0}</DeltaV_PrefabReplaceSelectFaction>
   <DeltaV_PrefabReplaceKeepFaction>沿用当前地图派系（默认）：{0}</DeltaV_PrefabReplaceKeepFaction>
   <DeltaV_PrefabReplaceNoFaction>无派系</DeltaV_PrefabReplaceNoFaction>
