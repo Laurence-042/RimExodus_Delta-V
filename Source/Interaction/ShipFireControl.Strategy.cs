@@ -206,7 +206,7 @@ namespace DeltaV
             if (!isWeapon && !isThruster) return null;
             if (isWeapon && (weapon.WeaponProps.topTurret || weapon.Component<CompSpaceWeaponTraverse>() != null)) return CombatPart.Weapons;
             foreach (IntVec3 cell in thing.OccupiedRect())
-                if (cell.InBounds(thing.Map) && (thing.Map.roofGrid == null || !ShellHullVisuals.HasShellRoof(thing.Map, cell)))
+                if (cell.InBounds(thing.Map) && !ShipMapLayers.Supports(thing.Map, cell))
                     return isWeapon ? CombatPart.Weapons : CombatPart.Propulsion;
             return null;
         }

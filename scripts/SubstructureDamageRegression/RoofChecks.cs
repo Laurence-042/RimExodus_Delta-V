@@ -133,7 +133,8 @@ internal static partial class Program
             "moon-pool force field participates in constructed-roof continuity");
         Check(!(bool)Call(edges, "IsOpenEdge", map, edgeCell, 1),
             "constructed roof joins a moon-pool force field without broken-edge geometry");
-        Check(!(bool)Call(hull, "HasShellRoof", map, origin), "transparent moon-pool roof does not hide buildings");
+        Type layers = typeof(MapOverlayRenderer).Assembly.GetType("DeltaV.ShipMapLayers");
+        Check(!(bool)Call(layers, "Supports", map, origin), "field roof does not create a ship-roof surface");
         var modRoof = (RoofDef)Raw(typeof(RoofDef));
         map.roofGrid.SetRoof(origin, modRoof);
         Check((bool)Call(hull, "HasConstructedRoof", map, origin)
@@ -146,24 +147,40 @@ internal static partial class Program
         map.roofGrid.SetRoof(origin, roof);
         Check(!(bool)Call(edges, "IsOpenEdge", map, origin, 0), "wall-supported roof edge has no exposed framing");
 
-        var pool = Terrain("moon pool"); pool.isFoundation = true; pool.dontRender = true;
+        var moonXml = new System.Xml.XmlDocument();
+        moonXml.Load("1.6/Defs/SpaceCombat/DeltaV_ShuttlesAndMoonPool.xml");
+        var moonDef = moonXml.SelectSingleNode("/Defs/TerrainDef[defName='DeltaV_MoonPool']");
+        var pool = Terrain("moon pool"); pool.isFoundation = true;
+        pool.dontRender = moonDef["dontRender"] != null && bool.Parse(moonDef["dontRender"].InnerText);
+        pool.color = ParseHelper.FromString<Color>(moonDef["color"].InnerText);
+        pool.texturePath = moonDef["texturePath"].InnerText;
+        Check(!pool.dontRender && moonDef.Attributes["ParentName"].Value == "Substructure"
+            && moonDef["customShader"].InnerText == "Transparent"
+            && pool.color == new Color(0.18f, 0.68f, 0.92f, 0.10f)
+            && File.Exists("1.6/Textures/" + pool.texturePath + ".png"),
+            "moon pool retains its visible foundation and 10 percent blue base beneath the original atlas");
         pool.tags = new List<string> { "Substructure" };
         AccessTools.Field(typeof(MoonPoolUtility), "moonPoolDef").SetValue(null, pool);
+        CheckMoonPoolLinks(map, pool, space);
         TerrainDefOf.Substructure = deck;
         int roofIndex = map.cellIndices.CellToIndex(origin);
         map.terrainGrid.foundationGrid[roofIndex] = pool;
         map.terrainGrid.topGrid[roofIndex] = space;
         space.dontRender = true;
         Check(map.terrainGrid.TerrainAt(origin) == pool, "moon pool is the actual foundation and visible terrain");
-        Check(Call(hull, "RoofSurfaceTerrain", map, origin) == deck,
-            "ordinary roof over dontRender moon pool uses standard substructure material source");
-        CheckTerrainSurfaces(map, origin, null, deck, true);
+        Check(Call(hull, "RoofSurfaceTerrain", map, origin) == pool,
+            "moon pool roof uses its actual foundation material source");
+        CheckTerrainSurfaces(map, origin, pool, pool);
+        pool.dontRender = true;
         Check(Call(typeof(MapOverlayRenderer), "MaterialFor", map, origin, pool) == null,
             "dontRender foundation cannot leak its missing-texture material into the shell");
+        pool.dontRender = false;
         map.roofGrid.SetRoof(origin, field);
-        Check(Call(hull, "RoofSurfaceTerrain", map, origin) == null,
-            "moon pool force field receives no opaque roof surface");
-        CheckTerrainSurfaces(map, origin, null, null, true);
+        Check(Call(hull, "RoofSurfaceTerrain", map, origin) == pool,
+            "moon pool force field participates in the common roof surface pipeline");
+        CheckTerrainSurfaces(map, origin, pool, pool);
+        CheckTerrainRimCollection(map, origin, roof);
+        CheckRoofSurfaceMapping(map, origin, deck, pool, space, roof);
         var floor = Terrain("visible floor", true);
         var under = (TerrainDef[])AccessTools.Field(typeof(TerrainGrid), "underGrid").GetValue(map.terrainGrid);
         map.roofGrid.SetRoof(origin, roof);
@@ -171,8 +188,9 @@ internal static partial class Program
         map.terrainGrid.topGrid[roofIndex] = floor;
         Check(Call(hull, "RoofSurfaceTerrain", map, origin) == floor,
             "roof surface preserves actual visible floor when one is present");
-        CheckTerrainSurfaces(map, origin, floor, floor, false);
+        CheckTerrainSurfaces(map, origin, floor, floor);
         CheckTerrainPaintMaterial(map, origin, floor, deck, space);
+        CheckTerrainPaintMaterial(map, origin, floor, pool, space);
         map.terrainGrid.topGrid[roofIndex] = space;
         under[roofIndex] = null;
         map.terrainGrid.foundationGrid[roofIndex] = deck;
@@ -183,10 +201,11 @@ internal static partial class Program
             map.terrainGrid.foundationGrid[map.cellIndices.CellToIndex(c)] = deck;
             map.roofGrid.SetRoof(c, roof);
         }
-        Check(!(bool)Call(typeof(MapOverlayRenderer), "HasExposedDeck", wide), "fully roofed interior building remains hidden");
+        Check((bool)Call(typeof(MapOverlayRenderer), "HasDeck", wide),
+            "roofed interior building stays on Deck for the actual Hull material to cover");
         var opening = new IntVec3(18, 0, 18);
         map.roofGrid.SetRoof(opening, null);
-        Check((bool)Call(typeof(MapOverlayRenderer), "HasExposedDeck", wide), "partial roof loss reveals a multi-cell building");
+        Check((bool)Call(typeof(MapOverlayRenderer), "HasDeck", wide), "partial roof loss preserves the same multi-cell Deck building");
         MapMeshFlagDefOf.Roofs = (MapMeshFlagDef)Raw(typeof(MapMeshFlagDef));
         Set(MapMeshFlagDefOf.Roofs, "mask", 8UL);
         object cache = Call(typeof(MapOverlayRenderer), "CacheFor", map);
@@ -195,13 +214,13 @@ internal static partial class Program
         var dirty = (HashSet<int>)AccessTools.Field(snapshots.GetType(), "dirty").GetValue(snapshots);
         Check(dirty.SetEquals(new[] { 0, 1 | (1 << 16) }),
             "roof change invalidates just the remote building root and opening sections");
-        CheckTerrainSurfaces(map, opening, deck, null, false);
+        CheckTerrainSurfaces(map, opening, deck, null);
         map.terrainGrid.foundationGrid[map.cellIndices.CellToIndex(opening)] = null;
-        CheckTerrainSurfaces(map, opening, null, null, false);
-        Check(!(bool)Call(typeof(MapOverlayRenderer), "HasExposedDeck", wide),
-            "losing the only exposed foundation updates the remote building's deck classification");
+        CheckTerrainSurfaces(map, opening, null, null);
+        Check((bool)Call(typeof(MapOverlayRenderer), "HasDeck", wide),
+            "remaining terrain keeps the multi-cell building on Deck after losing one cell");
         map.roofGrid.SetRoof(opening, roof);
-        CheckTerrainSurfaces(map, opening, null, null, false);
+        CheckTerrainSurfaces(map, opening, null, null);
         MapMeshFlagDefOf.Terrain = (MapMeshFlagDef)Raw(typeof(MapMeshFlagDef));
         Set(MapMeshFlagDefOf.Terrain, "mask", 2UL);
         dirty.Clear();
@@ -232,6 +251,177 @@ internal static partial class Program
         Check(!ReferenceEquals(cache, Call(typeof(MapOverlayRenderer), "CacheFor", map)),
             "reopened map starts with a fresh render cache");
         MapOverlayRenderer.Release(map);
+    }
+
+    private static void CheckMoonPoolLinks(Map map, TerrainDef pool, TerrainDef space)
+    {
+        var offsets = new[] { IntVec3.North, IntVec3.East, IntVec3.South, IntVec3.West };
+        var bits = new[] { LinkDirections.Up, LinkDirections.Right, LinkDirections.Down, LinkDirections.Left };
+        foreach (IntVec3 cell in new[] { new IntVec3(16, 0, 16), IntVec3.Zero })
+        {
+            var saved = new List<(int index, TerrainDef top, TerrainDef foundation, RoofDef roof)>();
+            foreach (IntVec3 offset in offsets)
+            {
+                IntVec3 neighbor = cell + offset;
+                if (!neighbor.InBounds(map)) continue;
+                int index = map.cellIndices.CellToIndex(neighbor);
+                saved.Add((index, map.terrainGrid.topGrid[index], map.terrainGrid.foundationGrid[index],
+                    map.roofGrid.RoofAt(neighbor)));
+            }
+            try
+            {
+                for (int mask = 0; mask < 16; mask++)
+                {
+                    int expected = 0;
+                    for (int side = 0; side < 4; side++)
+                    {
+                        IntVec3 neighbor = cell + offsets[side];
+                        if (!neighbor.InBounds(map)) continue;
+                        int index = map.cellIndices.CellToIndex(neighbor);
+                        bool linked = (mask & (int)bits[side]) != 0;
+                        map.terrainGrid.topGrid[index] = space;
+                        map.terrainGrid.foundationGrid[index] = linked ? pool : null;
+                        if (linked) expected |= (int)bits[side];
+                    }
+                    Check((int)Call(typeof(MoonPoolGraphics), "LinksAt", map, cell) == expected,
+                        $"moon-pool atlas follows cardinal links across sections and map edges ({cell}, {mask})");
+                    // Roof types cannot alter the source terrain's connection atlas.
+                    foreach (IntVec3 offset in offsets)
+                    {
+                        IntVec3 neighbor = cell + offset;
+                        if (!neighbor.InBounds(map)) continue;
+                        int index = map.cellIndices.CellToIndex(neighbor);
+                        map.roofGrid.SetRoof(neighbor, (index & 1) == 0
+                            ? MoonPoolUtility.FieldRoof : RoofDefOf.RoofConstructed);
+                    }
+                    Check((int)Call(typeof(MoonPoolGraphics), "LinksAt", map, cell) == expected,
+                        $"changing roof types preserves the same terrain connections ({cell}, {mask})");
+                }
+            }
+            finally
+            {
+                foreach (var savedCell in saved)
+                {
+                    map.terrainGrid.topGrid[savedCell.index] = savedCell.top;
+                    map.terrainGrid.foundationGrid[savedCell.index] = savedCell.foundation;
+                    map.roofGrid.SetRoof(map.cellIndices.IndexToCell(savedCell.index), savedCell.roof);
+                }
+            }
+        }
+    }
+
+    private static void CheckRoofSurfaceMapping(Map main, IntVec3 cell, TerrainDef deck,
+        TerrainDef pool, TerrainDef space, RoofDef ordinaryRoof)
+    {
+        Type hull = typeof(MapOverlayRenderer).Assembly.GetType("DeltaV.ShellHullVisuals");
+        Type layers = typeof(MapOverlayRenderer).Assembly.GetType("DeltaV.ShipMapLayers");
+        var shipRoof = Terrain("DeltaV_RoofDeck");
+        shipRoof.isFoundation = true;
+        shipRoof.dontRender = true;
+        DefDatabase<TerrainDef>.Add(shipRoof);
+        var roofMap = (Map)Raw(typeof(Map));
+        roofMap.uniqueID = 599;
+        roofMap.info = new MapInfo { Size = main.Size };
+        roofMap.cellIndices = new CellIndices(roofMap);
+        roofMap.components = new List<MapComponent>();
+        roofMap.terrainGrid = new TerrainGrid(roofMap);
+        foreach (IntVec3 c in CellRect.WholeMap(roofMap))
+            roofMap.terrainGrid.topGrid[roofMap.cellIndices.CellToIndex(c)] = space;
+        int index = main.cellIndices.CellToIndex(cell);
+        var under = (TerrainDef[])AccessTools.Field(typeof(TerrainGrid), "underGrid").GetValue(main.terrainGrid);
+        var saved = (top: main.terrainGrid.topGrid[index], foundation: main.terrainGrid.foundationGrid[index],
+            under: under[index], roof: main.roofGrid.RoofAt(cell));
+        var soil = Terrain("roof fixture ground");
+        var floor = Terrain("roof fixture floor", true);
+        try
+        {
+            foreach (var source in new[]
+            {
+                (top: soil, foundation: (TerrainDef)null, under: (TerrainDef)null, expected: soil),
+                (top: space, foundation: deck, under: (TerrainDef)null, expected: deck),
+                (top: floor, foundation: deck, under: soil, expected: floor),
+                (top: space, foundation: pool, under: (TerrainDef)null, expected: pool)
+            })
+            foreach (RoofDef roof in new[] { ordinaryRoof, MoonPoolUtility.FieldRoof, null })
+            {
+                main.terrainGrid.topGrid[index] = source.top;
+                main.terrainGrid.foundationGrid[index] = source.foundation;
+                under[index] = source.under;
+                main.roofGrid.SetRoof(cell, roof);
+                Call(layers, "SyncSurface", main, roofMap, cell);
+                Check(roofMap.terrainGrid.TopTerrainAt(cell) == space
+                    && roofMap.terrainGrid.FoundationAt(cell) == (roof == ordinaryRoof ? shipRoof : null),
+                    $"only ordinary roofs map to shipRoof over Space for source {source.expected.defName}");
+                Check(Call(hull, "RoofSurfaceTerrain", main, cell) == (roof != null ? source.expected : null),
+                    $"both roof types use actual main-map terrain without a foundation gate or fallback: {source.expected.defName}");
+                CheckTerrainSurfaces(main, cell, source.expected, roof != null ? source.expected : null);
+            }
+        }
+        finally
+        {
+            main.terrainGrid.topGrid[index] = saved.top;
+            main.terrainGrid.foundationGrid[index] = saved.foundation;
+            under[index] = saved.under;
+            main.roofGrid.SetRoof(cell, saved.roof);
+        }
+    }
+
+    private static readonly List<(IntVec3 cell, ShellSurfaceLayer surface)> MoonPoolRimDraws = new();
+
+    private static bool CaptureMoonPoolRim(IntVec3 cell, ShellSurfaceLayer surface)
+    {
+        MoonPoolRimDraws.Add((cell, surface));
+        return false;
+    }
+
+    private static void CheckTerrainRimCollection(Map map, IntVec3 cell, RoofDef ordinaryRoof)
+    {
+        var overlay = typeof(MapOverlayRenderer);
+        var harmony = new Harmony("DeltaV.MoonPoolRimRegression");
+        // Replace only the Unity mesh/material endpoint; exercise the production collection policy.
+        harmony.Patch(AccessTools.Method(overlay, "AddMoonPoolRim"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(CaptureMoonPoolRim)));
+        RoofDef savedRoof = map.roofGrid.RoofAt(cell);
+        var cells = new List<IntVec3> { cell };
+        var visible = CellRect.SingleCell(cell);
+        void Collect(bool overlayOnly, CellRect view, HashSet<IntVec3> allowed = null)
+        {
+            MoonPoolRimDraws.Clear();
+            Call(overlay, "CollectTerrainRims", map, cells, Matrix4x4.identity,
+                Quaternion.identity, view, allowed, null, overlayOnly);
+        }
+        try
+        {
+            map.roofGrid.SetRoof(cell, MoonPoolUtility.FieldRoof);
+            Collect(true, visible);
+            Check(MoonPoolRimDraws.SequenceEqual(new[] { (cell, ShellSurfaceLayer.Hull) }),
+                "native-backed ship shells submit the field roof rim once without redrawing the deck");
+            Collect(false, visible);
+            Check(MoonPoolRimDraws.SequenceEqual(new[]
+                { (cell, ShellSurfaceLayer.Deck), (cell, ShellSurfaceLayer.Hull) }),
+                "full shells submit one floor rim and one field ceiling rim on their respective surfaces");
+            Collect(true, visible, new HashSet<IntVec3>());
+            Check(MoonPoolRimDraws.Count == 0, "field rims respect ownership clipping");
+            Collect(false, CellRect.SingleCell(cell + IntVec3.East));
+            Check(MoonPoolRimDraws.Count == 0, "both moon-pool surfaces respect the visible rectangle");
+            foreach (RoofDef replacement in new[] { ordinaryRoof, null, MoonPoolUtility.FieldRoof })
+            {
+                map.roofGrid.SetRoof(cell, replacement);
+                Collect(true, visible);
+                Check(MoonPoolRimDraws.Count == (replacement != null ? 1 : 0),
+                    "both constructed roof types submit the same terrain rim; only removing the roof removes Hull");
+                Collect(false, visible);
+                Check(MoonPoolRimDraws.Count(draw => draw.surface == ShellSurfaceLayer.Deck) == 1,
+                    "changing the ceiling preserves the moon-pool floor rim");
+            }
+        }
+        finally
+        {
+            // This case runs in its own process. Keep the GPU endpoint stub installed:
+            // restoring the Unity TRS ECall body cannot be JIT-compiled by the offline runtime.
+            MoonPoolRimDraws.Clear();
+            map.roofGrid.SetRoof(cell, savedRoof);
+        }
     }
 
     private static void CheckOwnedDomainBoundaries(UniverseManager universe, TerrainDef deck,
@@ -443,12 +633,12 @@ internal static partial class Program
         }
     }
 
-    private static void CheckTerrainSurfaces(Map map, IntVec3 cell, TerrainDef deck, TerrainDef cover, bool pool)
+    private static void CheckTerrainSurfaces(Map map, IntVec3 cell, TerrainDef deck, TerrainDef cover)
     {
         object[] args = { map, cell, null, null };
-        bool result = (bool)Call(typeof(MapOverlayRenderer), "TerrainSurfacesAt", args);
-        Check(result == pool && ReferenceEquals(args[2], deck) && ReferenceEquals(args[3], cover),
-            $"terrain surfaces: deck={deck?.defName}, cover={cover?.defName}, pool={pool}");
+        Call(typeof(MapOverlayRenderer), "TerrainSurfacesAt", args);
+        Check(ReferenceEquals(args[2], deck) && ReferenceEquals(args[3], cover),
+            $"terrain surfaces: deck={deck?.defName}, cover={cover?.defName}");
     }
 
     private static TerrainDef capturedTerrainMaterialDef;
@@ -674,12 +864,12 @@ internal static partial class Program
         public override void Print(SectionLayer layer) { }
     }
 
-    private static readonly Dictionary<Building, SectionLayer_BuildingsDamage> PrintedDamage =
-        new Dictionary<Building, SectionLayer_BuildingsDamage>();
+    private static readonly Dictionary<Building, List<SectionLayer_BuildingsDamage>> PrintedDamage = new();
 
     private static bool CaptureBuildingDamage(SectionLayer_BuildingsDamage __instance, Building b)
     {
-        PrintedDamage.Add(b, __instance);
+        if (!PrintedDamage.TryGetValue(b, out var layers)) PrintedDamage.Add(b, layers = new());
+        layers.Add(__instance);
         return false;
     }
 
@@ -690,10 +880,9 @@ internal static partial class Program
         return false;
     }
 
-    private static bool SkipDamageFixtureTerrain(Map map, IntVec3 cell, out Material deck, out Material cover)
+    private static void SkipDamageFixtureTerrain(Map map, IntVec3 cell, out Material deck, out Material cover)
     {
         deck = cover = null;
-        return false;
     }
 
     private static IEnumerable<CodeInstruction> SkipDamageFixtureMeshPasses(IEnumerable<CodeInstruction> instructions)
@@ -729,7 +918,7 @@ internal static partial class Program
             def.size = IntVec2.One;
             def.useHitPoints = def.drawDamagedOverlay = true;
             def.drawerType = DrawerType.MapMeshOnly;
-            var building = new DamageTestBuilding { def = def };
+            var building = new DamageTestBuilding { def = def, thingIDNumber = ++nextFixtureBuildingId };
             Set(building, "positionInt", new IntVec3(x, 0, z));
             Set(building, "mapIndexOrState", (sbyte)1);
             Set(building, "hitPointsInt", 42);
@@ -789,6 +978,7 @@ internal static partial class Program
         rules.Add(thrusterDef, new ShellRenderRuleDef { render = new ShellRenderConfig { zIndex = 1f } });
         rules.Add(turretDef, new ShellRenderRuleDef { render = topConfig });
         rules.Add(shieldDef, new ShellRenderRuleDef { render = topConfig });
+        Check((bool)Call(overlay, "HasDeck", covered), "covered interior fixture enters Deck");
         var harmony = new Harmony("DeltaV.ShellDamageRegression");
         harmony.Patch(AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.MaxHitPoints)),
             prefix: new HarmonyMethod(typeof(Program), nameof(DamageFixtureMaxHitPoints)));
@@ -814,13 +1004,13 @@ internal static partial class Program
                 .GetValue(damagedSnapshot);
             ShellSurfaceLayer SurfaceOf(Building building)
             {
-                var layer = PrintedDamage[building];
                 object batch = batches.Cast<object>().Single(candidate =>
-                    AccessTools.Field(candidate.GetType(), "layer").GetValue(candidate) == layer);
+                    AccessTools.Field(candidate.GetType(), "layer").GetValue(candidate)
+                        is SectionLayer_BuildingsDamage layer && PrintedDamage[building].Contains(layer));
                 return (ShellSurfaceLayer)AccessTools.Field(batch.GetType(), "surface").GetValue(batch);
             }
-            Check(PrintedDamage.Count == 6 && !PrintedDamage.ContainsKey(covered),
-                "only visible damaged buildings reach the original per-building printer");
+            Check(PrintedDamage.Count == 7 && SurfaceOf(covered) == ShellSurfaceLayer.Deck,
+                "interior damage stays on Deck under either roof type for material-based compositing");
             Check(SurfaceOf(bulkhead) == ShellSurfaceLayer.Hull && SurfaceOf(wall) == ShellSurfaceLayer.Hull
                 && SurfaceOf(exposed) == ShellSurfaceLayer.Deck && SurfaceOf(thruster) == ShellSurfaceLayer.Hull,
                 "walls, roof-mounted thrusters and moon pool equipment damage follow the building surface");
@@ -829,9 +1019,11 @@ internal static partial class Program
                 AccessTools.Field(damagedSnapshot.GetType(), "turretTopDamage").GetValue(damagedSnapshot);
             object NativeTopLayer(Thing thing) =>
                 AccessTools.Field(topLayers[thing].GetType(), "nativeLayer").GetValue(topLayers[thing]);
-            Check(topLayers.Count == 2 && NativeTopLayer(turret) == PrintedDamage[turret]
-                && NativeTopLayer(shield) == PrintedDamage[shield],
-                "covered turrets and projectors keep the original damage quads for compositing");
+            Check(topLayers.Count == 2 && PrintedDamage[turret].Count == 2 && PrintedDamage[shield].Count == 2
+                && PrintedDamage[turret].Contains((SectionLayer_BuildingsDamage)NativeTopLayer(turret))
+                && PrintedDamage[shield].Contains((SectionLayer_BuildingsDamage)NativeTopLayer(shield))
+                && SurfaceOf(turret) == ShellSurfaceLayer.Deck && SurfaceOf(shield) == ShellSurfaceLayer.Deck,
+                "turret and projector bases keep Deck damage while their exterior tops retain separate damage");
 
             PrintedDamage.Clear();
             Set(wall, "hitPointsInt", 100);
@@ -841,9 +1033,10 @@ internal static partial class Program
             using var repairedSnapshot = (IDisposable)Call(overlay, "BuildSection", cache, map, 2, 2, null);
             var repairedTop = (System.Collections.IDictionary)
                 AccessTools.Field(repairedSnapshot.GetType(), "turretTopDamage").GetValue(repairedSnapshot);
-            Check(PrintedDamage.Count == 3 && !PrintedDamage.ContainsKey(wall) && !PrintedDamage.ContainsKey(turret)
-                && !PrintedDamage.ContainsKey(exposed) && repairedTop.Count == 1 && repairedTop.Contains(shield),
-                "repair removes both kinds of overlay and a solid moon pool roof hides the equipment beneath");
+            Check(PrintedDamage.Count == 5 && !PrintedDamage.ContainsKey(wall) && !PrintedDamage.ContainsKey(turret)
+                && PrintedDamage.ContainsKey(exposed) && PrintedDamage.ContainsKey(covered)
+                && repairedTop.Count == 1 && repairedTop.Contains(shield),
+                "repair removes healed damage while changing roof type preserves interior damage below Hull");
         }
         finally
         {
@@ -894,6 +1087,17 @@ internal static partial class Program
             object adjacency = Analyze();
             int Field(string name) => AdjacencyField(adjacency, name);
             Check(Field("outerCorner") == corner, $"outer arc bows in the same direction as the inner arc ({corner})");
+            object ordinaryWall = Call(hull, "Analyze", map, xWall.Position, xWall, 0);
+            SetRoofFixtureFoundation(map, floor, MoonPoolUtility.MoonPoolTerrain);
+            map.roofGrid.SetRoof(floor, MoonPoolUtility.FieldRoof);
+            object fieldWall = Call(hull, "Analyze", map, xWall.Position, xWall, 0);
+            Check((int)AdjacencyField(Analyze(), "outerCorner") == corner
+                && new[] { "connected", "floorSides", "atlasLinks", "cornerFill", "outerCorner" }
+                    .All(name => AdjacencyField(fieldWall, name) == AdjacencyField(ordinaryWall, name))
+                && Call(hull, "RoofSurfaceTerrain", map, floor) == MoonPoolUtility.MoonPoolTerrain,
+                $"transparent foundation roof shares ordinary wall seams, corner geometry and lighting eligibility ({corner})");
+            SetRoofFixtureFoundation(map, floor, deck);
+            map.roofGrid.SetRoof(floor, roof);
             Check(Call(hull, "SelectCornerWall", xWall, zWall, elbow) == zWall,
                 $"two matching wall materials win the corner ({corner})");
             elbow.graphic.atlas = plasteel;
@@ -1128,6 +1332,22 @@ internal static partial class Program
                 && Mask(walls, start + IntVec3.East, "atlasLinks") == 0b0001,
                 "wall illumination crosses material boundaries while the gravship atlas keeps its native links");
         }
+
+        IntVec3 groundInside = ventCell + IntVec3.North;
+        int ventIndex = map.cellIndices.CellToIndex(ventCell);
+        int insideIndex = map.cellIndices.CellToIndex(groundInside);
+        TerrainDef ventGround = map.terrainGrid.topGrid[ventIndex];
+        TerrainDef insideGround = map.terrainGrid.topGrid[insideIndex];
+        var soil = Terrain("unfounded roof ground");
+        SetRoofFixtureFoundation(map, ventCell, null);
+        SetRoofFixtureFoundation(map, groundInside, null);
+        map.terrainGrid.topGrid[ventIndex] = map.terrainGrid.topGrid[insideIndex] = soil;
+        Check(Mask(Analyze(row), ventCell, "floorSides") == 0b0001,
+            "roof seams and lighting also join over natural ground without a foundation domain");
+        map.terrainGrid.topGrid[ventIndex] = ventGround;
+        map.terrainGrid.topGrid[insideIndex] = insideGround;
+        SetRoofFixtureFoundation(map, ventCell, deck);
+        SetRoofFixtureFoundation(map, groundInside, deck);
 
         Set(door, "openInt", true);
         var openRow = Analyze(row);

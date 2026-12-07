@@ -68,6 +68,10 @@ This file records player-visible changes in released versions and the near-term 
 
 #### 用户反馈解决 / User feedback resolved
 
+本次反馈：「月池力场顶需要渲染成半透明蓝色（也就是原本的材质），同时也要和常规基架一样有高光和阴影」。
+- 月池力场顶恢复半透明蓝色、实色连接外沿及高光阴影；普通屋顶与力场顶均按下方实际地形绘制，使用相同的连接规则。
+  Moon-pool force-field roofs now show translucent blue surfaces, opaque connected rims, highlights and shadows. Ordinary and force-field roofs both render the terrain beneath them with the same connection rules.
+
 本次实测反馈：「屋顶地形做成基架子类，但是不提供承载能力」；「基架化让其渲染变得很奇怪」。
 
 - 切割炸弹背包的破基架模式可切开舰顶，同步移除下方天花板并让人员和物品落入舰内；破墙模式保留舰顶。屋顶可行走，但不支持建筑建造。新生成舰顶使用太空底层，避免逐格岩缘图案；保留旧版虚空地形定义。

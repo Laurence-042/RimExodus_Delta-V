@@ -237,7 +237,7 @@ namespace DeltaV
                 if (!CanJoinWalls(neighbor, sameDomain)) continue;
                 Building other = neighbor.GetEdificeSafe(map);
                 bool insert = HullWallInsert.LinksFrom(other, cell);
-                bool roof = sameDomain && HasShellRoof(map, neighbor);
+                bool roof = HasConstructedRoof(map, neighbor);
                 bool wallSegment = insert || IsWallSegment(other);
                 int bit = 1 << side;
                 if (wallSegment || roof) connected |= bit;
@@ -256,7 +256,7 @@ namespace DeltaV
                     IntVec3 diagonal = cell + GenAdj.DiagonalDirectionsAround[corner];
                     bool sameDomain = SharesDomain(map, cell, diagonal);
                     if (!CanJoinWalls(diagonal, sameDomain)) continue;
-                    if (HullWallAt(map, diagonal) != null || (sameDomain && HasShellRoof(map, diagonal)))
+                    if (HullWallAt(map, diagonal) != null || HasConstructedRoof(map, diagonal))
                         cornerFill |= 1 << corner;
                 }
             }
@@ -266,8 +266,8 @@ namespace DeltaV
             {
                 IntVec3 inside = cell + GenAdj.CardinalDirections[CornerSideX(innerCorner)]
                     + GenAdj.CardinalDirections[CornerSideZ(innerCorner)];
-                if (SharesDomain(map, cell, inside)
-                    && !IsWallSegment(inside.GetEdificeSafe(map)) && HasShellRoof(map, inside)
+                if (CanJoinWalls(inside, SharesDomain(map, cell, inside))
+                    && !IsWallSegment(inside.GetEdificeSafe(map)) && HasConstructedRoof(map, inside)
                     && wall.Graphic is Graphic_Linked)
                     outerCorner = (innerCorner + 2) & 3;
             }
@@ -289,23 +289,16 @@ namespace DeltaV
 
         internal static bool HasConstructedRoof(Map map, IntVec3 cell)
         {
-            if (!SubstructureOwnership.HasFoundation(map, cell)) return false;
+            if (map?.roofGrid == null || !cell.InBounds(map)) return false;
             RoofDef roof = map.roofGrid.RoofAt(cell);
             return roof != null && !roof.isNatural;
         }
 
-        internal static bool HasShellRoof(Map map, IntVec3 cell) =>
-            HasConstructedRoof(map, cell) && !MoonPoolUtility.IsFieldRoofAt(map, cell);
-
         internal static TerrainDef RoofSurfaceTerrain(Map map, IntVec3 cell)
         {
-            if (!HasShellRoof(map, cell)) return null;
+            if (!HasConstructedRoof(map, cell)) return null;
             TerrainDef terrain = map.terrainGrid.TerrainAt(cell);
-            if (terrain != null && !terrain.dontRender) return terrain;
-            TerrainDef foundation = SubstructureOwnership.FoundationAt(map, cell);
-            // The moon pool is itself a dontRender foundation, so its ordinary
-            // roof needs the standard deck material rather than its BadGraphic.
-            return foundation?.dontRender == false ? foundation : TerrainDefOf.Substructure;
+            return terrain?.dontRender == false ? terrain : null;
         }
 
         internal static void PrintCornerFill(SectionLayer layer, Thing wall,

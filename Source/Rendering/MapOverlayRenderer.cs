@@ -34,7 +34,6 @@ namespace DeltaV
         private sealed class SectionSnapshot : System.IDisposable
         {
             public readonly List<IntVec3> terrainCells = new List<IntVec3>();
-            public readonly List<IntVec3> moonPoolCells = new List<IntVec3>();
             public readonly List<Thing> things = new List<Thing>();
             public readonly HashSet<Thing> deckThings = new HashSet<Thing>();
             public readonly HashSet<Thing> roofThings = new HashSet<Thing>();
@@ -406,17 +405,13 @@ namespace DeltaV
                     if (!overlayOnly) CollectTerrainBatches(section.terrain.Deck, matrix, ShellSurfaceLayer.Deck, collector);
                     CollectTerrainBatches(section.terrain.Hull, matrix, ShellSurfaceLayer.Hull, collector);
                 }
-                if (!overlayOnly)
-                    foreach (IntVec3 cell in section.moonPoolCells)
-                        if (visible.Contains(cell)) CollectMoonPool(map, cell, matrix, rotation, collector);
             }
             else
             {
                 foreach (IntVec3 cell in section.terrainCells)
                 {
                     if (!visible.Contains(cell) || allowedCells != null && !allowedCells.Contains(cell)) continue;
-                    bool moonPool = TerrainMaterialsAt(map, cell, out Material deck, out Material cover);
-                    if (moonPool && !overlayOnly) CollectMoonPool(map, cell, matrix, rotation, collector);
+                    TerrainMaterialsAt(map, cell, out Material deck, out Material cover);
                     if (deck == null && cover == null) continue;
                     var center = new Vector3(cell.x + 0.5f, ShellTerrainBatches.Altitude, cell.z + 0.5f);
                     Matrix4x4 cellMatrix = Matrix4x4.TRS(matrix.MultiplyPoint3x4(center), rotation, Vector3.one);
@@ -426,7 +421,10 @@ namespace DeltaV
                 }
             }
 
-            if (!overlayOnly) CollectLayer(section.substructureProps, matrix, ShellSurfaceLayer.Hull, collector);
+            CollectTerrainRims(map, section.terrainCells, matrix, rotation, visible,
+                allowedCells, collector, overlayOnly);
+            if (!overlayOnly)
+                CollectLayer(section.substructureProps, matrix, ShellSurfaceLayer.Hull, collector);
 
             AddHullEdgeCommands(section.hullEdges?.floor, matrix, localSun, true, collector);
             AddHullCornerCommands(section.hullEdges?.corners, matrix, localSun, collector, outer: false);
@@ -627,7 +625,7 @@ namespace DeltaV
             if (terrain != null && !terrain.dontRender) return true;
             List<Thing> things = map.thingGrid.ThingsListAtFast(cell);
             for (int i = 0; i < things.Count; i++)
-                if (ShouldDrawThing(things[i], HasExposedDeck(things[i]))) return true;
+                if (ShouldDrawThing(things[i], HasDeck(things[i]))) return true;
             return false;
         }
 
@@ -653,22 +651,21 @@ namespace DeltaV
         internal static bool OverlapsHullRoof(Thing thing)
         {
             foreach (IntVec3 cell in thing.OccupiedRect())
-                if (ShellHullVisuals.HasShellRoof(thing.Map, cell)) return true;
+                if (ShellHullVisuals.HasConstructedRoof(thing.Map, cell)) return true;
             return false;
         }
 
-        private static bool HasExposedDeck(Thing thing)
+        private static bool HasDeck(Thing thing)
         {
             if (thing is not Building building || !thing.Spawned || thing.Destroyed) return false;
             Rules.TryGetValue(thing.def, out ShellRenderRuleDef rule);
-            // Exterior structures keep their existing art. Interior exclusions and
-            // turret bases become visible through roof openings like other equipment.
+            // Interior things stay below the actual roof surface, including transparent terrain.
+            // Exterior structures retain their explicitly configured surface.
             if (rule?.exclude != true && rule?.render?.source != ShellGraphicSource.TurretTop
                 && (ShellHullVisuals.IsWallSegment(building) || SpaceStructureRules.IsSolidStructure(thing)
                     || rule != null)) return false;
             foreach (IntVec3 cell in thing.OccupiedRect())
-                if (SubstructureOwnership.HasFoundation(thing.Map, cell)
-                    && !ShellHullVisuals.HasShellRoof(thing.Map, cell)) return true;
+                if (thing.Map.terrainGrid.TerrainAt(cell)?.dontRender == false) return true;
             return false;
         }
 
@@ -735,40 +732,46 @@ namespace DeltaV
             QuadsDrawnLastPass += quads;
         }
 
-        private static void CollectMoonPool(Map map, IntVec3 cell, Matrix4x4 matrix,
-            Quaternion rotation, List<OverlayCommand> collector)
+        private static void CollectTerrainRims(Map map, List<IntVec3> cells, Matrix4x4 matrix,
+            Quaternion rotation, CellRect visible, HashSet<IntVec3> allowedCells,
+            List<OverlayCommand> collector, bool overlayOnly)
         {
-            Vector3 fieldPos = matrix.MultiplyPoint3x4(new Vector3(cell.x + 0.5f,
-                ShellTerrainBatches.Altitude, cell.z + 0.5f));
-            AddPlane(MoonPoolGraphics.FieldMaterial, fieldPos);
-            AddPlane(MoonPoolGraphics.RimMaterialFor(map, cell),
-                fieldPos + rotation * new Vector3(0f, Altitudes.AltInc, 0f));
-
-            void AddPlane(Material material, Vector3 position)
+            foreach (IntVec3 cell in cells)
             {
-                if (material == null || material == BaseContent.BadMat) return;
-                collector.Add(new OverlayCommand { mesh = MeshPool.plane10,
-                    matrix = Matrix4x4.TRS(position, rotation, Vector3.one),
-                    material = material, queue = material.renderQueue, sequence = nextSequence++ });
-                QuadsDrawnLastPass++;
+                if (!visible.Contains(cell) || allowedCells != null && !allowedCells.Contains(cell)) continue;
+                TerrainSurfacesAt(map, cell, out TerrainDef deck, out TerrainDef cover);
+                // Both surfaces use the source terrain's art and adjacency.
+                if (!overlayOnly && deck == MoonPoolUtility.MoonPoolTerrain)
+                    AddMoonPoolRim(map, cell, matrix, rotation, ShellSurfaceLayer.Deck, collector);
+                if (cover == MoonPoolUtility.MoonPoolTerrain)
+                    AddMoonPoolRim(map, cell, matrix, rotation, ShellSurfaceLayer.Hull, collector);
             }
         }
 
-        private static bool TerrainSurfacesAt(Map map, IntVec3 cell, out TerrainDef deck, out TerrainDef cover)
+        private static void AddMoonPoolRim(Map map, IntVec3 cell, Matrix4x4 matrix,
+            Quaternion rotation, ShellSurfaceLayer surface, List<OverlayCommand> collector)
+        {
+            Material rim = MoonPoolGraphics.RimMaterialFor(map, cell);
+            if (rim == null || rim == BaseContent.BadMat) return;
+            var center = new Vector3(cell.x + 0.5f,
+                ShellTerrainBatches.Altitude + 2f * Altitudes.AltInc, cell.z + 0.5f);
+            AddTerrainCommand(MeshPool.plane10,
+                Matrix4x4.TRS(matrix.MultiplyPoint3x4(center), rotation, Vector3.one),
+                rim, surface, 1, collector);
+        }
+
+        private static void TerrainSurfacesAt(Map map, IntVec3 cell, out TerrainDef deck, out TerrainDef cover)
         {
             TerrainDef terrain = map.terrainGrid.TerrainAt(cell);
             deck = terrain != null && !terrain.dontRender ? terrain : null;
-            cover = deck == null ? ShellHullVisuals.RoofSurfaceTerrain(map, cell)
-                : ShellHullVisuals.HasShellRoof(map, cell) ? deck : null;
-            return terrain?.dontRender == true && terrain == MoonPoolUtility.MoonPoolTerrain;
+            cover = ShellHullVisuals.RoofSurfaceTerrain(map, cell);
         }
 
-        private static bool TerrainMaterialsAt(Map map, IntVec3 cell, out Material deck, out Material cover)
+        private static void TerrainMaterialsAt(Map map, IntVec3 cell, out Material deck, out Material cover)
         {
-            bool moonPool = TerrainSurfacesAt(map, cell, out TerrainDef deckTerrain, out TerrainDef coverTerrain);
+            TerrainSurfacesAt(map, cell, out TerrainDef deckTerrain, out TerrainDef coverTerrain);
             deck = MaterialFor(map, cell, deckTerrain);
-            cover = deckTerrain != null ? (coverTerrain != null ? deck : null) : MaterialFor(map, cell, coverTerrain);
-            return moonPool;
+            cover = coverTerrain != null ? deck : null;
         }
 
         private static SectionSnapshot RebuildSection(MapCache cache, Map map, int sx, int sz,
@@ -813,8 +816,7 @@ namespace DeltaV
                 using var terrainTiming = performance?.Measure(PerformanceStage.ShellTerrainBuild) ?? default;
                 foreach (IntVec3 cell in result.terrainCells)
                 {
-                    if (TerrainMaterialsAt(map, cell, out Material deck, out Material cover))
-                        result.moonPoolCells.Add(cell);
+                    TerrainMaterialsAt(map, cell, out Material deck, out Material cover);
                     if (deck == null && cover == null) continue;
                     (result.terrain ??= new ShellTerrainBatches(sourceSection)).Add(cell, deck, cover);
                 }
@@ -853,7 +855,7 @@ namespace DeltaV
             var wallAdjacency = ShellHullVisuals.AnalyzeWalls(map, neighborhood, angles);
             foreach (Thing thing in result.things)
             {
-                bool deck = HasExposedDeck(thing);
+                bool deck = HasDeck(thing);
                 if (deck) result.deckThings.Add(thing);
                 if (!ShouldDrawThing(thing, deck)) continue;
                 bool onRoof = OverlapsHullRoof(thing);
@@ -863,12 +865,12 @@ namespace DeltaV
                 bool turretBase = config?.source == ShellGraphicSource.TurretTop;
                 Building damaged = thing is Building building && UsesDamageOverlay(building)
                     && building.HitPoints < building.MaxHitPoints ? building : null;
-                if (turretBase && !deck)
+                if (turretBase)
                 {
                     if (damaged != null)
                         (result.turretTopDamage ??= new Dictionary<Thing, TurretTopDamage>())
                             .Add(damaged, new TurretTopDamage(sourceSection, damaged));
-                    continue;
+                    if (!deck) continue;
                 }
                 if (deck) config = null;
                 if (config?.alternateGraphics == null && thing.def.drawerType == DrawerType.None) continue;

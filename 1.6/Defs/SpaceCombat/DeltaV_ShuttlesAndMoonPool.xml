@@ -6,8 +6,7 @@
 		直接继承原版逆重基架**（原版 def 经 Patches/DeltaV_Shuttle.xml 补 Name 特性）：
 		只写差异字段，tags/affordances/placeWorkers/造价/工时/引擎门禁/建造分类等全部
 		继承——游戏更新改基架属性月池自动跟随。专用 RoofDef 提供密封与室内语义；
-		仅照明和穿梭机校验有局部豁免。力场视觉 = MoonPoolGraphics 墙壁式
-		连接图（地形本体 dontRender 透出宇宙）。
+		仅照明和穿梭机校验有局部豁免。蓝色底面使用原版地形绘制，原连接图集保留外沿与内圈。
 	-->
 	<TerrainDef ParentName="Substructure">
 		<defName>DeltaV_MoonPool</defName>
@@ -16,9 +15,10 @@
     <statBases><WorkToBuild>900</WorkToBuild></statBases>
 		<label>moon pool</label>
 		<description>A gravship substructure deck section sealed by a transparent force-field roof. It holds air and protects the room while admitting daylight. Shuttles can launch and land through it; any ordinary roof built here remains until removed.</description>
-		<texturePath>Terrain/MoonPool</texturePath>
+		<texturePath>Terrain/MoonPoolField</texturePath>
 		<uiIconPath>Terrain/MoonPool</uiIconPath>
-		<dontRender>true</dontRender>
+		<customShader>Transparent</customShader>
+		<color>(0.18, 0.68, 0.92, 0.10)</color>
 		<holdSnowOrSand>false</holdSnowOrSand>
 		<designationHotKey Inherit="False" />
 		<uiOrder>1001</uiOrder>

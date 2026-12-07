@@ -16,7 +16,7 @@ namespace DeltaV
         internal ShipMapLayers(UniverseManager universe) => this.universe = universe;
 
         internal static bool Supports(Map main, IntVec3 cell) => main != null && cell.InBounds(main)
-            && ShellHullVisuals.HasShellRoof(main, cell);
+            && ShellHullVisuals.HasConstructedRoof(main, cell) && !MoonPoolUtility.IsFieldRoofAt(main, cell);
 
         internal static bool HasSurface(Map map, IntVec3 cell) => map != null && cell.InBounds(map)
             && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(map) is MapSpaceObject host
