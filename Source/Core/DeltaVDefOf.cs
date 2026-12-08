@@ -32,6 +32,8 @@ namespace DeltaV
         public static ThingDef DeltaV_DockingPassage;
         public static JobDef DeltaV_HackSoftDock;
         public static ThingDef DeltaV_SoftDockPortal;
+        public static ThingDef DeltaV_MaintenanceHatch;
+        public static ThingDef DeltaV_MaintenanceHatchExit;
 
         public static TerrainDef DeltaV_DockingChannel;
 

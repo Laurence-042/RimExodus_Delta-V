@@ -75,6 +75,12 @@ namespace DeltaV
             RequestPromotion(obj);
         }
 
+        internal void SourceLayerReleased(Map source, Map fallback)
+        {
+            foreach (int id in launchFocus.Keys.ToList())
+                launchFocus[id] = launchFocus[id].AfterLayerRelease(source, fallback);
+        }
+
         internal void NotifyPawnChanged(Pawn pawn)
         {
             if (pawn == null) return;

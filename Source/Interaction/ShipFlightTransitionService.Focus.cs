@@ -68,6 +68,12 @@ namespace DeltaV
             private readonly DriveSubject selected;
             internal bool Valid => source != null && selected.key > 0;
 
+            // Only an automatic empty-layer fallback updates the expected display.
+            // A later player map switch still invalidates the normal Apply check.
+            internal LaunchFocusHandoff AfterLayerRelease(Map released, Map fallback)
+                => source == released && displayed == released && selected.kind == DriveSubjectKind.Personnel
+                    ? new LaunchFocusHandoff(fallback, selected) : this;
+
             private LaunchFocusHandoff(Map map, DriveSubject identity)
             {
                 source = map;

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_MaintenanceHatchUnavailable>需要有效的舰内基架、实体屋顶及畅通出口。</DeltaV_MaintenanceHatchUnavailable>
+  <DeltaV_MaintenanceHatchEnterRoof>通过舱口登上舰顶</DeltaV_MaintenanceHatchEnterRoof>
+  <DeltaV_MaintenanceHatchEnterInterior>通过舱口返回舰内</DeltaV_MaintenanceHatchEnterInterior>
+</LanguageData>

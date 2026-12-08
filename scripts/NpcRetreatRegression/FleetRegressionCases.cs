@@ -17,6 +17,8 @@ internal static partial class Program
         ["ship-layer-render-order"] = () => CheckShipMapLayerRenderOrder(CreateMapWorld()),
         ["ship-layer-transfer"] = () => CheckShipMapLayerTransfer(CreateMapWorld()),
         ["ship-layer-retirement"] = () => CheckShipMapLayerRetirement(CreateMapWorld()),
+        ["maintenance-hatch"] = () => CheckMaintenanceHatch(CreateMapWorld()),
+        ["roof-launch-focus"] = () => CheckRoofLaunchFocus(CreateMapWorld()),
         ["control-ownership"] = () => CheckControlOwnership(CreateMapWorld()),
         ["launch-control-rebinding"] = () => CheckLaunchControlRebinding(CreateMapWorld()),
         ["manual-fire"] = () => CheckManualFleetFire(CreateMapWorld()),

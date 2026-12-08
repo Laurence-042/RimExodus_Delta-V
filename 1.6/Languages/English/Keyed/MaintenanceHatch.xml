@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_MaintenanceHatchUnavailable>Requires a valid ship foundation, solid roof and clear exit.</DeltaV_MaintenanceHatchUnavailable>
+  <DeltaV_MaintenanceHatchEnterRoof>Climb to ship roof</DeltaV_MaintenanceHatchEnterRoof>
+  <DeltaV_MaintenanceHatchEnterInterior>Return to ship interior</DeltaV_MaintenanceHatchEnterInterior>
+</LanguageData>

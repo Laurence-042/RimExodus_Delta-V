@@ -15,6 +15,67 @@ using Verse;
 
 internal static partial class Program
 {
+    static bool RoofLaunchSetCurrentMap(Game __instance, Map value)
+    {
+        __instance.currentMapIndex = (sbyte)__instance.Maps.IndexOf(value);
+        return false;
+    }
+
+    static bool RoofLaunchDestroyMap(Map map)
+    {
+        Map focused = Find.CurrentMap;
+        DestroyUnsupportedFixture(map);
+        Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(focused);
+        return false;
+    }
+
+    static void CheckRoofLaunchFocus(UniverseManager universe)
+    {
+        var hooks = new Harmony("DeltaV.Tests.LastRoofLaunch");
+        try
+        {
+            hooks.Patch(AccessTools.PropertySetter(typeof(Game), nameof(Game.CurrentMap)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(RoofLaunchSetCurrentMap)));
+            hooks.Patch(AccessTools.Method(typeof(PocketMapUtility), nameof(PocketMapUtility.DestroyPocketMap)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(RoofLaunchDestroyMap)));
+            hooks.Patch(AccessTools.Method(typeof(MapTransitionCoordinator), "FocusNow"),
+                prefix: new HarmonyMethod(typeof(Program), nameof(SwitchRoofFixtureFocus)));
+            var pending = (Dictionary<int, ShipFlightTransitionService.LaunchFocusHandoff>)
+                AccessTools.Field(typeof(PawnSpaceflightService), "launchFocus").GetValue(universe.Personnel);
+            var boundary = MapRuntime.Current.FrameTransitions;
+            for (int scenario = 0; scenario < 4; scenario++)
+            {
+                var host = FleetMap(universe, 89100 + scenario * 10);
+                var roof = TestMap(89101 + scenario * 10);
+                host.SetRoofMap(roof);
+                var destination = FleetMap(universe, 89102 + scenario * 10);
+                var neighbor = FleetMap(universe, 89103 + scenario * 10);
+                var identity = new DriveSubject(0, 89104 + scenario * 10, DriveSubjectKind.Personnel);
+                Current.Game.currentMapIndex = (sbyte)Find.Maps.IndexOf(roof);
+                var handoff = ShipFlightTransitionService.LaunchFocusHandoff.Capture(universe, roof, identity);
+                pending[destination.objectId] = handoff;
+                if (scenario == 3) Current.Game.CurrentMap = neighbor.map;
+                universe.ShipLayers.QueueEmptyRelease(host);
+                boundary.Run();
+                Check(handoff.Valid && host.RoofMap == null && !Find.Maps.Contains(roof),
+                    "empty roof is reclaimed immediately even while selected-pawn promotion is pending");
+                if (scenario == 1) Current.Game.CurrentMap = neighbor.map;
+                Check(pending.Remove(destination.objectId, out handoff),
+                    "completion/failure consumes the existing focus record without a layer hold");
+                if (scenario != 2) handoff.Apply(universe, destination, identity);
+                boundary.Run();
+                Check(host.RoofMap == null && !Find.Maps.Contains(roof), "completed or failed promotion releases its empty source roof");
+                Map expected = scenario == 0 ? destination.map : scenario == 2 ? host.map : neighbor.map;
+                Check(Find.CurrentMap == expected, scenario == 0
+                    ? "last roof occupant retains focus on the new flight map"
+                    : scenario != 2 ? "a deliberate player map switch before or after reclamation is not stolen"
+                    : "ineligible promotion returns an empty roof to the interior without keeping a dead layer");
+                Check(!pending.ContainsKey(destination.objectId), "the original focus record is consumed");
+            }
+        }
+        finally { hooks.UnpatchAll(hooks.Id); }
+    }
+
     static void CheckShipMapLayerControl(UniverseManager universe)
     {
         var carrier = FleetMap(universe, 88001);
@@ -360,15 +421,13 @@ internal static partial class Program
         return false;
     }
 
-    // Unity-backed despawn endpoints are substituted; SplitOff, the ordinary source-map event,
+    // Unity-backed despawn endpoints are substituted; SplitOff, the shared structure event,
     // the carry container, queued reclamation and camera/drive handoff all run normally.
     sealed class CarriedRoofCorpse : Corpse
     {
         public override void DeSpawn(DestroyMode mode = DestroyMode.Vanish)
         {
-            Map from = Map;
             ProbeRemoveCargo(this);
-            from.events.Notify_ThingDespawned(this);
         }
     }
 
@@ -377,6 +436,8 @@ internal static partial class Program
     {
         var game = Current.Game;
         var boundary = MapRuntime.Current.FrameTransitions;
+        hooks.CreateClassProcessor(typeof(Patch_SpaceScatterCargo_Register)).Patch();
+        hooks.CreateClassProcessor(typeof(Patch_SpaceScatterCargo_Deregister)).Patch();
         host.SetRoofMap(null);
         neighbor.SetRoofMap(null);
         int mapCount = Find.Maps.Count;
@@ -438,7 +499,6 @@ internal static partial class Program
         Set(typeof(Corpse), corpse, "innerContainer", body);
         body.TryAdd(ArchiveDeadPawn(88954), false);
         ProbeSpawnCargo(corpse, position, roof);
-        roof.events.Notify_ThingSpawned(corpse);
         boundary.Run();
         Check(Find.CurrentMap == roof && host.RoofMap == roof,
             "an occupied roof takes over the viewed hull without a second click");
@@ -451,7 +511,6 @@ internal static partial class Program
             "carrying the last corpse removes it from the roof before the frame handoff");
         cargo.Remove(corpse);
         ProbeSpawnCargo(corpse, position, roof);
-        roof.events.Notify_ThingSpawned(corpse);
         boundary.Run();
         Check(Find.CurrentMap == roof && host.RoofMap == roof, "reoccupation before release cancels reclamation");
         Check(cargo.TryAdd(corpse.SplitOff(1), false), "the final corpse enters the receiving container");

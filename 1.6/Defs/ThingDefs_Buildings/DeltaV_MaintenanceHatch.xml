@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <ThingDef ParentName="BuildingBase">
+    <defName>DeltaV_MaintenanceHatch</defName>
+    <label>maintenance ladder</label>
+    <description>A maintenance ladder connecting the ship interior to a sealed hatch on its roof. Transfer personnel and cargo, including corpses, in either direction. Requires a supported solid roof overhead. Prepare vacuum protection before going up.</description>
+    <thingClass>DeltaV.Building_MaintenanceHatch</thingClass>
+    <tickerType>Normal</tickerType>
+    <size>(1,1)</size>
+    <rotatable>false</rotatable>
+    <passability>Standable</passability>
+    <fillPercent>0</fillPercent>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <designationCategory>Odyssey</designationCategory>
+    <terrainAffordanceNeeded>Substructure</terrainAffordanceNeeded>
+    <researchPrerequisites><li>DeltaV_VacuumBarrier</li></researchPrerequisites>
+    <statBases>
+      <MaxHitPoints>200</MaxHitPoints>
+      <WorkToBuild>3000</WorkToBuild>
+      <Flammability>0</Flammability>
+      <Mass>20</Mass>
+    </statBases>
+    <costList><Steel>80</Steel><Plasteel>10</Plasteel><ComponentIndustrial>2</ComponentIndustrial></costList>
+    <graphicData>
+      <texPath>Things/Building/MaintenanceHatch/Ladder</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+    <building><isEdifice>true</isEdifice><ai_chillDestination>false</ai_chillDestination></building>
+    <placeWorkers><li>DeltaV.PlaceWorker_MaintenanceHatch</li></placeWorkers>
+  </ThingDef>
+
+  <!-- The visible roof end is derived at the ladder's cell during roof initialization. -->
+  <ThingDef>
+    <defName>DeltaV_MaintenanceHatchExit</defName>
+    <label>maintenance hatch</label>
+    <description>A sealed maintenance hatch leading back into the ship. Transfer personnel and cargo, including corpses, through this opening.</description>
+    <thingClass>DeltaV.Building_MaintenanceHatch</thingClass>
+    <category>Building</category>
+    <tickerType>Normal</tickerType>
+    <drawerType>MapMeshOnly</drawerType>
+    <selectable>true</selectable>
+    <useHitPoints>false</useHitPoints>
+    <destroyable>true</destroyable>
+    <rotatable>false</rotatable>
+    <bringAlongOnGravship>false</bringAlongOnGravship>
+    <passability>Standable</passability>
+    <building><isEdifice>false</isEdifice><deconstructible>false</deconstructible><ai_chillDestination>false</ai_chillDestination></building>
+    <altitudeLayer>FloorEmplacement</altitudeLayer>
+    <graphicData>
+      <texPath>Things/Building/MaintenanceHatch/Hatch</texPath>
+      <graphicClass>Graphic_Single</graphicClass>
+      <drawSize>(1,1)</drawSize>
+    </graphicData>
+  </ThingDef>
+</Defs>

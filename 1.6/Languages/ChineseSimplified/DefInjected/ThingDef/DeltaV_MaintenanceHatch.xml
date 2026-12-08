@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_MaintenanceHatch.label>维护直梯</DeltaV_MaintenanceHatch.label>
+  <DeltaV_MaintenanceHatch.description>连接舰内与舰顶密封舱口的维护直梯，可双向转移人员、货物和尸体。需要上方有实体屋顶及基架支撑。上顶前请准备真空防护。</DeltaV_MaintenanceHatch.description>
+  <DeltaV_MaintenanceHatchExit.label>维护舱口</DeltaV_MaintenanceHatchExit.label>
+  <DeltaV_MaintenanceHatchExit.description>通往舰内的维护舱口，可通过这里转移人员、货物和尸体。</DeltaV_MaintenanceHatchExit.description>
+</LanguageData>

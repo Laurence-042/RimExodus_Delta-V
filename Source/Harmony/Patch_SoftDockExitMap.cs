@@ -13,7 +13,7 @@ namespace DeltaV
         private static void Postfix(Pawn pawn, ref Job __result)
         {
             if (pawn?.Faction == Faction.OfPlayer || __result?.def != JobDefOf.EnterPortal
-                || !(__result.targetA.Thing is SoftDockPortal)) return;
+                || !(__result.targetA.Thing is SoftDockPortal || __result.targetA.Thing is Building_MaintenanceHatch)) return;
             __result = null;
         }
     }

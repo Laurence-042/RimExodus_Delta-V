@@ -65,11 +65,14 @@ namespace DeltaV
             Map roof = owner.RoofMap;
             if (roof == null || watches.ContainsKey(roof)) return;
             universe.ShipStructure.For(owner.map);
+            universe.ShipStructure.For(roof);
             var structure = universe.ShipStructure.WatchMap(owner.map,
-                ShipStructureAspect.Roof | ShipStructureAspect.Foundation, batch =>
+                ShipStructureAspect.Roof | ShipStructureAspect.Foundation
+                    | ShipStructureAspect.Membership | ShipStructureAspect.Footprint, batch =>
                 {
                     foreach (var change in batch.Changes)
-                        if (change.Cell is IntVec3 cell) SyncSurface(owner.map, roof, cell);
+                        if (change.Cell is IntVec3 cell && (change.Thing == null
+                            || change.Thing is Building_MaintenanceHatch)) SyncSurface(owner.map, roof, cell);
                 });
             var surface = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Foundation, batch =>
             {
@@ -85,20 +88,22 @@ namespace DeltaV
                     QueueEmptyRelease(owner);
                 }
             });
-            void ContentsChanged(Thing thing)
+            var contents = universe.ShipStructure.WatchMap(roof,
+                ShipStructureAspect.Items | ShipStructureAspect.Membership, batch =>
             {
-                if (IsRoofContent(thing)) QueueContentsReview(owner);
-            }
-            roof.events.ThingSpawned += ContentsChanged;
-            roof.events.ThingDespawned += ContentsChanged;
+                if (batch.Changes.Any(change => change.Thing != null && IsRoofContent(change.Thing)))
+                    QueueContentsReview(owner);
+            });
             watches.Add(roof, () =>
             {
                 structure.Dispose();
                 surface.Dispose();
-                roof.events.ThingSpawned -= ContentsChanged;
-                roof.events.ThingDespawned -= ContentsChanged;
+                contents.Dispose();
             });
             // A save can occur between losing support and the queued map transition.
+            foreach (IntVec3 cell in owner.map.listerThings.AllThings.Concat(roof.listerThings.AllThings)
+                .OfType<Building_MaintenanceHatch>().Select(hatch => hatch.Position).Distinct().ToList())
+                SyncSurface(owner.map, roof, cell);
             foreach (IntVec3 cell in roof.listerThings.AllThings.Where(IsRoofContent).Select(t => t.Position).Distinct())
                 if (!Supports(owner.map, cell))
                     universe.QueueMapTransition(() => Settle(owner, roof, cell));
@@ -116,6 +121,20 @@ namespace DeltaV
             }
             else if (grid.FoundationAt(cell) != null)
                 grid.RemoveFoundation(cell, doLeavings: false);
+            var ladder = Building_MaintenanceHatch.At(main, cell);
+            var hatch = Building_MaintenanceHatch.At(roof, cell);
+            if (ladder != null && Supports(main, cell) && SubstructureOwnership.HasFoundation(main, cell))
+            {
+                if (hatch != null) return;
+                hatch = (Building_MaintenanceHatch)ThingMaker.MakeThing(DeltaVDefOf.DeltaV_MaintenanceHatchExit);
+                hatch.SetFaction(ladder.Faction);
+                GenSpawn.Spawn(hatch, cell, roof);
+            }
+            else
+            {
+                ladder?.CancelLoading();
+                hatch?.Destroy();
+            }
         }
 
         private void Settle(MapSpaceObject owner, Map roof, IntVec3 cell)
@@ -177,6 +196,7 @@ namespace DeltaV
                 if (!universe.MapTransitions.IsActive) { QueueContentsReview(owner); return; }
                 Current.Game.CurrentMap = owner.map;
                 if (Current.Game.CurrentMap == roof) return;
+                universe.Personnel.SourceLayerReleased(roof, Current.Game.CurrentMap);
             }
             Forget(owner);
             if (!roof.Disposed) universe.MapStates.DestroyPocketMap(roof);

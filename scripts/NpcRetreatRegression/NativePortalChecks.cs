@@ -7,7 +7,7 @@ using Verse.AI.Group;
 
 internal static partial class Program
 {
-    static void CheckNativePortal(SoftDockPortal portal, Map map)
+    static void CheckNativePortal(MapPortal portal, Map map)
     {
         Set(typeof(Thing), portal, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
         map.lordManager = (LordManager)Raw(typeof(LordManager));
@@ -26,7 +26,7 @@ internal static partial class Program
         {
             var patch = typeof(UniverseManager).Assembly.GetType("DeltaV.Patch_SoftDockPortalDialog", true);
             Check(harness.CreateClassProcessor(patch).Patch().Count == 1,
-                "stale soft-portal window guard binds to native dialog acceptance");
+                "stale ship-transfer window guard binds to native dialog acceptance");
             Check((bool)Call(dialog, "TryAccept") && portal.leftToLoad.Count == 1
                 && portal.leftToLoad[0].CountToTransfer == 3 && map.lordManager.lords.Count == 0,
                 "actual vanilla dialog accepts cargo-only selection through native loading-list and lord utility");
@@ -36,8 +36,8 @@ internal static partial class Program
                 "native portal owns partial delivery accounting");
             portal.CancelLoad();
             Check(!portal.LoadInProgress, "native CancelLoad clears the native loading state");
-            Check(AccessTools.Method(typeof(SoftDockPortal), "Tick").DeclaringType == typeof(MapPortal)
-                && AccessTools.Method(typeof(SoftDockPortal), "GetDirectlyHeldThings").DeclaringType == typeof(MapPortal),
+            Check(AccessTools.Method(portal.GetType(), "Tick").DeclaringType == typeof(MapPortal)
+                && AccessTools.Method(portal.GetType(), "GetDirectlyHeldThings").DeclaringType == typeof(MapPortal),
                 "adapter inherits original portal tick and container mechanics without replacement");
         }
         finally { harness.UnpatchAll(harness.Id); }

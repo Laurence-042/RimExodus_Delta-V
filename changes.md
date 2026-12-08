@@ -15,6 +15,9 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+维护舱口（待游戏内验收）：针对开发者反馈的舰顶往返繁琐、机械体尸体无法搬回舰内的问题，新增舰内维护直梯与舰顶维护舱口，通过原版入口窗口双向转移人员和货物。舰顶按实际内容变化自动回收；修复最后一名被选中的人员从舰顶出舱后丢失聚焦的问题。
+Maintenance hatch (pending playtest): addresses the developer's feedback about cumbersome roof access and retrieving mechanoid corpses. An interior ladder and roof hatch use the native portal dialog for two-way personnel and cargo transfers. Empty roofs are reclaimed as their contents change; focus follows the last selected pawn departing into space.
+
 机械体上天
 
 登舰测试平台（待游戏内验收）：双船测试和 POI 可选空置的轨道中继平台。God 模式可配置人员和机械体的机型、派系与主武器，并从高级驾驶面板将船员及其编队保存为可复用的 prefab。人员标记可与门、电线同格，编辑时保留原位，展开时优先在该格生成人员。
