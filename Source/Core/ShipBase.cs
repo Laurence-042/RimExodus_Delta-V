@@ -234,7 +234,8 @@ namespace DeltaV
                 yield return ShipPhysics.InstalledThruster(state, thing);
         }
         protected override IEnumerable<CompSpaceWeapon> CollectWeapons() => IsValid
-            ? SpaceWeaponService.WeaponsRegisteredOrMapped(Map).Where(w => w.OwnerShip.Identity == Identity)
+            ? ShipRegistry.MapsOf(Map).SelectMany(SpaceWeaponService.WeaponsRegisteredOrMapped)
+                .Where(w => w.OwnerShip.Identity == Identity)
             : Enumerable.Empty<CompSpaceWeapon>();
         public override IEnumerable<SpaceCollisionCell> CollisionCells =>
             SpaceStructureRules.CollisionCells(Map, HullCells);

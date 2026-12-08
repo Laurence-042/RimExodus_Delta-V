@@ -821,19 +821,33 @@ namespace DeltaV
         internal sealed class MassIndex
         {
             private readonly Vector2 origin;
+            private readonly Map map;
             private readonly HashSet<IntVec3> foundations = new HashSet<IntVec3>();
             private readonly Dictionary<Building, (CellRect footprint, double weight)> buildings =
                 new Dictionary<Building, (CellRect, double)>();
             private MassMoments moments;
+            private MassMoments foundationMoments;
 
-            internal MassIndex(Map map) => origin = SpaceTransform.ShipLocalOrigin(map);
-            internal MassMoments Moments => moments;
+            internal MassIndex(Map map)
+            {
+                origin = SpaceTransform.ShipLocalOrigin(map);
+                this.map = map;
+            }
+            internal MassMoments Moments
+            {
+                get
+                {
+                    var total = moments;
+                    if (ShipRegistry.PrimaryMap(map) == map) total.Add(foundationMoments);
+                    return total;
+                }
+            }
             internal IEnumerable<IntVec3> FoundationCells => foundations;
 
             internal bool SetFoundation(IntVec3 cell, bool present)
             {
                 if (present ? !foundations.Add(cell) : !foundations.Remove(cell)) return false;
-                moments.Add(present ? MassPerDeckCell : -MassPerDeckCell,
+                foundationMoments.Add(present ? MassPerDeckCell : -MassPerDeckCell,
                     new Vector2(cell.x + 0.5f - origin.x, cell.z + 0.5f - origin.y));
                 return true;
             }
@@ -877,6 +891,8 @@ namespace DeltaV
             private readonly SpaceObject container;
             private readonly ShipStructureIndex.MapView view;
             private readonly IDisposable watch;
+            private readonly Dictionary<Map, (ShipStructureIndex.MapView View, IDisposable Watch, int Revision)> layerViews =
+                new Dictionary<Map, (ShipStructureIndex.MapView, IDisposable, int)>();
             private readonly Dictionary<ShipStructure, HullLayout> hulls = new Dictionary<ShipStructure, HullLayout>();
             private readonly Dictionary<Thing, Thruster> installed = new Dictionary<Thing, Thruster>();
             private int massRevision = -1;
@@ -887,6 +903,10 @@ namespace DeltaV
             {
                 this.container = container;
                 this.view = view;
+                if (container is MapSpaceObject owner)
+                    foreach (Map map in owner.Layers)
+                        if (map != container.map)
+                            layerViews.Add(map, (index.For(map), index.WatchMap(map, HullChanges, OnMapChanged), -1));
                 if (container is MapSpaceObject)
                     RefreshHulls();
                 else
@@ -902,10 +922,16 @@ namespace DeltaV
 
             internal MassReport ReadReport()
             {
-                if (massRevision != view.MassRevision)
+                if (massRevision != view.MassRevision || layerViews.Values.Any(layer => layer.Revision != layer.View.MassRevision))
                 {
                     measured = view.TotalMass();
                     massRevision = view.MassRevision;
+                    foreach (Map map in layerViews.Keys.ToArray())
+                    {
+                        var layer = layerViews[map];
+                        measured.Add(layer.View.TotalMass());
+                        layerViews[map] = (layer.View, layer.Watch, layer.View.MassRevision);
+                    }
                     if (measured.WriteTo(report)) report.version++;
                 }
                 return report;
@@ -1040,6 +1066,8 @@ namespace DeltaV
             public void Dispose()
             {
                 watch.Dispose();
+                foreach (var layer in layerViews.Values) layer.Watch.Dispose();
+                layerViews.Clear();
                 foreach (var hull in hulls.Values) hull.Subscription.Dispose();
                 hulls.Clear();
             }

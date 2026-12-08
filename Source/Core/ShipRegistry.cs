@@ -8,8 +8,8 @@ namespace DeltaV
 {
     /// <summary>
     /// 基架控制域的查询快照（由 FoundationShip 包装为飞船）（解耦架构 §2）：主驾驶台认领的归属 + 它当前所在地图。
-    /// 身份 = 归属 ID（全局唯一、经 AllocateOwnerId 发放、永不回收）——归属格只存在于
-    /// 一张图上，故 (ownerId) 即全局定位。本结构是可重建派生查询结果，不是存档事实：
+    /// 身份 = 归属 ID（全局唯一、经 AllocateOwnerId 发放、永不回收）；同一容器的多张
+    /// 地图可以共同持有该归属。本结构是可重建派生查询结果，不是存档事实：
     /// 事实在 CompDeltaVPilotConsole（认领）与 SubstructureOwnership（归属格）。
     /// 使用前必须经 <see cref="IsValid"/> 校验（主台被拆/船已转移会使句柄过期）。
     /// </summary>
@@ -22,7 +22,7 @@ namespace DeltaV
         public Ship(int ownerId, Map map, CompDeltaVPilotConsole console)
         {
             this.ownerId = ownerId;
-            this.map = map;
+            this.map = ShipRegistry.PrimaryMap(map);
             this.console = console;
         }
 
@@ -30,7 +30,7 @@ namespace DeltaV
             ownerId > 0 && console != null && console.parent != null
             && console.parent.Spawned && !console.parent.Destroyed
             && console.isMain && console.shipId == ownerId
-            && map != null && !map.Disposed && console.parent.Map == map;
+            && map != null && !map.Disposed && ShipRegistry.PrimaryMap(console.parent.Map) == map;
 
         public static readonly Ship Invalid = new Ship(0, null, null);
 
@@ -62,6 +62,21 @@ namespace DeltaV
     /// </summary>
     public static class ShipRegistry
     {
+        internal static Map PrimaryMap(Map map) =>
+            Current.Game?.GetComponent<UniverseManager>()?.SpaceObjectOnMap(map)?.map ?? map;
+
+        internal static IEnumerable<Map> MapsOf(Map map)
+        {
+            if (Current.Game?.GetComponent<UniverseManager>()?.SpaceObjectOnMap(map) is MapSpaceObject owner)
+            {
+                foreach (Map layer in owner.Layers) yield return layer;
+            }
+            else if (map != null) yield return map;
+        }
+
+        internal static IEnumerable<CompDeltaVPilotConsole> ConsolesInContainer(Map map) =>
+            MapsOf(map).SelectMany(ConsolesOnMap);
+
         // ---- 枚举 ----
 
         internal static int LiveShipRevision =>
@@ -144,12 +159,12 @@ namespace DeltaV
         {
             if (host?.IsValid != true || thing == null) return false;
             if (thing == host.Anchor || HeldBy(thing, host.Anchor)) return true;
-            if (host.Transfer.body != null || thing.MapHeld != host.Map) return false;
+            if (host.Transfer.body != null || PrimaryMap(thing.MapHeld) != host.Map) return false;
             FoundationTopologyService topology = Current.Game?.GetComponent<UniverseManager>()?.FoundationTopology;
             HashSet<IntVec3> hostDomain = topology?.DomainAt(host.Map, host.Anchor.Position);
             if (hostDomain == null) return false;
             Thing root = ThingOwnerUtility.GetFirstSpawnedParentThing(thing) ?? thing;
-            if (root.Map != host.Map) return false;
+            if (root.Map != host.Map) return host.Contains(root);
             HashSet<IntVec3> domain = root is Building building
                 ? topology.BuildingDomain(host.Map, building)
                 : topology.DomainAt(host.Map, root.PositionHeld);
@@ -245,7 +260,7 @@ namespace DeltaV
             int owner = SubstructureOwnership.For(map).OwnerAt(domain.First());
             var console = MainConsoleForOwner(map, owner);
             var ship = new Ship(owner, map, console);
-            return ship.IsValid && domain.Contains(console.parent.Position) ? ship : Ship.Invalid;
+            return ship.IsValid && (map != ship.map || domain.Contains(console.parent.Position)) ? ship : Ship.Invalid;
         }
 
         /// <summary>图上是否存在归属 ownerId 的主台（判定「已有主台的归属」；不要求主台仍 Spawned）。</summary>
@@ -255,8 +270,10 @@ namespace DeltaV
         public static CompDeltaVPilotConsole MainConsoleForOwner(Map map, int ownerId)
         {
             if (map == null || ownerId <= 0) return null;
-            CompDeltaVPilotConsole console = Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.For(map)?.Primary(ownerId);
-            return console?.Ship.IsValid == true ? console : null;
+            var index = Current.Game?.GetComponent<UniverseManager>()?.ShipStructure;
+            foreach (Map layer in MapsOf(map))
+                if (index?.For(layer)?.Primary(ownerId) is { } console && console.Ship.IsValid) return console;
+            return null;
         }
 
         /// <summary>玩家建筑所在的无主台基架域；Alert 与侧边栏共用，不把 shuttle 当作缺主台的船。</summary>
@@ -408,7 +425,9 @@ namespace DeltaV
         /// <summary>Thing 是否在船的控制域内（成员判定唯一入口）。</summary>
         public static bool Contains(Ship ship, Thing thing)
         {
-            if (!ship.IsValid || thing == null || thing.MapHeld != ship.map) return false;
+            if (!ship.IsValid || thing == null || PrimaryMap(thing.MapHeld) != ship.map) return false;
+            if (thing.MapHeld != ship.map)
+                return ShipByThing(thing).ownerId == ship.ownerId;
             return thing is Building ? ShipByThing(thing).ownerId == ship.ownerId
                 : ControlDomain(ship).Contains(thing.PositionHeld);
         }

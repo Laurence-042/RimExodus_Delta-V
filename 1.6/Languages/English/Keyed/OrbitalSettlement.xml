@@ -15,4 +15,5 @@
   <DeltaV_DeleteOrbitalSiteEmergencyDesc>Permanently delete this orbital site and all of its contents. This is an emergency compatibility measure for third-party mods that keep scheduling events on the map when archive timer resets do not solve the problem; it should not be used normally.</DeltaV_DeleteOrbitalSiteEmergencyDesc>
   <DeltaV_DeleteOrbitalSiteEmergencyConfirm>Permanently delete {0}? This cannot be undone and will delete the map and all of its contents. This command is a compatibility fallback for third-party mods that keep scheduling events when archive timer resets fail; it should not be used normally.</DeltaV_DeleteOrbitalSiteEmergencyConfirm>
   <DeltaV_GravAnchorBlocksFlight>This ship carries a grav anchor and cannot fly until the anchor is removed.</DeltaV_GravAnchorBlocksFlight>
+  <DeltaV_GravshipRoofCargoWarning>Structures on the ship's roof are unsecured and will all be lost during gravship flight. Make sure no important personnel or items remain on the roof.</DeltaV_GravshipRoofCargoWarning>
 </LanguageData>

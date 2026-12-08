@@ -14,6 +14,7 @@ internal static partial class Program
     static readonly Dictionary<string, Action> FleetCases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["ship-layer-control"] = () => CheckShipMapLayerControl(CreateMapWorld()),
+        ["ship-layer-ownership"] = () => CheckShipMapLayerOwnership(CreateMapWorld()),
         ["ship-layer-render-order"] = () => CheckShipMapLayerRenderOrder(CreateMapWorld()),
         ["ship-layer-transfer"] = () => CheckShipMapLayerTransfer(CreateMapWorld()),
         ["ship-layer-retirement"] = () => CheckShipMapLayerRetirement(CreateMapWorld()),

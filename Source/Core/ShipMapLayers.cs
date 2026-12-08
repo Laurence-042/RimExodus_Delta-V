@@ -48,8 +48,6 @@ namespace DeltaV
             try
             {
                 owner.SetRoofMap(roof);
-                foreach (IntVec3 cell in roof.AllCells) SyncSurface(main, roof, cell);
-                Watch(owner);
                 return roof;
             }
             catch
@@ -62,19 +60,25 @@ namespace DeltaV
 
         internal void Watch(MapSpaceObject owner)
         {
+            foreach (Map layer in owner.Layers.Skip(1)) WatchLayer(owner, layer);
+        }
+
+        private void WatchLayer(MapSpaceObject owner, Map layer)
+        {
+            if (watches.ContainsKey(layer)) return;
             Map roof = owner.RoofMap;
-            if (roof == null || watches.ContainsKey(roof)) return;
+            bool isRoof = layer == roof;
             universe.ShipStructure.For(owner.map);
-            universe.ShipStructure.For(roof);
+            universe.ShipStructure.For(layer);
             var structure = universe.ShipStructure.WatchMap(owner.map,
                 ShipStructureAspect.Roof | ShipStructureAspect.Foundation
-                    | ShipStructureAspect.Membership | ShipStructureAspect.Footprint, batch =>
+                    | ShipStructureAspect.Ownership | ShipStructureAspect.Membership | ShipStructureAspect.Footprint, batch =>
                 {
-                    foreach (var change in batch.Changes)
-                        if (change.Cell is IntVec3 cell && (change.Thing == null
-                            || change.Thing is Building_MaintenanceHatch)) SyncSurface(owner.map, roof, cell);
+                    Synchronize(owner, layer, batch.Changes.Where(change => change.Cell.HasValue
+                        && (change.Thing == null || change.Thing is Building_MaintenanceHatch))
+                        .Select(change => change.Cell.Value).Distinct());
                 });
-            var surface = universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Foundation, batch =>
+            var surface = isRoof ? universe.ShipStructure.WatchMap(roof, ShipStructureAspect.Foundation, batch =>
             {
                 foreach (var change in batch.Changes)
                 {
@@ -87,54 +91,71 @@ namespace DeltaV
                         universe.QueueMapTransition(() => Settle(owner, roof, cell));
                     QueueEmptyRelease(owner);
                 }
-            });
-            var contents = universe.ShipStructure.WatchMap(roof,
+            }) : null;
+            var contents = isRoof ? universe.ShipStructure.WatchMap(roof,
                 ShipStructureAspect.Items | ShipStructureAspect.Membership, batch =>
             {
                 if (batch.Changes.Any(change => change.Thing != null && IsRoofContent(change.Thing)))
                     QueueContentsReview(owner);
-            });
-            watches.Add(roof, () =>
+            }) : null;
+            watches.Add(layer, () =>
             {
                 structure.Dispose();
-                surface.Dispose();
-                contents.Dispose();
+                surface?.Dispose();
+                contents?.Dispose();
             });
+            Synchronize(owner, layer, layer.AllCells);
+            if (!isRoof) return;
             // A save can occur between losing support and the queued map transition.
-            foreach (IntVec3 cell in owner.map.listerThings.AllThings.Concat(roof.listerThings.AllThings)
-                .OfType<Building_MaintenanceHatch>().Select(hatch => hatch.Position).Distinct().ToList())
-                SyncSurface(owner.map, roof, cell);
             foreach (IntVec3 cell in roof.listerThings.AllThings.Where(IsRoofContent).Select(t => t.Position).Distinct())
                 if (!Supports(owner.map, cell))
                     universe.QueueMapTransition(() => Settle(owner, roof, cell));
             QueueContentsReview(owner);
         }
 
-        private static void SyncSurface(Map main, Map roof, IntVec3 cell)
+        private void Synchronize(MapSpaceObject owner, Map layer, IEnumerable<IntVec3> cells)
         {
-            TerrainGrid grid = roof.terrainGrid;
-            if (grid.TopTerrainAt(cell) != TerrainDefOf.Space)
+            using var changes = universe.ShipStructure.BeginChanges();
+            bool ownershipChanged = false;
+            foreach (IntVec3 cell in cells) ownershipChanged |= SyncSurface(owner, layer, cell);
+            if (ownershipChanged) SubstructureOwnership.For(layer).NotifyOwnershipChanged();
+        }
+
+        private static bool SyncSurface(MapSpaceObject owner, Map layer, IntVec3 cell)
+        {
+            Map main = owner.map;
+            bool isRoof = layer == owner.RoofMap;
+            TerrainGrid grid = layer.terrainGrid;
+            if (isRoof && grid.TopTerrainAt(cell) != TerrainDefOf.Space)
                 grid.SetTerrain(cell, TerrainDefOf.Space);
-            if (Supports(main, cell))
+            TerrainDef surface = isRoof ? (Supports(main, cell) ? Deck : null)
+                : SubstructureOwnership.FoundationAt(main, cell);
+            if (surface != null)
             {
-                if (grid.FoundationAt(cell) != Deck) grid.SetFoundation(cell, Deck);
+                if (grid.FoundationAt(cell) != surface) grid.SetFoundation(cell, surface);
             }
             else if (grid.FoundationAt(cell) != null)
                 grid.RemoveFoundation(cell, doLeavings: false);
+            var ownership = SubstructureOwnership.For(layer);
+            int id = surface != null ? SubstructureOwnership.TryGet(main)?.OwnerAt(cell) ?? 0 : 0;
+            bool changed = ownership.OwnerAt(cell) != id;
+            if (changed) ownership.Assign(cell, id);
+            if (!isRoof) return changed;
             var ladder = Building_MaintenanceHatch.At(main, cell);
-            var hatch = Building_MaintenanceHatch.At(roof, cell);
+            var hatch = Building_MaintenanceHatch.At(layer, cell);
             if (ladder != null && Supports(main, cell) && SubstructureOwnership.HasFoundation(main, cell))
             {
-                if (hatch != null) return;
+                if (hatch != null) return changed;
                 hatch = (Building_MaintenanceHatch)ThingMaker.MakeThing(DeltaVDefOf.DeltaV_MaintenanceHatchExit);
                 hatch.SetFaction(ladder.Faction);
-                GenSpawn.Spawn(hatch, cell, roof);
+                GenSpawn.Spawn(hatch, cell, layer);
             }
             else
             {
                 ladder?.CancelLoading();
                 hatch?.Destroy();
             }
+            return changed;
         }
 
         private void Settle(MapSpaceObject owner, Map roof, IntVec3 cell)
@@ -161,11 +182,13 @@ namespace DeltaV
         {
             Map roof = owner.RoofMap;
             if (roof == null) return;
-            if (watches.TryGetValue(roof, out var unsubscribe)) unsubscribe();
-            watches.Remove(roof);
-            pendingReviews.Remove(roof);
-            universe.ForgetLayer(roof);
             owner.SetRoofMap(null);
+        }
+
+        internal void Forget(Map layer)
+        {
+            if (watches.Remove(layer, out var unsubscribe)) unsubscribe();
+            pendingReviews.Remove(layer);
         }
 
         private void QueueContentsReview(MapSpaceObject owner)
@@ -174,7 +197,7 @@ namespace DeltaV
             if (roof == null || !pendingReviews.Add(roof)) return;
             universe.QueueMapTransition(() =>
             {
-                pendingReviews.Remove(roof);
+                if (!pendingReviews.Remove(roof)) return;
                 if (owner.RoofMap != roof || universe.ObjectById(owner.objectId) != owner) return;
                 if (!HasContents(roof)) ReleaseEmpty(owner);
                 else if (universe.ShowShipHulls && Current.Game.CurrentMap == owner.map)

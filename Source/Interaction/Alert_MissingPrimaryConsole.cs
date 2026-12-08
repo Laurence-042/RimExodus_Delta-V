@@ -17,8 +17,13 @@ namespace DeltaV
         public override AlertReport GetReport()
         {
             var targets = new List<Thing>();
+            var owners = new HashSet<(Map, int)>();
             foreach (Map map in Find.Maps)
-                targets.AddRange(ShipRegistry.MissingPrimaryConsoleTargets(map));
+                foreach (Thing target in ShipRegistry.MissingPrimaryConsoleTargets(map))
+                {
+                    int id = SubstructureOwnership.TryGet(map)?.OwnerAt(target.Position) ?? 0;
+                    if (id <= 0 || owners.Add((ShipRegistry.PrimaryMap(map), id))) targets.Add(target);
+                }
             return AlertReport.CulpritsAre(targets);
         }
     }

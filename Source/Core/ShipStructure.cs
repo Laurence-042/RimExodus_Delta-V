@@ -137,14 +137,21 @@ namespace DeltaV
     {
         private readonly ShipStructureStream stream = new ShipStructureStream();
         private readonly ShipBase ship;
-        private ShipStructureIndex.MapView map;
+        internal sealed class MapPart
+        {
+            internal readonly ShipPhysics.MassIndex Mass;
+            internal readonly HashSet<HashSet<IntVec3>> Domains = new HashSet<HashSet<IntVec3>>();
+            internal MapPart(Map map) => Mass = new ShipPhysics.MassIndex(map);
+        }
+        private readonly Dictionary<Map, MapPart> parts = new Dictionary<Map, MapPart>();
         private ShipStructureIndex.Members members = new ShipStructureIndex.Members();
         private readonly Dictionary<Building, ShipPhysics.Thruster> installed = new Dictionary<Building, ShipPhysics.Thruster>();
-        internal ShipPhysics.MassIndex Mass { get; private set; }
-        internal HashSet<IntVec3> Foundation { get; set; }
+        internal MapPart Part(Map map) => map != null && parts.TryGetValue(map, out var part) ? part : null;
+        internal IEnumerable<Map> Maps => parts.Keys;
+        internal HashSet<IntVec3> Foundation => Part(Map)?.Domains.FirstOrDefault();
         internal ShipBase Vessel => ship;
-        internal Map Map => map?.Map;
-        internal Thing Anchor => map == null ? null : ship.Anchor;
+        internal Map Map => ship.Map is { } current && parts.ContainsKey(current) ? current : null;
+        internal Thing Anchor => parts.Count == 0 ? null : ship.Anchor;
         internal int Revision => stream.Revision;
         internal int GeometryRevision => stream.GeometryRevision;
         internal int TransferRevision => stream.TransferRevision;
@@ -180,9 +187,8 @@ namespace DeltaV
 
         internal void Bind(ShipStructureIndex.MapView next)
         {
-            map = next;
-            Mass = new ShipPhysics.MassIndex(next.Map);
-            RefreshVirtualThrusters();
+            parts.Add(next.Map, new MapPart(next.Map));
+            if (next.Map == ship.Map) RefreshVirtualThrusters();
         }
 
         internal void Add(ShipStructureIndex.BuildingRecord record)
@@ -190,7 +196,7 @@ namespace DeltaV
             members.Add(record);
             if (record.WholeDomain) members.SetWholeFootprintMembers(record, true);
             if (record.Shuttle != null) members.SetShuttleWeapons(record, true);
-            Mass.SetBuilding(record.Building, record.Footprint, record.Weight);
+            Part(record.Map).Mass.SetBuilding(record.Building, record.Footprint, record.Weight);
             if (record.Thruster)
                 installed.Add(record.Building, ShipPhysics.BuildInstalledThruster(record.Building, readOperational: false));
         }
@@ -199,7 +205,7 @@ namespace DeltaV
         {
             members.Remove(record);
             if (record.Shuttle != null) members.SetShuttleWeapons(record, false);
-            Mass.RemoveBuilding(record.Building);
+            Part(record.Map).Mass.RemoveBuilding(record.Building);
             installed.Remove(record.Building);
         }
 
@@ -233,12 +239,10 @@ namespace DeltaV
 
         internal ShipStructureStream Stream => stream;
 
-        internal void Unbind()
+        internal void Unbind(Map map)
         {
-            Foundation = null;
-            map = null;
-            Mass = null;
-            VirtualThrusters = Array.Empty<ShipPhysics.Thruster>();
+            parts.Remove(map);
+            if (parts.Count == 0) VirtualThrusters = Array.Empty<ShipPhysics.Thruster>();
         }
 
         internal void Release()
@@ -246,7 +250,8 @@ namespace DeltaV
             stream.Release();
             installed.Clear();
             members = new ShipStructureIndex.Members();
-            Unbind();
+            parts.Clear();
+            VirtualThrusters = Array.Empty<ShipPhysics.Thruster>();
         }
     }
 
@@ -262,6 +267,7 @@ namespace DeltaV
         internal sealed class BuildingRecord
         {
             internal readonly Building Building;
+            internal readonly Map Map;
             internal readonly CompSpaceShield Shield;
             internal (SpaceShieldMode Mode, float Radius, float Projection, float Length, float Angle) Geometry;
             internal (double Regular, double Emergency, bool FlickedOn, GuardEmergencyReason Reason) Capacity;
@@ -288,6 +294,7 @@ namespace DeltaV
             internal BuildingRecord(Building building)
             {
                 Building = building;
+                Map = building.Map;
                 Shield = building.TryGetComp<CompSpaceShield>();
                 if (Shield != null)
                 {
@@ -550,7 +557,7 @@ namespace DeltaV
             {
                 if (!consoleWarningGroups.TryGetValue(faction, out var groups)) yield break;
                 foreach (var pair in groups)
-                    if (Primary(pair.Key)?.Ship.IsValid != true) yield return pair.Value.First();
+                    if (ShipRegistry.MainConsoleForOwner(map, pair.Key) == null) yield return pair.Value.First();
             }
 
             internal void UpdateConsoleWarning(BuildingRecord record, bool remove = false)
@@ -617,7 +624,7 @@ namespace DeltaV
                             residualMass.SetBuilding(record.Building, record.Footprint, record.Weight);
                 }
                 var total = residualMass.Moments;
-                foreach (var ship in boundShips) total.Add(ship.Mass.Moments);
+                foreach (var ship in boundShips) total.Add(ship.Part(map).Mass.Moments);
                 return total;
             }
 
@@ -625,7 +632,7 @@ namespace DeltaV
             {
                 if (!records.TryGetValue(building, out var record)) return;
                 record.Weight += delta;
-                (record.Structure?.Mass ?? residualMass)?.SetBuilding(building, record.Footprint, record.Weight);
+                (record.Structure?.Part(map)?.Mass ?? residualMass)?.SetBuilding(building, record.Footprint, record.Weight);
                 MassRevision++;
             }
 
@@ -794,15 +801,15 @@ namespace DeltaV
             internal void Detach(ShipStructure structure, bool release)
             {
                 if (!boundShips.Remove(structure)) return;
-                if (structure.Foundation is { } domain && domainRoutes.TryGetValue(domain, out var owner) && owner == structure)
+                foreach (var domain in domainRoutes.Where(pair => pair.Value == structure).Select(pair => pair.Key).ToArray())
                     domainRoutes.Remove(domain);
                 if (structure.Anchor is { } anchor) shuttleRoutes.Remove(anchor);
-                foreach (IntVec3 cell in structure.Mass.FoundationCells.ToArray()) RouteCell(cell);
+                foreach (IntVec3 cell in structure.Part(map).Mass.FoundationCells.ToArray()) RouteCell(cell);
                 foreach (Building building in structure.Buildings.ToArray())
                     if (Record(building) is { } record) RouteBuilding(record);
                 MassRevision++;
-                if (release) structure.Release();
-                else structure.Unbind();
+                structure.Unbind(map);
+                if (release && !structure.Maps.Any()) structure.Release();
             }
 
             internal void RefreshBindings()
@@ -811,21 +818,32 @@ namespace DeltaV
                 foreach (var structure in boundShips)
                 {
                     if (structure.Vessel is not FoundationShip foundation) continue;
-                    HashSet<IntVec3> next = foundation.IsValid && foundation.Map == map
-                        && SubstructureOwnership.TryGet(map)?.OwnerAt(foundation.Anchor.Position) == foundation.Identity.key
-                        ? topology.DomainAt(map, foundation.Anchor.Position) : null;
-                    if (next == structure.Foundation) continue;
-                    if (structure.Foundation is { } previous)
+                    var next = new HashSet<HashSet<IntVec3>>();
+                    if (foundation.IsValid && ShipRegistry.PrimaryMap(map) == foundation.Map)
+                    {
+                        var ownership = SubstructureOwnership.TryGet(map);
+                        if (map == foundation.Map)
+                        {
+                            if (ownership?.OwnerAt(foundation.Anchor.Position) == foundation.Identity.key
+                                && topology.DomainAt(map, foundation.Anchor.Position) is { } mainDomain) next.Add(mainDomain);
+                        }
+                        else
+                            foreach (var domain in topology.Domains(map))
+                                if (ownership?.OwnerAt(domain.First()) == foundation.Identity.key) next.Add(domain);
+                    }
+                    var domains = structure.Part(map).Domains;
+                    foreach (var previous in domains.Where(domain => !next.Contains(domain)).ToArray())
                     {
                         if (domainRoutes.TryGetValue(previous, out var route) && route == structure) domainRoutes.Remove(previous);
+                        domains.Remove(previous);
                         (changed ??= new HashSet<HashSet<IntVec3>>()).Add(previous);
                     }
-                    structure.Foundation = next;
-                    if (next != null)
-                    {
-                        domainRoutes[next] = structure;
-                        (changed ??= new HashSet<HashSet<IntVec3>>()).Add(next);
-                    }
+                    foreach (var domain in next)
+                        if (domains.Add(domain))
+                        {
+                            domainRoutes[domain] = structure;
+                            (changed ??= new HashSet<HashSet<IntVec3>>()).Add(domain);
+                        }
                 }
                 if (changed == null) return;
                 foreach (var domain in changed)
@@ -867,8 +885,7 @@ namespace DeltaV
 
             internal void ReleaseShips()
             {
-                foreach (var structure in boundShips) structure.Release();
-                boundShips.Clear();
+                foreach (var structure in boundShips.ToArray()) Detach(structure, release: true);
             }
 
             internal void RefreshExplicitRepresentation()
@@ -889,7 +906,7 @@ namespace DeltaV
                     if (after == null && residualMass?.SetFoundation(cell, present) == true) MassRevision++;
                     return;
                 }
-                if (before != null) before.Mass.SetFoundation(cell, false);
+                if (before != null) before.Part(map).Mass.SetFoundation(cell, false);
                 else residualMass?.SetFoundation(cell, false);
                 if (after == null)
                 {
@@ -899,7 +916,7 @@ namespace DeltaV
                 else
                 {
                     cellRoutes[cell] = after;
-                    after.Mass.SetFoundation(cell, true);
+                    after.Part(map).Mass.SetFoundation(cell, true);
                 }
                 MassRevision++;
                 var range = CellRect.SingleCell(cell);
@@ -1457,6 +1474,9 @@ namespace DeltaV
                 performance?.RecordStructureBootstrap(start, 0, map.listerThings?.AllThings.Count ?? 0);
                 foreach (CompDeltaVPilotConsole console in view.Primaries) BindIdentity(console.Vessel);
                 foreach (CompSpaceShuttle shuttle in view.Shuttles) BindIdentity(shuttle.Vessel);
+                foreach (var entry in knownShips.Values.ToArray())
+                    if (entry.Ship is FoundationShip && entry.Ship.IsValid
+                        && ShipRegistry.PrimaryMap(map) == entry.Ship.Map) view.Attach(entry.Ship.StructureInstance);
             }
             return view;
         }
@@ -1507,28 +1527,52 @@ namespace DeltaV
         {
             if (ship?.IsValid != true) return;
             Map map = ship.Map;
-            MapView view = For(map);
+            For(map);
             var structure = ship.StructureInstance;
-            if (structure.Map == map && knownShips.TryGetValue(ship.Identity, out var current) && current.Ship == ship) return;
+            Map[] targetMaps = ship is FoundationShip ? ShipRegistry.MapsOf(map).ToArray() : new[] { map };
+            if (structure.Map == map && knownShips.TryGetValue(ship.Identity, out var current) && current.Ship == ship
+                && targetMaps.Length == structure.Maps.Count() && targetMaps.All(layer => structure.Part(layer) != null)) return;
             using var changes = BeginChanges();
             Map previous = structure.Map;
-            if (previous != null && previous != map && maps.TryGetValue(previous, out var oldView))
-                oldView.Detach(structure, release: false);
-            if (knownShips.TryGetValue(ship.Identity, out var existing) && existing.Ship != ship
-                && maps.TryGetValue(existing.Map, out var existingView))
-                existingView.Detach(existing.Ship.StructureInstance, release: true);
+            foreach (Map layer in structure.Maps.Where(layer => !targetMaps.Contains(layer)).ToArray())
+                if (maps.TryGetValue(layer, out var oldView)) oldView.Detach(structure, release: false);
+            if (knownShips.TryGetValue(ship.Identity, out var existing) && existing.Ship != ship)
+            {
+                if (existing.Ship.IsValid && existing.Ship.Map != map)
+                    throw new InvalidOperationException($"Structure #{ship.Identity.key} belongs to another container");
+                DetachIdentity(existing.Ship.StructureInstance, release: true);
+            }
             knownShips[ship.Identity] = (map, ship);
             liveShipRevision++;
-            view.Attach(structure);
+            foreach (Map layer in targetMaps) For(layer).Attach(structure);
             Record(structure.Stream, new ShipStructureChange(ShipStructureAspect.Representation, ship.Anchor, null, previous, map));
+        }
+
+        private void DetachIdentity(ShipStructure structure, bool release)
+        {
+            foreach (Map layer in structure.Maps.ToArray())
+                if (maps.TryGetValue(layer, out var view)) view.Detach(structure, release: false);
+            if (release) structure.Release();
+        }
+
+        internal void RefreshLayers(MapSpaceObject owner)
+        {
+            using var changes = BeginChanges();
+            foreach (Map layer in owner.Layers) For(layer);
+            foreach (var entry in knownShips.Values.ToArray())
+                if (entry.Ship is FoundationShip && entry.Ship.IsValid && entry.Ship.Map == owner.map)
+                    BindIdentity(entry.Ship);
+            ExistingView(owner.map)?.ForgetPhysics();
+            Changed(owner.map);
         }
 
         private void RemoveIdentity(Map map, DriveSubject identity, Thing anchor, bool release = false)
         {
-            if (!knownShips.TryGetValue(identity, out var entry) || entry.Map != map || entry.Ship.Anchor != anchor) return;
+            if (!knownShips.TryGetValue(identity, out var entry) || entry.Ship.Anchor != anchor
+                || entry.Map != ShipRegistry.PrimaryMap(map)) return;
             knownShips.Remove(identity);
             liveShipRevision++;
-            if (maps.TryGetValue(map, out var view)) view.Detach(entry.Ship.StructureInstance, release);
+            DetachIdentity(entry.Ship.StructureInstance, release);
         }
 
         internal ShipStructure StructureOf(Building building) =>
@@ -1740,6 +1784,8 @@ namespace DeltaV
         internal void Forget(Map map)
         {
             if (map == null) return;
+            foreach (var entry in knownShips.Values.Where(entry => entry.Map == map || entry.Ship.Anchor?.Map == map).ToArray())
+                RemoveIdentity(map, entry.Ship.Identity, entry.Ship.Anchor, release: true);
             if (mapEvents.TryGetValue(map, out var events))
             {
                 events.Stream.Release();

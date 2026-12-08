@@ -150,12 +150,12 @@ internal static partial class Program
             var load = new CompStructureMass { parent = successor.parent };
             AddFixtureComponents(successor.parent, load);
             var firstView = index.For(first);
-            double originalShipMass = instance.Mass.Moments.mass;
+            double originalShipMass = instance.Part(first).Mass.Moments.mass;
             double originalMapMass = firstView.TotalMass().mass;
             var massChanges = new List<ShipStructureBatch>();
             using var massWatch = instance.Watch(ShipStructureAspect.Cargo, massChanges.Add);
             load.RestorePublication((25d, -1));
-            Check(System.Math.Abs(instance.Mass.Moments.mass - originalShipMass - 25d) < 0.001
+            Check(System.Math.Abs(instance.Part(first).Mass.Moments.mass - originalShipMass - 25d) < 0.001
                 && System.Math.Abs(firstView.TotalMass().mass - originalMapMass - 25d) < 0.001
                 && massChanges.Count == 1 && (double)massChanges[0].Changes[0].After == 25d,
                 "a published load changes the owner ledger and the host mass exactly once");

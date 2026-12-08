@@ -270,7 +270,7 @@ namespace DeltaV
         /// <summary>玩家改划的唯一门禁；保护来源整域，内部搬运/盖章不受此限制。</summary>
         public AcceptanceReport CanReassign(IntVec3 cell, int targetOwnerId)
         {
-            if (targetOwnerId <= 0 || !cell.InBounds(map) || !HasFoundation(map, cell)
+            if (ShipRegistry.PrimaryMap(map) != map || targetOwnerId <= 0 || !cell.InBounds(map) || !HasFoundation(map, cell)
                 || OwnerAt(cell) == targetOwnerId) return false;
             if (ShipRegistry.OwnershipHasMainConsole(map, OwnerAt(cell)))
                 return "DeltaV_ReassignProtectedDomain".Translate();
@@ -292,6 +292,8 @@ namespace DeltaV
         /// </summary>
         public void ClaimConnectedDomain(IntVec3 start, int ownerId)
         {
+            Map primary = ShipRegistry.PrimaryMap(map);
+            if (primary != map) { For(primary).ClaimConnectedDomain(start, ownerId); return; }
             if (ownerId <= 0 || !start.InBounds(map)) return;
             var topology = Current.Game?.GetComponent<UniverseManager>()?.FoundationTopology;
             if (topology == null) return;
@@ -356,7 +358,7 @@ namespace DeltaV
         }
 
         /// <summary>同步备用主台、原版引擎和动力网络。</summary>
-        private void NotifyOwnershipChanged()
+        internal void NotifyOwnershipChanged()
         {
             foreach (CompDeltaVPilotConsole console in ShipRegistry.ConsolesOnMap(map))
                 console.SyncBackupIdentity();
@@ -398,6 +400,13 @@ namespace DeltaV
         /// </summary>
         public void ResolveBuilt(IntVec3 cell)
         {
+            Map primary = ShipRegistry.PrimaryMap(map);
+            if (primary != map)
+            {
+                int owner = TryGet(primary)?.OwnerAt(cell) ?? Unassigned;
+                if (OwnerAt(cell) != owner) Assign(cell, owner);
+                return;
+            }
             int count = DistinctNeighborOwners(cell, out int single);
             if (count == 1)
             {

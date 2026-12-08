@@ -428,7 +428,7 @@ internal static partial class Program
             TerrainDefOf.Space.exposesToVacuum = true;
             Array.Fill(roof.terrainGrid.topGrid, TerrainDefOf.Space);
             foreach (IntVec3 cell in roof.AllCells)
-                AccessTools.Method(typeof(ShipMapLayers), "SyncSurface").Invoke(null, new object[] { main, roof, cell });
+                AccessTools.Method(typeof(ShipMapLayers), "SyncSurface").Invoke(null, new object[] { host, roof, cell });
             CheckRoofTerrainSave(roof, roofDeck);
             universe.ShipLayers.Watch(host);
             CheckRoofTerrainLoss(universe, host, roofDeck, hullRoof, first + IntVec3.East);
@@ -602,8 +602,10 @@ internal static partial class Program
         Check(deck.IsSubstructure && cell.GetAffordances(roof).Count == 0
             && cell.GetTerrain(roof).passability == Traversability.Standable,
             "the real roof Def is a walkable substructure with no building affordances");
-        Check(!universe.ShipStructure.For(roof).BoundShips.Any(),
-            "roof foundations do not introduce another ship identity");
+        Check(universe.ShipStructure.For(roof).BoundShips.Single()
+                == universe.ShipStructure.For(host.map).BoundShips.Single()
+            && SubstructureOwnership.For(roof).OwnerAt(cell) == SubstructureOwnership.For(host.map).OwnerAt(cell),
+            "roof foundations bind the original ship instance and ownership without creating a second identity");
         object[] placement = { TestBuildingDef("roofFoundationBuilding"), roof, AcceptanceReport.WasAccepted };
         Check(!(bool)AccessTools.Method(typeof(Patch_RoofConstruction), "Prefix").Invoke(null, placement)
             && !((AcceptanceReport)placement[2]).Accepted,

@@ -15,6 +15,9 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+舱口显示与起飞提醒（待游戏内验收）：去除维护直梯与舱口贴图外围留白。舰顶仍存在时，逆重起飞确认窗口会提醒舰顶结构未固定、飞行时将丢失，需先检查重要人员与物品。
+Hatch visuals and takeoff warning (pending playtest): removed outer padding from maintenance ladder and hatch sprites. When a roof map still exists, the gravship confirmation dialog warns that unsecured roof structures will be lost in flight and asks players to check for important personnel and items.
+
 维护舱口（待游戏内验收）：针对开发者反馈的舰顶往返繁琐、机械体尸体无法搬回舰内的问题，新增舰内维护直梯与舰顶维护舱口，通过原版入口窗口双向转移人员和货物。舰顶按实际内容变化自动回收；修复最后一名被选中的人员从舰顶出舱后丢失聚焦的问题。
 Maintenance hatch (pending playtest): addresses the developer's feedback about cumbersome roof access and retrieving mechanoid corpses. An interior ladder and roof hatch use the native portal dialog for two-way personnel and cargo transfers. Empty roofs are reclaimed as their contents change; focus follows the last selected pawn departing into space.
 
@@ -73,6 +76,10 @@ Boarding test platform (pending playtest): an uncrewed orbital relay is availabl
   Hull fractures continue to spread after drilling stops. Send a builder onto the roof to repair one, or replace the damaged roof tile from inside.
 
 #### 用户反馈解决 / User feedback resolved
+
+本次反馈：「会报有基架上有玩家归属建筑但没有驾驶台的持续警告」。
+- 同一飞船各地图层共享船体归属和主驾驶台，维护舱口不再误报缺少驾驶台；真正没有主驾驶台的结构仍会警告。附加层归属随主图更新，仅主图允许玩家改划。
+  Ship layers now share vessel ownership and a primary console, removing false missing-console warnings from maintenance hatches while preserving warnings for structures without a primary console. Additional layers follow primary-map ownership; only the primary map allows ownership editing.
 
 本次反馈：「月池力场顶需要渲染成半透明蓝色（也就是原本的材质），同时也要和常规基架一样有高光和阴影」。
 - 月池力场顶恢复半透明蓝色、实色连接外沿及高光阴影；普通屋顶与力场顶均按下方实际地形绘制，使用相同的连接规则。

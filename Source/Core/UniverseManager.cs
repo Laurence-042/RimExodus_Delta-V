@@ -42,7 +42,13 @@ namespace DeltaV
         internal Map MainMap(Map displayed) => SpaceObjectOnMap(displayed)?.map ?? displayed;
         internal bool Displays(Map displayed, Map main) => main != null
             && (displayed == main || displayed != null && MainMap(displayed) == main);
-        internal void ForgetLayer(Map layer) => objectByMap?.Remove(layer);
+        internal void ForgetLayer(Map layer)
+        {
+            if (layer == null) return;
+            shipLayers?.Forget(layer);
+            ForgetFoundationTopology(layer);
+            objectByMap?.Remove(layer);
+        }
 
         /// <summary>
         /// 已触发生成的星区（持久事实，星区架构 §4）：元素为 PlanetTile 的 "tileId,layerId"。
@@ -148,7 +154,9 @@ namespace DeltaV
             {
                 if (previous.map != current.map)
                 {
-                    ForgetFoundationTopology(previous.map);
+                    if (previous is MapSpaceObject layers)
+                        foreach (Map layer in layers.Layers) ForgetLayer(layer);
+                    else ForgetFoundationTopology(previous.map);
                 }
             }
             controls?.RestoreFollowersOf(current);
@@ -675,7 +683,9 @@ namespace DeltaV
             {
                 MapStates.NotifyUnregistered(poi);
             }
-            ForgetFoundationTopology(obj.map);
+            if (obj is MapSpaceObject layers)
+                foreach (Map layer in layers.Layers) ForgetLayer(layer);
+            else ForgetFoundationTopology(obj.map);
         }
 
         // ---- 尺度重标定（星区架构 §8）----
@@ -994,7 +1004,7 @@ namespace DeltaV
             if (Find.CurrentMap is { } current && SpaceObjectOnMap(current) is MapSpaceObject focused
                 && focused.RoofMap == current) ShowShipHulls = true;
             foreach (MapSpaceObject owner in objects.OfType<MapSpaceObject>())
-                if (owner.RoofMap != null) ShipLayers.Watch(owner);
+                if (owner.Layers.Count > 1) ShipLayers.Watch(owner);
             Controls.ActivateFocusedVessel(Find.CurrentMap);
         }
 

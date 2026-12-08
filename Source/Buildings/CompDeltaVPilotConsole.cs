@@ -220,7 +220,7 @@ namespace DeltaV
         private static CompDeltaVPilotConsole FindSuccessor(Map map, int ownerId, Rot4 direction)
         {
             CompDeltaVPilotConsole best = null;
-            foreach (CompDeltaVPilotConsole console in ShipRegistry.ConsolesOnMap(map))
+            foreach (CompDeltaVPilotConsole console in ShipRegistry.ConsolesInContainer(map))
             {
                 if (console == null || console.shipId != ownerId || console.isMain) continue;
                 if (console.parent.Rotation != direction) continue;
@@ -286,7 +286,7 @@ namespace DeltaV
             }
             using (universe.ShipStructure.BeginChanges())
             {
-                foreach (CompDeltaVPilotConsole console in ShipRegistry.ConsolesOnMap(map))
+                foreach (CompDeltaVPilotConsole console in ShipRegistry.ConsolesInContainer(map))
                 {
                     if (console == null || console == this || console.shipId != target || !console.isMain) continue;
                     TakeVesselFrom(console);

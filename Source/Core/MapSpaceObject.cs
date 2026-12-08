@@ -9,8 +9,10 @@ namespace DeltaV
 {
     public class MapSpaceObject : SpaceObject
     {
-        // Layer zero is the structural map. All layers use its origin and SpacePose.
+        // Layer zero owns fracture, archive and strategic travel. Layers share its local frame.
         private List<Map> layers = new List<Map>();
+        private Map roofMap;
+        internal IReadOnlyList<Map> Layers => layers;
         private Map interior
         {
             get => layers?.Count > 0 ? layers[0] : null;
@@ -21,18 +23,43 @@ namespace DeltaV
                 else layers[0] = value;
             }
         }
-        internal Map RoofMap => layers?.Count > 1 ? layers[1] : null;
+        internal Map RoofMap => roofMap;
         internal bool ContainsLayer(Map candidate) => candidate != null && layers?.Contains(candidate) == true;
+        internal void AddLayer(Map layer)
+        {
+            if (ContainsLayer(layer)) return;
+            var universe = Current.Game?.GetComponent<UniverseManager>();
+            if (interior == null || layer == null || layer.Disposed || layer.Size != interior.Size
+                || universe?.SpaceObjectOnMap(layer) is { } other && other != this)
+                throw new System.InvalidOperationException("Invalid ship layer map");
+            layers.Add(layer);
+            ClearMemberCaches();
+            universe?.ShipStructure.RefreshLayers(this);
+            universe?.ShipLayers.Watch(this);
+        }
+        internal void RemoveLayer(Map layer)
+        {
+            if (layer == interior) throw new System.InvalidOperationException("Cannot remove the primary ship map");
+            if (!layers.Contains(layer)) return;
+            var universe = Current.Game?.GetComponent<UniverseManager>();
+            universe?.ForgetLayer(layer);
+            layers.Remove(layer);
+            if (roofMap == layer) roofMap = null;
+            universe?.ShipStructure.RefreshLayers(this);
+            ClearMemberCaches();
+        }
         internal void SetRoofMap(Map value)
         {
             if (value == null)
             {
-                if (layers.Count > 1) layers.RemoveAt(1);
+                if (roofMap != null) RemoveLayer(roofMap);
                 return;
             }
             if (interior == null || value == interior || value.Size != interior.Size || RoofMap != null)
                 throw new System.InvalidOperationException("Invalid ship roof map");
-            layers.Add(value);
+            roofMap = value;
+            try { AddLayer(value); }
+            catch { RemoveLayer(value); roofMap = null; throw; }
         }
         private SpaceObjectTag memberTags;
         private bool independentShuttle;
@@ -68,11 +95,13 @@ namespace DeltaV
                 if (interior == null || interior.Disposed) return System.Array.Empty<ShipBase>();
                 RefreshPersonnelMembership();
                 var index = Current.Game.GetComponent<UniverseManager>().ShipStructure;
-                int revision = index.ShipRevision(interior);
+                int revision = 0;
+                foreach (Map layer in layers) revision = unchecked(revision + index.ShipRevision(layer));
                 if (membersVersion != revision)
                 {
-                    members = ShipRegistry.DiscoverShipsOnMap(interior).ToArray();
-                    membersVersion = index.ShipRevision(interior);
+                    members = layers.SelectMany(ShipRegistry.DiscoverShipsOnMap)
+                        .GroupBy(ship => ship.Identity).Select(group => group.First()).ToArray();
+                    membersVersion = revision;
                 }
                 return members;
             }
@@ -97,9 +126,11 @@ namespace DeltaV
             {
                 if (interior == null || interior.Disposed) return 0;
                 RefreshPersonnelMembership();
-                int revision = ShipStructureIndex.ReadRevision(interior, ShipStructureAspect.Foundation
-                    | ShipStructureAspect.Membership | ShipStructureAspect.Footprint | ShipStructureAspect.Terrain
-                    | ShipStructureAspect.Primary | ShipStructureAspect.Representation | ShipStructureAspect.Anchor);
+                int revision = 0;
+                foreach (Map layer in layers)
+                    revision = unchecked(revision + ShipStructureIndex.ReadRevision(layer, ShipStructureAspect.Foundation
+                        | ShipStructureAspect.Membership | ShipStructureAspect.Footprint | ShipStructureAspect.Terrain
+                        | ShipStructureAspect.Primary | ShipStructureAspect.Representation | ShipStructureAspect.Anchor));
                 if (rolesVersion != revision)
                 {
                     memberTags = 0;
@@ -109,7 +140,7 @@ namespace DeltaV
                         memberTags |= ship.RolesIn(this);
                         if (ship is ShuttleShip shuttle && shuttle.CanDriveIn(this)) independentShuttle = true;
                     }
-                    if (ShipStructureIndex.Read(interior)?.HasGravAnchor == true)
+                    if (layers.Any(layer => ShipStructureIndex.Read(layer)?.HasGravAnchor == true))
                         memberTags |= SpaceObjectTag.Anchored;
                     rolesVersion = revision;
                 }
@@ -241,6 +272,7 @@ namespace DeltaV
             base.ExposeData();
             Scribe_Collections.Look(ref layers, "mapLayers", LookMode.Reference);
             layers ??= new List<Map>();
+            Scribe_References.Look(ref roofMap, "roofMap");
             Scribe_References.Look(ref personnelPawn, "personnelPawn");
             Scribe_Deep.Look(ref personnelSnapshot, "personnelFlight");
             if (Scribe.mode == LoadSaveMode.PostLoadInit)

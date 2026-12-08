@@ -8,6 +8,23 @@ using Verse;
 
 namespace DeltaV
 {
+    // The orbital-only warning list is skipped for surface destinations; use its common confirmation dialog.
+    [HarmonyPatch(typeof(SettlementProximityGoodwillUtility), "GetConfirmationDescriptions")]
+    internal static class Patch_GravshipConfirmation_RoofCargo
+    {
+        public static IEnumerable<TaggedString> Postfix(IEnumerable<TaggedString> __result,
+            Building_GravEngine gravEngine)
+        {
+            foreach (TaggedString warning in __result) yield return warning;
+            if (gravEngine?.Map == null
+                || Current.Game?.GetComponent<UniverseManager>()?.SpaceObjectOnMap(gravEngine.Map)
+                    is not MapSpaceObject { RoofMap: not null })
+                yield break;
+            yield return ("OrbitalWarning_Warning".Translate() + ": ").Colorize(ColorLibrary.RedReadable)
+                + "DeltaV_GravshipRoofCargoWarning".Translate();
+        }
+    }
+
     [HarmonyPatch(typeof(GravshipUtility), nameof(GravshipUtility.TravelTo))]
     public static class Patch_GravshipUtility_TravelTo_DeltaVMobile
     {

@@ -115,6 +115,16 @@ internal static partial class Program
                 && carrier.pose.Equals(pose), "local cell and absolute pose survive repeated layer changes");
         }
         keys.UnpatchAll(keys.Id);
+        var saved = RoundTripLayerOwner(carrier);
+        Check(saved.map == carrier.map && saved.RoofMap == roof && saved.pose.Equals(carrier.pose),
+            "Scribe resolves both original maps under the same pose");
+        carrier.SetRoofMap(null);
+        Check(universe.FrameOf(roof) == null && universe.FrameOf(carrier.map) == carrier,
+            "a removed layer does not leave a reverse lookup or unregister its carrier");
+    }
+
+    static MapSpaceObject RoundTripLayerOwner(MapSpaceObject carrier)
+    {
         var saved = new MapSpaceObject();
         string path = Path.Combine(RegressionCaseRunner.DirectoryForCase, "ship-layers.xml");
         try
@@ -128,16 +138,119 @@ internal static partial class Program
             Scribe.loader.crossRefs.RegisterForCrossRefResolve(saved);
             var directory = (LoadedObjectDirectory)AccessTools.Field(typeof(CrossRefHandler), "loadedObjectDirectory")
                 .GetValue(Scribe.loader.crossRefs);
-            directory.RegisterLoaded(carrier.map);
-            directory.RegisterLoaded(roof);
+            foreach (Map map in carrier.Layers) directory.RegisterLoaded(map);
             Scribe.loader.FinalizeLoading();
         }
         finally { Scribe.ForceStop(); }
-        Check(saved.map == carrier.map && saved.RoofMap == roof && saved.pose.Equals(carrier.pose),
-            "Scribe resolves both original maps under the same pose");
-        carrier.SetRoofMap(null);
-        Check(universe.FrameOf(roof) == null && universe.FrameOf(carrier.map) == carrier,
-            "a removed layer does not leave a reverse lookup or unregister its carrier");
+        return saved;
+    }
+
+    static void CheckShipMapLayerOwnership(UniverseManager universe)
+    {
+        using var odyssey = new FixtureOdyssey();
+        using var terrain = new EngagementFixturePatch(editTerrain: true);
+        Current.Game.components.Add(new IncrementalMapGenerationService(Current.Game));
+        var host = FleetMap(universe, 89201);
+        var main = host.map;
+        var second = TestMap(89202);
+        var third = TestMap(89203);
+        TerrainDefOf.Space ??= (TerrainDef)Raw(typeof(TerrainDef));
+        foreach (Map map in new[] { main, second, third })
+        {
+            InitializeScalePocketTile(map);
+            Array.Fill(map.terrainGrid.topGrid, TerrainDefOf.Space);
+        }
+        var a = new IntVec3(1, 0, 2);
+        var b = new IntVec3(4, 0, 2);
+        var unassigned = new IntVec3(0, 0, 4);
+        var deck = FixtureFoundation("layerOwnershipDeck");
+        var first = AddTestConsole(main, Faction.OfPlayer, 89211);
+        var next = AddTestConsole(main, Faction.OfPlayer, 89212);
+        MoveCombatFixture(next.parent, b);
+        SetFixtureFoundation(main, a, deck, first.shipId);
+        SetFixtureFoundation(main, b, deck, next.shipId);
+        SetFixtureFoundation(main, unassigned, deck, 0);
+        // An adapter can register an already populated map whose mass was previously queried.
+        SetFixtureFoundation(second, a, deck, first.shipId);
+        _ = universe.ShipStructure.For(second).TotalMass();
+        host.AddLayer(second);
+        host.AddLayer(third);
+        var cargoA = AddTestBuilding(second, Faction.OfPlayer, 89221, TestBuildingDef("layerBuildingA"), new CompQuality());
+        var cargoB = AddTestBuilding(third, Faction.OfPlayer, 89222, TestBuildingDef("layerBuildingB"), new CompQuality());
+        MoveCombatFixture(cargoB, b);
+        var vessel = first.Vessel;
+        var structure = vessel.StructuralState;
+        Check(host.Layers.SequenceEqual(new[] { main, second, third }) && host.RoofMap == null
+            && host.Ships.Count() == 2 && structure.Maps.Count() == 3,
+            "three generic layers contain two unique ships without assigning a roof role");
+        Check(ShipRegistry.ShipOf(cargoA) == vessel && ShipRegistry.ShipOf(cargoB) == next.Vessel
+            && vessel.Contains(cargoA) && !vessel.Contains(cargoB)
+            && ShipRegistry.IsPhysicallyAboard(vessel, cargoA),
+            "cross-map membership and physical carriage follow each ship's ownership");
+        Check(host.Layers.All(map => !ShipRegistry.MissingPrimaryConsoleTargets(map).Any())
+            && host.Layers.All(map => SubstructureOwnership.For(map).OwnerAt(unassigned) == 0),
+            "a primary on one layer covers its whole identity and zero remains unassigned");
+        float mass = ShipPhysics.GetReport(host).mass;
+        Check(Math.Abs(mass - (3 * ShipPhysics.MassPerDeckCell + 4 * ShipPhysics.MassPerBuilding)) < .001f,
+            "derived foundations add no duplicate mass and every real building contributes once");
+        Check(!SubstructureOwnership.For(second).CanReassign(unassigned, first.shipId).Accepted
+            && SubstructureOwnership.For(main).Reassign(new[] { unassigned }, first.shipId) == 1
+            && host.Layers.All(map => SubstructureOwnership.For(map).OwnerAt(unassigned) == first.shipId),
+            "only primary-map edits publish ownership to all existing layers");
+        var backup = new CompDeltaVPilotConsole { shipId = first.shipId, isMain = false };
+        AddTestBuilding(third, Faction.OfPlayer, 89223, ThingDefOf.PilotConsole, backup);
+        var messages = new Harmony("DeltaV.Tests.LayerOwnershipMessages");
+        messages.Patch(AccessTools.Method(typeof(Messages), nameof(Messages.Message),
+            new[] { typeof(string), typeof(MessageTypeDef), typeof(bool) }),
+            prefix: new HarmonyMethod(typeof(Program), nameof(IgnoreMaterializationMessage)));
+        try
+        {
+            backup.MakeMainConsole();
+            Check(backup.isMain && !first.isMain && backup.Vessel == vessel && vessel.Map == main
+                && host.Layers.All(map => ShipRegistry.MainConsoleForOwner(map, first.shipId) == backup)
+                && !SubstructureOwnership.For(main).CanReassign(a, next.shipId).Accepted,
+                "a secondary primary retains one vessel, canonical primary map and main-map edit protection");
+            first.MakeMainConsole();
+            Check(first.Vessel == vessel && structure == vessel.StructuralState && vessel.Contains(cargoA),
+                "cross-layer primary handoff preserves the ship's existing runtime state");
+        }
+        finally { messages.UnpatchAll(messages.Id); }
+        var roof = TestMap(89204);
+        host.SetRoofMap(roof);
+        Check(host.Layers[1] == second && host.RoofMap == roof && host.Layers.Count == 4,
+            "the optional roof is an explicit role independent of list position");
+        var saved = RoundTripLayerOwner(host);
+        Check(saved.Layers.SequenceEqual(host.Layers) && saved.map == main && saved.RoofMap == roof,
+            "save references preserve all layers, primary order and the separately assigned roof");
+        host.SetRoofMap(null);
+        host.RemoveLayer(second);
+        Check(host.map == main && host.Layers.SequenceEqual(new[] { main, third })
+            && structure == vessel.StructuralState && structure.Part(second) == null
+            && !structure.Buildings.Contains(cargoA) && universe.FrameOf(second) == null,
+            "removing a layer releases only its memberships and keeps the primary role and ship instance");
+        SetFixtureFoundation(main, unassigned, null, 0);
+        Check(SubstructureOwnership.HasFoundation(second, unassigned)
+            && !SubstructureOwnership.HasFoundation(third, unassigned),
+            "removed layers unsubscribe while retained layers keep following the primary terrain");
+        var other = FleetMap(universe, 89205);
+        bool rejected = false;
+        try { other.AddLayer(third); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && universe.FrameOf(third) == host, "one map cannot join two containers");
+        var duplicate = AddTestConsole(other.map, Faction.OfPlayer, 89231);
+        duplicate.shipId = first.shipId;
+        rejected = false;
+        try { universe.ShipStructure.NotifyConsole(duplicate); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && ShipRegistry.ShipByOwner(first.shipId).console == first,
+            "duplicate ship IDs in different containers are rejected without replacing the real vessel");
+        next.MakeBackupConsole();
+        Check(ShipRegistry.MissingPrimaryConsoleTargets(third).Contains(cargoB),
+            "a real missing primary still warns on an additional layer");
+        universe.UnregisterObject(host);
+        Check(universe.FrameOf(main) == null && universe.FrameOf(third) == null
+            && structure.Map == null && !structure.Maps.Any(),
+            "container removal releases every registered layer and the shared runtime index");
     }
 
     // The 1.6 Unity inverse is a native call. These drawing fixtures use translation-only
@@ -185,6 +298,9 @@ internal static partial class Program
         var roof = TestMap(88910);
         host.SetRoofMap(roof);
         other.SetRoofMap(TestMap(88911));
+        // Rendering deliberately keeps empty layers alive; lifecycle has its own scenarios.
+        universe.ShipLayers.Forget(roof);
+        universe.ShipLayers.Forget(other.RoofMap);
         var overlap = new IntVec3(1, 0, 3);
         int index = host.map.cellIndices.CellToIndex(overlap);
         var visible = host.map.terrainGrid.topGrid[0];
@@ -538,6 +654,7 @@ internal static partial class Program
 
     static void CheckShipMapLayerRetirement(UniverseManager universe)
     {
+        using var terrain = new EngagementFixturePatch(editTerrain: true);
         var fallback = FleetMap(universe, 88101);
         var carrier = FleetMap(universe, 88102);
         Map main = carrier.map, roof = TestMap(88103);

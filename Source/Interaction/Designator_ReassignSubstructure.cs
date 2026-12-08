@@ -15,6 +15,7 @@ namespace DeltaV
     public class Designator_ReassignSubstructure : Designator_Cells
     {
         private int targetOwnerId = SubstructureOwnership.Unassigned;
+        private Map selectedMap;
 
         /// <summary>
         /// 区域/计划类格子选择机制（存储区同款 Default2D 样式组：填充矩形/椭圆/线，
@@ -46,6 +47,8 @@ namespace DeltaV
                 return;
             }
             base.ProcessInput(ev);
+            selectedMap = Find.CurrentMap;
+            targetOwnerId = SubstructureOwnership.Unassigned;
             OpenOwnerChooser(universe, ownership);
         }
 
@@ -56,14 +59,14 @@ namespace DeltaV
         public override bool CanRemainSelected()
         {
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
-            return OwnershipOnCurrentMap(universe) != null;
+            return Find.CurrentMap == selectedMap && OwnershipOnCurrentMap(universe) != null;
         }
 
         public override AcceptanceReport CanDesignateCell(IntVec3 c)
         {
             UniverseManager universe = Current.Game?.GetComponent<UniverseManager>();
             SubstructureOwnership ownership = OwnershipOnCurrentMap(universe);
-            if (ownership == null)
+            if (ownership == null || Find.CurrentMap != selectedMap)
             {
                 return false;
             }
@@ -223,7 +226,7 @@ namespace DeltaV
         private static SubstructureOwnership OwnershipOnCurrentMap(UniverseManager universe)
         {
             Map map = Find.CurrentMap;
-            if (universe?.FrameOf(map) == null)
+            if (universe?.FrameOf(map) is not { } owner || owner.map != map)
             {
                 return null;
             }
@@ -255,6 +258,7 @@ namespace DeltaV
 
         private void SelectTarget(int ownerId)
         {
+            if (Find.CurrentMap != selectedMap) { Find.DesignatorManager.Deselect(); return; }
             targetOwnerId = ownerId;
             Messages.Message(
                 "DeltaV_ReassignSelected".Translate(

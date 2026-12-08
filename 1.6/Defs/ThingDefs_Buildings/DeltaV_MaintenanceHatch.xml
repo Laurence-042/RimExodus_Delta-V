@@ -24,7 +24,7 @@
     <graphicData>
       <texPath>Things/Building/MaintenanceHatch/Ladder</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(1,1)</drawSize>
+      <drawSize>(0.63768,1)</drawSize>
     </graphicData>
     <building><isEdifice>true</isEdifice><ai_chillDestination>false</ai_chillDestination></building>
     <placeWorkers><li>DeltaV.PlaceWorker_MaintenanceHatch</li></placeWorkers>
@@ -50,7 +50,7 @@
     <graphicData>
       <texPath>Things/Building/MaintenanceHatch/Hatch</texPath>
       <graphicClass>Graphic_Single</graphicClass>
-      <drawSize>(1,1)</drawSize>
+      <drawSize>(0.97994,1)</drawSize>
     </graphicData>
   </ThingDef>
 </Defs>

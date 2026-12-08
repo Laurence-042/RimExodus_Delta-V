@@ -96,6 +96,45 @@ internal static partial class Program
 
     static void CheckStrategicGravshipAdapter(UniverseManager universe)
     {
+        using var terrain = new EngagementFixturePatch(editTerrain: true);
+        TerrainDefOf.Space ??= (TerrainDef)Raw(typeof(TerrainDef));
+        FactionDefOf.PlayerColony ??= new FactionDef { pawnsPlural = "colonists", pawnSingular = "colonist" };
+        ColoredText.ResetStaticData();
+        var carrier = FleetMap(universe, 49808);
+        var roof = TestMap(49809);
+        var engine = (Building_GravEngine)AddTestBuilding(carrier.map, null, 49810,
+            TestBuildingDef("roof_warning_engine"), new CompPilotConsole(),
+            (Building_GravEngine)Raw(typeof(Building_GravEngine)));
+        TaggedString[] existing = { "existing heat warning", "existing oxygen warning" };
+        try
+        {
+            Check(Patch_GravshipConfirmation_RoofCargo.Postfix(existing, engine).SequenceEqual(existing)
+                && carrier.RoofMap == null,
+                "takeoff without a roof preserves existing warnings and does not create a roof");
+            carrier.SetRoofMap(roof);
+            var warnings = Patch_GravshipConfirmation_RoofCargo.Postfix(existing, engine).ToArray();
+            Check(warnings.Length == existing.Length + 1
+                && warnings.Take(existing.Length).SequenceEqual(existing)
+                && warnings.Last().ToString().Contains("DeltaV_GravshipRoofCargoWarning".Translate().ToString()),
+                "an existing roof adds one cargo-loss warning after the original takeoff warnings");
+            Check(Patch_GravshipConfirmation_RoofCargo.Postfix(Array.Empty<TaggedString>(), engine).Count() == 1
+                && Patch_GravshipConfirmation_RoofCargo.Postfix(existing, null).SequenceEqual(existing),
+                "roof warning also creates a confirmation when vanilla has no warnings; non-gravship settlement is unchanged");
+            carrier.SetRoofMap(null);
+            Check(Patch_GravshipConfirmation_RoofCargo.Postfix(existing, engine).SequenceEqual(existing),
+                "reclaimed roof removes the takeoff warning without a cached decision");
+            Check(AccessTools.Method(typeof(SettlementProximityGoodwillUtility), "GetConfirmationDescriptions",
+                new[] { typeof(PlanetTile), typeof(Building_GravEngine) }) != null,
+                "roof warning targets the common confirmation list used for surface and orbit destinations");
+        }
+        finally
+        {
+            carrier.SetRoofMap(null);
+            universe.UnregisterObject(carrier);
+            Find.Maps.Remove(carrier.map);
+            Find.Maps.Remove(roof);
+        }
+
         Check(AccessTools.Field(typeof(ShipFlightTransitionService), "ControllerMapHasGravAnchor") == null,
             "the strategic adapter never overwrites vanilla's captured grav-anchor decision");
         MethodInfo takeoffPostfix = AccessTools.Method(

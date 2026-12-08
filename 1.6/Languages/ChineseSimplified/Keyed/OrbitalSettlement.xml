@@ -15,4 +15,5 @@
   <DeltaV_DeleteOrbitalSiteEmergencyDesc>永久删除这个轨道地点及其全部内容。此功能仅用于第三方 Mod 在地图上持续刷新事件、且归档重置倒计时未能解决问题时应急处理；正常情况下不应使用。</DeltaV_DeleteOrbitalSiteEmergencyDesc>
   <DeltaV_DeleteOrbitalSiteEmergencyConfirm>永久删除 {0}？这个操作无法撤销，会删除地图及其全部内容。该入口是为第三方 Mod 持续刷新事件、归档重置失效时准备的兼容性妥协，正常情况下不应使用。</DeltaV_DeleteOrbitalSiteEmergencyConfirm>
   <DeltaV_GravAnchorBlocksFlight>这艘飞船装有逆重锚，拆除逆重锚后才能飞行。</DeltaV_GravAnchorBlocksFlight>
+  <DeltaV_GravshipRoofCargoWarning>舰顶上的结构缺乏固定，会在逆重飞行时全部丢失。请确认舰顶没有重要人员或物品。</DeltaV_GravshipRoofCargoWarning>
 </LanguageData>
