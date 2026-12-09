@@ -21,11 +21,74 @@ internal static class Program
             RegressionCaseRunner.Run("Topology", new() {
                 ["exhaustive"] = Exhaustive, ["rectangles"] = RandomRectangles, ["large-maps"] = LargeMaps,
                 ["lifetimes"] = Lifetimes, ["membership"] = Membership, ["work"] = PerformanceWork,
-                ["placement"] = PrefabPlacement, ["batch"] = MixedAdditionBatch
+                ["placement"] = PrefabPlacement, ["batch"] = MixedAdditionBatch,
+                ["bounded-split"] = BoundedSplits
             });
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+    }
+
+    private static void BoundedSplits()
+    {
+        // Both side neighbours enter the same 805-cell U. Counting truncated
+        // probes as distinct components incorrectly reports two splits here.
+        Exercise(5, 404, (x, y) => (x == 1 || x == 3) && y >= 1 && y <= 402
+            || x == 2 && (y == 0 || y == 1 || y == 402), 2, 1, 1, 402, 805);
+        Exercise(38, 34, (x, y) => x >= 1 && x <= 31 && y >= 1 && y <= 31
+            || y == 15 && x >= 32 && x <= 35, 32, 15, 1, 1, 961);
+        Exercise(44, 23, (x, y) => y >= 1 && y <= 20 && (x >= 1 && x <= 20 || x >= 22 && x <= 41)
+            || x == 21 && y == 10, 21, 10, -1, -1, 0);
+        Console.WriteLine($"Bounded probes: single large component, repeated large entry and full fallback passed; {checks} checks");
+
+        void Exercise(int width, int height, Func<int, int, bool> present, int cutX, int cutY,
+            int retainedX, int retainedY, int retainedSize)
+        {
+            var core = new GridTopology(width, height, Conn.Fg4Bg8);
+            bool[] mask = new bool[width * height];
+            var cells = new List<int>();
+            for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
+                if (mask[y * width + x] = present(x, y)) cells.Add((y + 1) * core.Size + x + 1);
+            core.AddBatch(cells);
+            int root = retainedX < 0 ? 0 : core.ForegroundRoot(retainedX, retainedY);
+            var fg = (UnionFind)typeof(GridTopology).GetField("_fg", Fields).GetValue(core);
+            for (int cycle = 0; cycle < 12; cycle++)
+            {
+                core.Remove(cutX, cutY); mask[cutY * width + cutX] = false;
+                VerifyCore();
+                Check(core.ComponentCount == 2, "bridge removal produces exactly two components");
+                if (retainedX >= 0) Check(core.ForegroundRoot(retainedX, retainedY) == root
+                    && fg.Size[root] == retainedSize, "large component retains its root and exact size");
+                core.Add(cutX, cutY); mask[cutY * width + cutX] = true;
+                VerifyCore();
+            }
+
+            void VerifyCore()
+            {
+                int[] labels = Analyze(mask, width, height, false, out int count);
+                var byLabel = new Dictionary<int, int>();
+                var byRoot = new Dictionary<int, int>();
+                var sizes = new Dictionary<int, int>();
+                for (int i = 0; i < mask.Length; i++)
+                {
+                    int actual = core.ForegroundRoot(i % width, i / width);
+                    if (!mask[i]) { Check(actual == 0, "removed cells have no foreground root"); continue; }
+                    Check(actual != 0 && (!byLabel.TryGetValue(labels[i], out int seen) || seen == actual)
+                        && (!byRoot.TryGetValue(actual, out int label) || label == labels[i]), "full BFS partition agrees with roots");
+                    byLabel[labels[i]] = actual; byRoot[actual] = labels[i];
+                    sizes[actual] = sizes.GetValueOrDefault(actual) + 1;
+                }
+                Check(count == core.ComponentCount, "component count agrees with full BFS");
+                foreach (var pair in sizes) Check(fg.Size[pair.Key] == pair.Value, "union sizes remain exact across remove/reinsert");
+                bool[] background = new bool[(width + 2) * (height + 2)];
+                for (int y = 0; y < height + 2; y++) for (int x = 0; x < width + 2; x++)
+                    background[y * (width + 2) + x] = x == 0 || y == 0 || x == width + 1 || y == height + 1
+                        || !mask[(y - 1) * width + x - 1];
+                Analyze(background, width + 2, height + 2, true, out int backgrounds);
+                Check(core.HoleCount == backgrounds - 1 && core.CornerSum / 4 == count - core.HoleCount,
+                    "background holes and Euler count agree with independent BFS");
+            }
+        }
     }
 
     private static void PrefabPlacement()

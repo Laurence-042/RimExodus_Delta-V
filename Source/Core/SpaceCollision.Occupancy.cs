@@ -12,7 +12,7 @@ namespace DeltaV
             private const int BlockSize = 8;
             private const int BlockShift = 3;
             private const int BlockMask = BlockSize - 1;
-            private ulong[] occupancy;
+            private ulong[] occupancy, boundary;
             private int[] columns, rows;
             private int blocksWide;
             private int occupiedCount;
@@ -26,12 +26,14 @@ namespace DeltaV
                     rows = new int[map.Size.z];
                     blocksWide = (columns.Length + BlockMask) >> BlockShift;
                     occupancy = new ulong[blocksWide * ((rows.Length + BlockMask) >> BlockShift)];
+                    boundary = new ulong[occupancy.Length];
                 }
                 else
                 {
                     Array.Clear(columns, 0, columns.Length);
                     Array.Clear(rows, 0, rows.Length);
                     Array.Clear(occupancy, 0, occupancy.Length);
+                    Array.Clear(boundary, 0, boundary.Length);
                 }
                 occupiedCount = 0;
             }
@@ -74,10 +76,41 @@ namespace DeltaV
                         SetCell(map, cell, kind, building);
                     }
                 }
+                // Refresh neighbours only after every affected block has its final
+                // contents. Eligibility can change without changing occupancy.
+                foreach (int block in dirtyBlocks)
+                {
+                    int x0 = (block % blocksWide) << BlockShift;
+                    int z0 = (block / blocksWide) << BlockShift;
+                    for (int z = Math.Max(0, z0 - 1); z < Math.Min(z0 + BlockSize + 1, rows.Length); z++)
+                    for (int x = Math.Max(0, x0 - 1); x < Math.Min(x0 + BlockSize + 1, columns.Length); x++)
+                        UpdateBoundaryCell(map, new IntVec3(x, 0, z));
+                }
                 dirtyBlocks.Clear();
             }
 
-            internal IEnumerable<IntVec3> OccupiedCells(CellRect? window = null)
+            internal void RebuildBoundary(Map map)
+            {
+                foreach (IntVec3 cell in OccupiedCells()) UpdateBoundaryCell(map, cell);
+            }
+
+            private void UpdateBoundaryCell(Map map, IntVec3 cell)
+            {
+                bool exposed = HullContactCell(map, this, cell, out _)
+                    && (!HullContactCell(map, this, cell + IntVec3.East, out _)
+                        || !HullContactCell(map, this, cell + IntVec3.West, out _)
+                        || !HullContactCell(map, this, cell + IntVec3.North, out _)
+                        || !HullContactCell(map, this, cell + IntVec3.South, out _));
+                int block = BlockOf(cell);
+                ulong bit = 1UL << (((cell.z & BlockMask) << BlockShift) | (cell.x & BlockMask));
+                if (exposed) boundary[block] |= bit;
+                else boundary[block] &= ~bit;
+            }
+
+            internal IEnumerable<IntVec3> OccupiedCells(CellRect? window = null) => Cells(occupancy, window);
+            internal IEnumerable<IntVec3> BoundaryCells(CellRect? window = null) => Cells(boundary, window);
+
+            private IEnumerable<IntVec3> Cells(ulong[] source, CellRect? window)
             {
                 int minX = Math.Max(0, window?.minX ?? 0);
                 int minZ = Math.Max(0, window?.minZ ?? 0);
@@ -87,7 +120,7 @@ namespace DeltaV
                 for (int bz = minZ >> BlockShift; bz <= maxZ >> BlockShift; bz++)
                 for (int bx = minX >> BlockShift; bx <= maxX >> BlockShift; bx++)
                 {
-                    ulong bits = occupancy[bz * blocksWide + bx];
+                    ulong bits = source[bz * blocksWide + bx];
                     if (bits == 0) continue;
                     int x0 = bx << BlockShift;
                     for (int z = bz << BlockShift; bits != 0 && z <= maxZ; z++, bits >>= BlockSize)

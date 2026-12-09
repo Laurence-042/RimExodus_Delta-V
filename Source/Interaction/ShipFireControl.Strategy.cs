@@ -66,6 +66,7 @@ namespace DeltaV
             if (value.SystemId != 0 && combat.orderedParts.Count < 16)
                 combat.orderedParts.Add(new ShipCombatOrder(value));
             nextAutomaticAssignmentTick = 0;
+            universe.Controls.ExistingFor(ship)?.AutoManeuver.InvalidateHullAvoidance();
         }
 
         internal void CancelCommands()
@@ -75,6 +76,7 @@ namespace DeltaV
             ship.Combat.orderedTarget = null;
             ship.Combat.orderedParts.Clear();
             nextAutomaticAssignmentTick = 0;
+            universe.Controls.ExistingFor(ship)?.AutoManeuver.InvalidateHullAvoidance();
         }
 
         private bool TryQueuedPart(ShipBase ship, SpaceObject own, out CombatTarget queued)
@@ -92,7 +94,8 @@ namespace DeltaV
         internal static bool Armed(ShipBase ship) => ship.HasCombatWeapon;
 
         private bool TargetAllowed(ShipBase ship, ShipBase enemy, CombatStrategyRule rule)
-            => universe.Controls.ActiveSourceFor(ship) == ShipControlSource.Npc
+            => ship.Combat.orderedTarget?.Target.Ship == enemy.Identity
+                || universe.Controls.ActiveSourceFor(ship) == ShipControlSource.Npc
                 || rule.includeDisarmed || Armed(enemy);
 
         private bool TargetAllowed(ShipBase ship, ShipBase enemy, CombatStrategyContext context)
@@ -115,6 +118,11 @@ namespace DeltaV
             }
             ship.Combat.orderedTarget = null;
             var strategy = Strategy(ship);
+            if (strategy.UsesThreatTarget)
+            {
+                DecideThreatTarget(ship, own, strategy);
+                return;
+            }
             long candidateStart = universe.Performance.Start();
             var candidates = universe.objects.SelectMany(c => Candidates(ship, own, c))
                 .Where(member => ship.FleetCommand?.members?.Count > 0 || ship.CanAutoAttack(member))
@@ -182,6 +190,37 @@ namespace DeltaV
         }
 
         private static float HullHealth(ShipBase member) => member.StructuralState.HullHealth;
+
+        private void DecideThreatTarget(ShipBase ship, SpaceObject own, CombatStrategy strategy)
+        {
+            using var timing = universe.Performance.Measure(PerformanceStage.FireControlCandidates);
+            if (ship.Combat.initialHullHp <= 0 || ship.Combat.initialThrust <= 0) Facts(ship, own);
+            float best = float.NegativeInfinity, current = float.NegativeInfinity;
+            CombatTarget selected = default;
+            var field = universe.ThreatField;
+            float ownPower = Mathf.Max(1, field.Read(ship).power);
+            var position = ShipRegistry.ShipPose(ship).position;
+            foreach (var member in ShipRegistry.AllLiveShips)
+            {
+                var frame = universe.FrameForShip(member);
+                if (!CandidateValid(ship, own, frame, member)
+                    || !(ship.FleetCommand?.members?.Count > 0) && !ship.CanAutoAttack(member)
+                    || !TargetAllowed(ship, member, strategy.DefaultTargetRule)) continue;
+                float distance = OrbitSphere.ArcCells(position, ShipRegistry.ShipPose(member).position);
+                float score = 100 / (10 + distance) + 2 * field.PowerAgainst(member, ship) / ownPower;
+                if (member.Identity == target.Ship) current = score;
+                if (score > best || score == best && CompareIdentity(member.Identity, selected.Ship) < 0)
+                { best = score; selected = CombatTarget.ForShip(member.Identity); }
+            }
+            int now = Find.TickManager.TicksGame;
+            if (selected != target && !float.IsNegativeInfinity(current)
+                && (now < targetSwitchTick || best < current + Mathf.Max(.05f, Mathf.Abs(current) * .2f))) return;
+            if (selected != target) targetSwitchTick = now + 120;
+            targetObserved = true; target = selected;
+            ship.Combat.lastTargetReason = selected.TryResolve(universe, out var chosen)
+                ? "DeltaV_ThreatTarget".Translate(chosen.Ship.Label, best.ToString("0.0"))
+                : "DeltaV_CombatDecisionNoTarget".Translate();
+        }
 
         private float PrimaryFirepower(ShipBase ship, ShipBase enemy, float distance, CombatWeaponFilter filter)
         {

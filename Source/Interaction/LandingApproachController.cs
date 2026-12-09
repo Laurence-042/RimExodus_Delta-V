@@ -91,7 +91,7 @@ namespace DeltaV
             SpaceObject own = universe.FrameOf(target.Map);
             Gravship preview = GravshipInterop.BuildPreview(target);
             if (own == null || host?.map == null || preview == null) return null;
-            float relative = ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle);
+            float relative = ShipOrientation.SnapAngle(SpaceTransform.RelativeAngle(own.pose, host.pose));
             Rot4 rotation = ShipOrientation.PlacementRotation(Rot4.East, ShipOrientation.Rot4FromAngle(relative));
             Vector2 origin = SpaceTransform.UniverseToMapPoint(host, host.map, own.pose.position);
             Vector2 offset = SpaceTransform.ShipOriginFromPlacementRoot(target.Map, preview.originalPosition, IntVec3.Zero, rotation);
@@ -107,7 +107,7 @@ namespace DeltaV
             Gravship preview = GravshipInterop.BuildPreview(target);
             if (own == null || host?.map == null || preview == null || !landingRoot.InBounds(host.map))
                 return null;
-            float relative = ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle);
+            float relative = ShipOrientation.SnapAngle(SpaceTransform.RelativeAngle(own.pose, host.pose));
             Rot4 rotation = ShipOrientation.PlacementRotation(Rot4.East,
                 ShipOrientation.Rot4FromAngle(relative));
             return new DockingPlan(target, host, preview.originalPosition, landingRoot, rotation);
@@ -118,7 +118,7 @@ namespace DeltaV
             SpaceObject own = universe.FrameOf(target.Map);
             if (own == null || host?.map == null) return;
             var sync = new SyncTarget { hostId = host.objectId,
-                relativeAngle = ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle) };
+                relativeAngle = ShipOrientation.SnapAngle(SpaceTransform.RelativeAngle(own.pose, host.pose)) };
             if (!universe.Controls.SelectPlayerAutoTask(target.Vessel, PlayerAutoTaskKind.Sync, sync: sync)) return;
             string messageKey = host.HasGravityRegion ? "DeltaV_SyncStartedGravity" : "DeltaV_SyncStarted";
             Messages.Message(messageKey.Translate(host.label), MessageTypeDefOf.NeutralEvent, false);
@@ -146,7 +146,7 @@ namespace DeltaV
 
         internal static bool MatchesMotion(SpacePose own, SpacePose host, ShipBase ship = null)
             => InWindow(own, MatchingReference(own, host,
-                ShipOrientation.SnapAngle(own.angle - host.angle), ship), ship);
+                ShipOrientation.SnapAngle(SpaceTransform.RelativeAngle(own, host)), ship), ship);
 
         internal static SpacePose MatchingReference(SpacePose own, SpacePose host, float relativeAngle, ShipBase ship)
         {
@@ -163,14 +163,15 @@ namespace DeltaV
         /// </summary>
         internal static SpacePose ApplyMotionContract(SpacePose own, SpacePose desired, ShipBase ship)
         {
-            if (ship?.RequiresHeadingAlignment == false) desired.angle = own.angle;
+            if (ship?.RequiresHeadingAlignment == false)
+                desired.heading = OrbitSphere.Transport(own.Forward, own.direction, desired.direction);
             if (ship?.RequiresAngularVelocityMatch == false)
                 desired.angularVelocity = own.angularVelocity;
             return desired;
         }
 
         internal static bool InWindow(SpacePose own, SpacePose desired, ShipBase ship = null)
-            => (ship?.RequiresHeadingAlignment == false || Mathf.Abs(SpaceTransform.WrapAngle(own.angle - desired.angle)) <= HoldAngleWindow)
+            => (ship?.RequiresHeadingAlignment == false || Mathf.Abs(SpaceTransform.RelativeAngle(own, desired)) <= HoldAngleWindow)
                 && SpaceTransform.RelativeVelocity(own, desired).magnitude <= VelocityWindow
                 && (ship?.RequiresAngularVelocityMatch == false || Mathf.Abs(own.angularVelocity - desired.angularVelocity) <= AngularVelocityWindow);
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using RimWorld;
 using RimWorld.Planet;
@@ -19,21 +20,88 @@ namespace DeltaV
     /// - 角度约定沿用阶段1（写入 doc/阶段1-双船原型.md，改动必须同步文档）：
     ///   2D 旋转公式 u.x = p.x·cosθ − p.z·sinθ，u.z = p.x·sinθ + p.z·cosθ；
     ///   与 Unity 的对应关系 Quaternion.Euler(0, −θ·Rad2Deg, 0)。
-    ///   ShellRenderer 的显示矩阵必须通过本类的 FocusedMeshRotation 取得，保证一致。
+    ///   地图显示与拾取使用 PairTransform；球面方向 API 只表达球壳地址。
     ///
     /// 本类保持无状态：所有方法显式传入 SpaceObject / Map / 方向，不读取全局当前聚焦状态。
     /// </summary>
     public static class SpaceTransform
     {
+        // Ephemeral double frame in universe cells. No absolute float world positions.
+        internal readonly struct Frame
+        {
+            internal readonly OrbitSphere.Direction up, x, y;
+            internal Frame(SpacePose pose)
+            {
+                up = pose.direction;
+                x = pose.Forward;
+                y = OrbitSphere.Direction.Cross(x, up);
+            }
+            internal OrbitSphere.Direction Vector(Vector2 local) => x * local.x + y * local.y;
+            internal Vector2 Project(OrbitSphere.Direction vector) => new Vector2(
+                (float)OrbitSphere.Direction.Dot(vector, x), (float)OrbitSphere.Direction.Dot(vector, y));
+            internal OrbitSphere.Direction Point(Vector2 local) => up * OrbitSphere.CellsPerRadian + Vector(local);
+        }
+
+        // Source plane projected into destination plane. Its inverse, rather than
+        // the reverse projection, is the picking transform when curvature compresses a shell.
+        internal readonly struct PairTransform
+        {
+            internal readonly double xx, xy, yx, yy, tx, ty, facing;
+            internal PairTransform(SpacePose source, SpacePose destination)
+            {
+                var a = new Frame(source); var b = new Frame(destination);
+                var delta = (a.up - b.up) * OrbitSphere.CellsPerRadian;
+                xx = OrbitSphere.Direction.Dot(a.x, b.x); xy = OrbitSphere.Direction.Dot(a.y, b.x);
+                yx = OrbitSphere.Direction.Dot(a.x, b.y); yy = OrbitSphere.Direction.Dot(a.y, b.y);
+                tx = OrbitSphere.Direction.Dot(delta, b.x); ty = OrbitSphere.Direction.Dot(delta, b.y);
+                facing = OrbitSphere.Direction.Dot(a.up, b.up);
+                if (source.direction.Equals(destination.direction) && source.heading.Equals(destination.heading))
+                { xx = yy = 1d; xy = yx = tx = ty = 0d; }
+            }
+            internal bool Valid => facing > 1e-8d && Math.Abs(xx * yy - xy * yx) > 1e-8d;
+            internal Vector2 Apply(Vector2 point) => new Vector2(
+                (float)(tx + xx * point.x + xy * point.y), (float)(ty + yx * point.x + yy * point.y));
+            internal Matrix4x4 Matrix(Vector3 translation)
+            {
+                var matrix = Matrix4x4.identity;
+                matrix.m00 = (float)xx; matrix.m02 = (float)xy;
+                matrix.m20 = (float)yx; matrix.m22 = (float)yy;
+                matrix.m03 = translation.x; matrix.m13 = translation.y; matrix.m23 = translation.z;
+                return matrix;
+            }
+            internal bool TryInverse(Vector2 point, out Vector2 local)
+            {
+                local = default;
+                if (!Valid) return false;
+                double determinant = xx * yy - xy * yx;
+                double x = point.x - tx, y = point.y - ty;
+                local = new Vector2((float)((yy * x - xy * y) / determinant),
+                    (float)((xx * y - yx * x) / determinant));
+                return float.IsFinite(local.x) && float.IsFinite(local.y);
+            }
+        }
+
+        internal static float RelativeAngle(SpacePose source, SpacePose destination)
+        {
+            var forward = OrbitSphere.Transport(source.Forward, source.direction, destination.direction);
+            var frame = new Frame(destination);
+            return (float)Math.Atan2(OrbitSphere.Direction.Dot(forward, frame.y),
+                OrbitSphere.Direction.Dot(forward, frame.x));
+        }
+
+        // east x north = -normal: positive local yaw has a negative world normal axis.
+        private static OrbitSphere.Direction WorldAngularVelocity(SpacePose pose) =>
+            OrbitSphere.Direction.Cross(pose.direction, pose.motion) * (1d / OrbitSphere.CellsPerRadian)
+                - pose.direction * pose.spin;
+
         // Positional capture correction, not another force or velocity integrator.
         internal static SpacePose LerpPose(SpacePose current, SpacePose target, float fraction)
         {
             float t = Mathf.Clamp01(fraction);
             if (t == 0f) return current;
-            Vector3 from = current.position;
-            current.direction = OrbitSphere.Move(current.direction, OrbitSphere.Offset(current.direction, target.direction) * t);
-            current.velocity = TransportTangent(current.velocity, from, current.position);
-            current.angle = WrapAngle(current.angle + WrapAngle(target.angle - current.angle) * t);
+            float turn = RelativeAngle(target, current);
+            current.MoveTo(OrbitSphere.Move(current.direction, OrbitSphere.Offset(current.direction, target.direction) * t));
+            current.RotateHeading(turn * t);
             return current;
         }
         // ---------- 2D 核心 ----------
@@ -64,11 +132,13 @@ namespace DeltaV
 
         /// <summary>漂移同步只匹配容器线速度和网格方向，不建立位置锚，也不附加 ω×offset。</summary>
         internal static SpacePose MatchingDriftPose(Vector3 position, SpacePose host, float relativeAngle)
-            => new SpacePose(position, WrapAngle(host.angle + relativeAngle))
-            {
-                velocity = TransportVelocity(host, position),
-                angularVelocity = host.angularVelocity
-            };
+        {
+            var result = host;
+            result.MoveTo(new OrbitSphere.Direction(position));
+            result.RotateHeading(relativeAngle);
+            result.velocity = TransportVelocity(host, position);
+            return result;
+        }
 
         // 阶段1 约定：ship local 原点 = 地图几何中心 (Size.x/2, Size.z/2)，连续坐标。
 
@@ -152,15 +222,13 @@ namespace DeltaV
         /// 自动驾驶相对速度/宿主前馈、对接完成的宿主速度继承共用本入口，不得各写一份
         /// 基变换点乘（2026-09-21 去重收口，不变量 #21）。</summary>
         public static Vector2 TransportVelocity(SpacePose pose, Vector3 frameDirection)
-            => TransportTangent(pose.velocity, pose.position, frameDirection);
+            => OrbitSphere.Components(new OrbitSphere.Direction(frameDirection), pose.motion);
 
         /// <summary>速度、冲量等切向量共用同一换基，调用方不得自行重建球面基。</summary>
         public static Vector2 TransportTangent(Vector2 vector, Vector3 sourceDirection, Vector3 frameDirection)
         {
-            OrbitSphere.Basis(sourceDirection, out Vector3 east, out Vector3 north);
-            Vector3 world = east * vector.x + north * vector.y;
-            OrbitSphere.Basis(frameDirection, out east, out north);
-            return new Vector2(Vector3.Dot(world, east), Vector3.Dot(world, north));
+            return OrbitSphere.Components(new OrbitSphere.Direction(frameDirection),
+                OrbitSphere.Tangent(new OrbitSphere.Direction(sourceDirection), vector));
         }
 
         /// <summary>从质心到共同作用点的力臂，表达在该作用点的切空间。</summary>
@@ -171,7 +239,7 @@ namespace DeltaV
         }
 
         /// <summary>
-        /// 刚体上 ship-local 点的真实位置导数。对同一 OrbitSphere.Move 求导，包含
+        /// 刚体上 ship-local 点的真实位置导数。对平面点归一化后的球壳地址求导，包含
         /// 锚点平移、角运动及移动切基变化；随动对接、船心与硬点制导共用。
         /// </summary>
         public static Vector2 VelocityAtLocalPoint(SpacePose pose, Vector2 localPoint, Vector3 pointDirection)
@@ -189,15 +257,17 @@ namespace DeltaV
         public static Vector2 VelocityAtMovingLocalPoint(SpacePose pose, Vector2 localPoint,
             Vector2 localVelocity, Vector3 pointDirection)
         {
-            if (pose.velocity.x == 0f && pose.velocity.y == 0f && pose.angularVelocity == 0f
+            if (pose.motion.LengthSquared == 0d && pose.angularVelocity == 0f
                 && localVelocity.x == 0f && localVelocity.y == 0f)
                 return Vector2.zero;
-            if (localPoint == Vector2.zero)
-                return TransportTangent(pose.velocity + Rotate(localVelocity, pose.angle), pose.position, pointDirection);
-            Vector2 rotatedOffset = Rotate(localPoint, pose.angle);
-            Vector2 offsetRate = pose.angularVelocity
-                * new Vector2(-rotatedOffset.y, rotatedOffset.x) + Rotate(localVelocity, pose.angle);
-            return OrbitSphere.MoveVelocity(pose.direction, pose.velocity, rotatedOffset, offsetRate, pointDirection);
+            var frame = new Frame(pose);
+            var point = frame.Point(localPoint);
+            double radius = OrbitSphere.CellsPerRadian;
+            var velocity = OrbitSphere.Direction.Cross(WorldAngularVelocity(pose), point) + frame.Vector(localVelocity);
+            var normal = point.Normalized;
+            velocity = (velocity - normal * OrbitSphere.Direction.Dot(normal, velocity))
+                * (radius / Math.Sqrt(point.LengthSquared));
+            return OrbitSphere.Components(new OrbitSphere.Direction(pointDirection), velocity);
         }
 
         /// <summary>反求锚点速度，使指定刚体点具有给定速度；不改位置或角速度。</summary>
@@ -226,36 +296,32 @@ namespace DeltaV
         public static SpacePose RigidPointPose(SpacePose hostPose, Vector2 hostLocalPoint,
             float localAngle)
         {
-            OrbitSphere.Direction direction = OrbitSphere.Move(hostPose.direction, Rotate(hostLocalPoint, hostPose.angle));
-            return new SpacePose
+            if (hostLocalPoint == Vector2.zero)
+            {
+                hostPose.RotateHeading(localAngle);
+                return hostPose;
+            }
+            var direction = new Frame(hostPose).Point(hostLocalPoint).Normalized;
+            var angular = WorldAngularVelocity(hostPose);
+            var result = new SpacePose
             {
                 direction = direction,
-                velocity = VelocityAtLocalPoint(hostPose, hostLocalPoint, direction.Vector),
-                angle = WrapAngle(hostPose.angle + localAngle),
-                angularVelocity = hostPose.angularVelocity
+                heading = OrbitSphere.Transport(hostPose.Forward, hostPose.direction, direction),
+                motion = OrbitSphere.Direction.Cross(angular, direction) * OrbitSphere.CellsPerRadian,
+                spin = -OrbitSphere.Direction.Dot(angular, direction)
             };
+            result.RotateHeading(localAngle);
+            return result;
         }
 
         /// <summary>已知双方局部对齐点与相对方向，反求本船容器帧的唯一目标位姿。</summary>
         internal static SpacePose AlignLocalPoint(SpacePose host, Vector2 hostPoint, Vector2 ownPoint, float relativeAngle)
         {
             if (ownPoint == Vector2.zero) return RigidPointPose(host, hostPoint, relativeAngle);
-            SpacePose target = RigidPointPose(host, hostPoint, 0f);
-            SpacePose own = RigidPointPose(host, hostPoint - Rotate(ownPoint, relativeAngle), relativeAngle);
-            // The planar inverse is only a starting estimate: the two origins have
-            // different sphere tangent bases. Correct against the actual displayed point.
-            for (int i = 0; i < 8; i++)
-            {
-                OrbitSphere.Direction point = OrbitSphere.Move(own.direction, Rotate(ownPoint, own.angle));
-                Vector2 error = OrbitSphere.Offset(point, target.direction);
-                if (error.sqrMagnitude < .000001f) break;
-                SpacePose translation = own;
-                translation.angularVelocity = 0f;
-                own.direction = OrbitSphere.Move(own.direction,
-                    OriginVelocityForPoint(translation, ownPoint, point.Vector, error));
-            }
-            own.velocity = OriginVelocityForPoint(own, ownPoint, target.position, target.velocity);
-            return own;
+            SpacePose target = RigidPointPose(host, hostPoint, relativeAngle);
+            // The inverse of tangent reanchoring with parallel transported axes is
+            // the opposite local offset. No iterative geographic chart correction.
+            return RigidPointPose(target, -ownPoint, 0f);
         }
 
         /// <summary>
@@ -325,7 +391,7 @@ namespace DeltaV
 
         public static Vector3 ShipLocalToUniverse(SpacePose pose, Vector2 shipPoint)
         {
-            return OrbitSphere.Move(pose.direction, Rotate(shipPoint, pose.angle)).Vector;
+            return new Frame(pose).Point(shipPoint).Normalized.Vector;
         }
 
         /// <summary>所属对象内部图的连续地图点 → 唯一球面轨道位置。</summary>
@@ -342,9 +408,11 @@ namespace DeltaV
         internal static Vector2 ShipDirectionToUniverseTangent(SpacePose pose, Vector2 localPoint, Vector2 direction)
         {
             if (direction.sqrMagnitude < 1e-8f) return Vector2.zero;
-            Vector3 from = ShipLocalToUniverse(pose, localPoint);
-            Vector3 to = ShipLocalToUniverse(pose, localPoint + direction.normalized);
-            Vector2 tangent = OrbitSphere.Offset(from, to);
+            var frame = new Frame(pose);
+            var normal = frame.Point(localPoint).Normalized;
+            var world = frame.Vector(direction);
+            world -= normal * OrbitSphere.Direction.Dot(world, normal);
+            Vector2 tangent = OrbitSphere.Components(normal, world);
             return tangent.sqrMagnitude > 1e-8f ? tangent.normalized : Vector2.zero;
         }
 
@@ -355,24 +423,36 @@ namespace DeltaV
 
         public static Vector2 UniverseTangentToMapDirection(SpaceObject owner, Map map, Vector3 point, Vector2 tangent)
         {
-            if (tangent.sqrMagnitude < 1e-8f) return Vector2.zero;
-            return (UniverseToMapPoint(owner, map, OrbitSphere.Move(point, tangent.normalized))
-                - UniverseToMapPoint(owner, map, point)).normalized;
+            return UniverseTangentToShipDirection(owner.pose, point, tangent);
         }
 
         internal static Vector2 UniverseTangentToShipDirection(SpacePose pose, Vector3 point, Vector2 tangent)
         {
             if (tangent.sqrMagnitude < 1e-8f) return Vector2.zero;
-            return (UniverseToShipLocal(pose, OrbitSphere.Move(point, tangent.normalized))
-                - UniverseToShipLocal(pose, point)).normalized;
+            var normal = new OrbitSphere.Direction(point).Normalized;
+            var world = OrbitSphere.Tangent(normal, tangent);
+            var frame = new Frame(pose);
+            double facing = OrbitSphere.Direction.Dot(normal, frame.up);
+            if (facing <= 1e-8d) return Vector2.zero;
+            return frame.Project(world - normal * (OrbitSphere.Direction.Dot(world, frame.up) / facing)).normalized;
         }
 
         internal static Vector2 UniverseToShipLocal(SpacePose pose, OrbitSphere.Direction universeDir)
-            => RotateInverse(OrbitSphere.Offset(pose.direction, universeDir), pose.angle);
+        {
+            var frame = new Frame(pose);
+            double facing = OrbitSphere.Direction.Dot(frame.up, universeDir);
+            if (facing <= 1e-8d) return new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+            // A direction API is a radial address: intersect its ray with this plane.
+            // Map-to-map hot paths use PairTransform and retain their actual flat points.
+            return frame.Project((universeDir - frame.up * facing) * (OrbitSphere.CellsPerRadian / facing));
+        }
 
         public static Vector2 UniverseToShipLocal(SpacePose pose, Vector3 universeDir)
         {
-            return RotateInverse(OrbitSphere.Offset(pose.position, universeDir), pose.angle);
+            // Preserve identity for an exact roundtrip of the public float view.
+            // Other sub-ULP positions require the double/pair APIs, never an epsilon snap.
+            if (universeDir.Equals(pose.position)) return Vector2.zero;
+            return UniverseToShipLocal(pose, new OrbitSphere.Direction(universeDir));
         }
 
         /// <summary>
@@ -418,6 +498,27 @@ namespace DeltaV
         public static Quaternion FocusedMeshRotation(SpaceObject focused, float universeAngle)
         {
             return Quaternion.Euler(0f, -UniverseAngleToFocused(focused, universeAngle) * Mathf.Rad2Deg, 0f);
+        }
+
+        internal static Quaternion FocusedMeshRotation(SpaceObject focused, SpacePose source)
+        {
+            var pair = new PairTransform(source, focused.pose);
+            return Quaternion.Euler(0f, -(float)Math.Atan2(pair.yx, pair.xx) * Mathf.Rad2Deg, 0f);
+        }
+
+        internal static Quaternion FocusedSpriteRotation(SpaceObject focused, SpacePose source)
+        {
+            source.RotateHeading(-Math.PI * .5d);
+            return FocusedMeshRotation(focused, source);
+        }
+
+        internal static Vector3 FocusedDrawPosition(SpaceObject focused, Map focusedMap,
+            SpacePose source, Vector2 localPoint, float altitude)
+        {
+            var pair = new PairTransform(source, focused.pose);
+            if (!pair.Valid) return new Vector3(float.PositiveInfinity, altitude, float.PositiveInfinity);
+            Vector2 point = ShipLocalToMap(focusedMap, pair.Apply(localPoint));
+            return new Vector3(point.x, altitude, point.y);
         }
 
         /// <summary>

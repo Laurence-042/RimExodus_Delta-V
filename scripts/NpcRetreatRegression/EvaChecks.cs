@@ -368,7 +368,8 @@ internal static partial class Program
         SpacePose contracted = LandingApproachController.ApplyMotionContract(own, selectedPoint, ship);
         Check(contracted.position == selectedPoint.position
             && contracted.velocity == selectedPoint.velocity
-            && contracted.angle == own.angle && contracted.angularVelocity == own.angularVelocity,
+            && Mathf.Abs(SpaceTransform.RelativeAngle(contracted, own)) < .000001f
+            && contracted.angularVelocity == own.angularVelocity,
             "EVA capture preserves a selected rigid point while ignoring target hull heading and spin");
         IHardDockingExecutor evaExecutor = ship.HardDockingExecutor;
         InterfaceMapping evaExecutorMap = typeof(CompEvaSuit).GetInterfaceMap(typeof(IHardDockingExecutor));
@@ -531,7 +532,8 @@ internal static partial class Program
         var solar = (EvaCutBuilding)Raw(typeof(EvaCutBuilding));
         solar.def = def;
         solar.HitPoints = 300;
-        ProbeSpawnCargo(solar, new IntVec3(4, 0, 4), map);
+        Set(typeof(Thing), solar, "positionInt", new IntVec3(4, 0, 4));
+        PlaceFixtureBuilding(solar, map);
         SubstructureOwnership.For(map).UpdateSpawnedBuilding(solar);
         var cell = new IntVec3(solar.OccupiedRect().minX, 0, 4);
         var deck = FixtureFoundation("evaSolarDeck");
@@ -586,7 +588,7 @@ internal static partial class Program
             int before = salvagePlacements;
             Pulse();
             Check(solar.HitPoints == 120 && salvagePlacements == before && SubstructureOwnership.HasFoundation(map, cell),
-                "sun-facing panel takes the confirmed deck hit despite rejecting direct cover");
+                $"sun-facing panel takes the confirmed deck hit despite rejecting direct cover (HP={solar.HitPoints}, returns={salvagePlacements - before}, foundation={SubstructureOwnership.HasFoundation(map, cell)})");
             Pulse();
             Call(universe, "RunFrameActions");
             var returnObject = universe.Scatter.Candidates.Single(cargo => cargo.Payload.Entity.def == steel);

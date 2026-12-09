@@ -74,12 +74,21 @@ namespace DeltaV
             if (next != null && t >= duration)
             { next.Sample(t - duration, out position, out velocity, out angle, out omega); return; }
             Vector2 offset = Offset(t);
-            position = OrbitSphere.Move(start.position, offset);
+            var direction = OrbitSphere.Move(start.direction, offset);
+            position = direction.Vector;
             velocity = OrbitSphere.MoveVelocity(start.direction, Vector2.zero, offset, Tangent(t), position);
             // Keep the initial angular motion continuous while settling the hull.
             float decay = Mathf.Max(.0001f, angularDecay);
             omega = start.angularVelocity * Mathf.Exp(-decay * t);
-            angle = SpaceTransform.WrapAngle(start.angle + start.angularVelocity * (1f - Mathf.Exp(-decay * t)) / decay);
+            var orientation = start;
+            orientation.MoveTo(direction);
+            orientation.RotateHeading(start.angularVelocity * (1f - Mathf.Exp(-decay * t)) / decay);
+            angle = orientation.angle;
+            // Minimal transport from a fixed start also rotates about the moving
+            // normal on a curved path; include that geometric spin in the reference.
+            omega += (float)(OrbitSphere.Direction.Dot(OrbitSphere.Direction.Cross(start.direction, direction),
+                OrbitSphere.Tangent(direction, velocity)) / (OrbitSphere.CellsPerRadian
+                    * (1d + OrbitSphere.Direction.Dot(start.direction, direction))));
         }
 
         internal bool Feasible(DriveInfo drive)

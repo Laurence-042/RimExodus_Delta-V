@@ -160,8 +160,6 @@ namespace DeltaV
                 if (IsScattered) yield break;
                 var structure = ShipStructureIndex.Read(interior);
                 if (structure == null) yield break;
-                var occupied = new HashSet<IntVec3>(SubstructureOwnership.CellsOnMap(interior));
-                occupied.UnionWith(structure.OccupiedBuildingCells);
                 var custom = new HashSet<IntVec3>();
                 foreach (ShipBase ship in Ships)
                 {
@@ -169,8 +167,7 @@ namespace DeltaV
                     foreach (SpaceCollisionCell cell in ship.CollisionCells)
                         if (cell.cell.InBounds(interior) && custom.Add(cell.cell)) yield return cell;
                 }
-                occupied.ExceptWith(custom);
-                foreach (SpaceCollisionCell cell in SpaceStructureRules.CollisionCells(interior, occupied))
+                foreach (SpaceCollisionCell cell in SpaceStructureRules.MapCollisionCells(interior, structure, custom))
                     yield return cell;
             }
         }

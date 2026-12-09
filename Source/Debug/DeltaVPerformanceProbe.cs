@@ -31,7 +31,7 @@ namespace DeltaV
         NpcTactics, NpcThrustLog, NpcArchive, NpcCleanup,
         CombatFacts, CombatFactsHull, CombatFactsHullBaseline, CombatFactsThrust, CombatFactsShield, CombatFactsWeapons,
         StructureBootstrap, StructureCommit, StructureTopologyUpdate, StructureTopologySplit, StructureTopologyReclaim,
-        PrefabPlacement,
+        PrefabPlacement, ThreatFieldUpdate, ThreatFieldQuery,
         Count
     }
 
@@ -59,6 +59,7 @@ namespace DeltaV
         private static readonly PerformanceStage[] TickDetail =
         {
             PerformanceStage.CombatPlan, PerformanceStage.CombatRule, PerformanceStage.CombatReposition,
+            PerformanceStage.ThreatFieldUpdate, PerformanceStage.ThreatFieldQuery,
             PerformanceStage.EngagementObservation, PerformanceStage.EngagementScore,
             PerformanceStage.CombatPartSelection, PerformanceStage.EngagementDamage,
             PerformanceStage.EngagementCoverBuild, PerformanceStage.EngagementWeaponTable,

@@ -105,7 +105,7 @@ internal static partial class Program
                 var normal=new Vector2(.6f,.8f); var tangent=(Vector2)Call(view,"DirectionToUniverse",local,normal);
                 Check(Vector2.Dot(normal,(Vector2)Call(view,"DirectionFromUniverse",world,tangent))>.999f,"contact normals preserve direction at the hit point");
                 var queryType=typeof(SpaceCollision).GetNestedType("RayQuery",System.Reflection.BindingFlags.NonPublic);
-                var query=Activator.CreateInstance(queryType,Private,null,new object[]{owner,null,true},null);
+                var query=Activator.CreateInstance(queryType,Private,null,new object[]{owner,null,true,null},null);
                 var args=new object[]{Call(view,"ToBackend",new Vector2(-3,0)),Vector2.right,6f,missileDef,0f,
                     null,null,null,null,null,false,null,null,false};
                 bool found=(bool)Call(query,"Next",args);

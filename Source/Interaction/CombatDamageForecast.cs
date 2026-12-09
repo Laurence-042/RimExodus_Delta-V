@@ -22,6 +22,14 @@ namespace DeltaV
             internal readonly HashSet<IntVec3> cells = new HashSet<IntVec3>();
             internal bool skipFloor, skipHull, uncertain;
         }
+        internal sealed class CoverProbabilities
+        {
+            internal ThingDef projectile;
+            internal float[] buildings;
+            internal float floor;
+            internal bool uncertain;
+            internal CoverMask deterministic;
+        }
         // Independent deterministic dimensions for each physical contact and floor
         // break test. Reusing one quantile for every layer correlates all misses and
         // incorrectly makes the second 50% cover layer receive zero expected hits.
@@ -47,6 +55,7 @@ namespace DeltaV
             internal readonly Dictionary<Thing, float> critical = new Dictionary<Thing, float>();
             internal readonly Dictionary<(ThingDef projectile, float sample), CoverMask> cover =
                 new Dictionary<(ThingDef, float), CoverMask>();
+            internal readonly List<CoverProbabilities> probabilities = new List<CoverProbabilities>();
             internal readonly float criticalTotal;
             internal readonly ShipFireControl.ExternalTargets targets;
             internal Observation(SpaceObject target, ShipBase scope = null)
@@ -81,6 +90,7 @@ namespace DeltaV
         private readonly float criticalTotal;
         private float criticalDamaged;
         private readonly Dictionary<(ThingDef projectile, float sample), CoverMask> cover;
+        private readonly List<CoverProbabilities> probabilities;
         private readonly HashSet<Thing> destroyed;
         private readonly CombatResourceLedger resources;
         private readonly Dictionary<CompSpaceShield, CompSpaceShield> guards = new Dictionary<CompSpaceShield, CompSpaceShield>();
@@ -107,6 +117,7 @@ namespace DeltaV
             map = observation.map; query = observation.query; initialHealth = observation.health;
             scopedFoundation = observation.scopedFoundation;
             criticalWeights = observation.critical; criticalTotal = observation.criticalTotal; cover = observation.cover;
+            probabilities = observation.probabilities;
             Targets = observation.targets;
             includeLine = LineAvailable; includeGuard = arc => GuardAvailable(arc) > 0;
         }
@@ -278,22 +289,47 @@ namespace DeltaV
             if (!cover.TryGetValue((projectile, coverSample), out var coverage))
             {
                 using var coverTiming = DeltaVPerformanceProbe.MeasureCurrent(PerformanceStage.EngagementCoverBuild);
-                coverage = new CoverMask();
-                foreach (var pair in initialHealth)
+                // All samples share this immutable observation. Damage remains in the shot ledger.
+                CoverProbabilities chances = null;
+                foreach (var item in probabilities)
+                    if (item.projectile == projectile) { chances = item; break; }
+                if (chances == null)
                 {
-                    float chance = SpaceImpactEffects.HitChance(projectile, SpaceCellKind.Building, pair.Key,
-                        SpaceImpactEffects.Resolve(projectile, pair.Key.def));
-                    coverage.uncertain |= chance > 0 && chance < 1;
-                    var cell = query.HasEntity ? IntVec3.Zero : pair.Key.Position;
-                    if (ContactSample(coverSample, cell) >= chance) coverage.things.Add(pair.Key);
+                    chances = new CoverProbabilities { projectile = projectile, buildings = new float[initialHealth.Count],
+                        floor = SpaceImpactEffects.HitChance(projectile, SpaceCellKind.Substructure, null,
+                            SpaceImpactEffects.Resolve(projectile, null)) };
+                    int index = 0;
+                    foreach (var pair in initialHealth)
+                    {
+                        float chance = SpaceImpactEffects.HitChance(projectile, SpaceCellKind.Building, pair.Key,
+                            SpaceImpactEffects.Resolve(projectile, pair.Key.def));
+                        chances.buildings[index++] = chance;
+                        chances.uncertain |= chance > 0 && chance < 1;
+                    }
+                    probabilities.Add(chances);
                 }
-                float floorChance = SpaceImpactEffects.HitChance(projectile, SpaceCellKind.Substructure, null,
-                    SpaceImpactEffects.Resolve(projectile, null));
-                foreach (var cell in query.foundationCells)
-                    if (ContactSample(coverSample, cell, 2) >= floorChance) coverage.cells.Add(cell);
-                coverage.skipFloor = coverage.cells.Count == query.foundationCells.Count;
-                coverage.skipHull = coverage.skipFloor && query.AllBuildingsPass(coverage.things);
-                coverage.uncertain |= floorChance < 1 && query.foundationCells.Count > 0;
+                coverage = chances.deterministic;
+                if (coverage == null)
+                {
+                    coverage = new CoverMask { uncertain = chances.uncertain };
+                    int buildingIndex = 0;
+                    foreach (var pair in initialHealth)
+                    {
+                        float chance = chances.buildings[buildingIndex++];
+                        if (chance >= 1) continue;
+                        var cell = query.HasEntity ? IntVec3.Zero : pair.Key.Position;
+                        if (chance <= 0 || ContactSample(coverSample, cell) >= chance) coverage.things.Add(pair.Key);
+                    }
+                    float floorChance = chances.floor;
+                    if (floorChance < 1)
+                        foreach (var cell in query.foundationCells)
+                            if (floorChance <= 0 || ContactSample(coverSample, cell, 2) >= floorChance) coverage.cells.Add(cell);
+                    coverage.skipFloor = coverage.cells.Count == query.foundationCells.Count;
+                    coverage.skipHull = coverage.skipFloor && query.AllBuildingsPass(coverage.things);
+                    coverage.uncertain |= floorChance < 1 && query.foundationCells.Count > 0;
+                    // With only 0/1 probabilities every sample has exactly the same immutable mask.
+                    if (!chances.uncertain && (floorChance <= 0 || floorChance >= 1)) chances.deterministic = coverage;
+                }
                 cover[(projectile, coverSample)] = coverage;
             }
             while (traceBuffers.Count <= depth) traceBuffers.Add(new TraceBuffers());

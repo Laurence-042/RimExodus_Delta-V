@@ -35,6 +35,25 @@ namespace DeltaV
     /// </summary>
     public static class SpaceStructureRules
     {
+        internal static IEnumerable<SpaceCollisionCell> MapCollisionCells(Map map,
+            ShipStructureIndex.MapView structure, HashSet<IntVec3> custom)
+        {
+            // A building footprint can contain cables or other non-colliding
+            // records. Classify it once, including its foundation fallback.
+            foreach (IntVec3 cell in structure.OccupiedBuildingCells)
+            {
+                if (custom.Contains(cell)) continue;
+                SpaceCellKind kind = ClassifyCell(map, cell, out Thing building, null, structure);
+                yield return new SpaceCollisionCell(cell, kind, building);
+            }
+            foreach (IntVec3 cell in SubstructureOwnership.CellsOnMap(map))
+            {
+                if (custom.Contains(cell)) continue;
+                using var records = structure.RecordsAt(cell).GetEnumerator();
+                if (!records.MoveNext()) yield return new SpaceCollisionCell(cell, SpaceCellKind.Substructure, null);
+            }
+        }
+
         public static IEnumerable<SpaceCollisionCell> CollisionCells(Map map, IEnumerable<IntVec3> cells)
         {
             foreach (IntVec3 cell in cells)

@@ -198,7 +198,8 @@ namespace DeltaV
             return new CameraSnapshot
             {
                 valid = true,
-                universePoint = SpaceTransform.MapPointToUniverse(frame, map, new Vector2(root.x, root.z)),
+                sourcePose = frame.pose,
+                localPoint = SpaceTransform.MapToShipLocal(map, new Vector2(root.x, root.z)),
                 rootSize = driver.RootSize
             };
         }
@@ -208,8 +209,8 @@ namespace DeltaV
             if (!camera.valid || destination == null || destination.Disposed) return;
             SpaceObject frame = universe.FrameOf(destination);
             if (frame == null) return;
-            ApplyCamera(SpaceTransform.UniverseToMapPoint(frame, destination, camera.universePoint),
-                camera.rootSize);
+            if (new SpaceTransform.PairTransform(frame.pose, camera.sourcePose).TryInverse(camera.localPoint, out var local))
+                ApplyCamera(SpaceTransform.ShipLocalToMap(destination, local), camera.rootSize);
         }
 
         private static void ApplyCamera(Vector2 mapPoint, float rootSize)
@@ -223,7 +224,8 @@ namespace DeltaV
         internal struct CameraSnapshot
         {
             internal bool valid;
-            internal Vector3 universePoint;
+            internal SpacePose sourcePose;
+            internal Vector2 localPoint;
             internal float rootSize;
         }
 

@@ -34,10 +34,9 @@ namespace DeltaV
             Vector2 localImpulse = SpaceTransform.RotateInverse(
                 SpaceTransform.TransportTangent(tangentImpulse, point, pose.position), pose.angle);
             Vector2 arm = localPoint - report.comLocal;
-            pose.angularVelocity += (arm.x * localImpulse.y - arm.y * localImpulse.x) / report.inertia;
-            if (!report.allowsAngularMotion) pose.angularVelocity = 0f;
-            pose.velocity = SpaceTransform.OriginVelocityForPoint(pose, report.comLocal, center.position, center.velocity);
-            body.pose = pose;
+            center.angularVelocity += (arm.x * localImpulse.y - arm.y * localImpulse.x) / report.inertia;
+            if (!report.allowsAngularMotion) center.angularVelocity = 0f;
+            body.pose = SpaceTransform.AlignLocalPoint(center, Vector2.zero, report.comLocal, 0f);
         }
 
         /// <summary>
@@ -52,16 +51,16 @@ namespace DeltaV
             Vector2 va = SpaceTransform.TransportVelocity(centerA, point);
             Vector2 vb = SpaceTransform.TransportVelocity(centerB, point);
             Vector2 beforeA = va, beforeB = vb;
-            float wa = a.pose.angularVelocity, wb = b.pose.angularVelocity;
+            float wa = centerA.angularVelocity, wb = centerB.angularVelocity;
             CoupleVelocities(ma.mass, ma.inertia, mb.mass, mb.inertia,
                 ref va, ref wa, ref vb, ref wb, fraction, maxImpulse, maxAngularImpulse);
             // 只换回速度增量，避免来回切平面投影凭空衰减原有速度。
             centerA.velocity += SpaceTransform.TransportTangent(va - beforeA, point, centerA.position);
             centerB.velocity += SpaceTransform.TransportTangent(vb - beforeB, point, centerB.position);
-            a.pose.angularVelocity = ma.allowsAngularMotion ? wa : 0f;
-            b.pose.angularVelocity = mb.allowsAngularMotion ? wb : 0f;
-            a.pose.velocity = SpaceTransform.OriginVelocityForPoint(a.pose, ma.comLocal, centerA.position, centerA.velocity);
-            b.pose.velocity = SpaceTransform.OriginVelocityForPoint(b.pose, mb.comLocal, centerB.position, centerB.velocity);
+            centerA.angularVelocity = ma.allowsAngularMotion ? wa : 0f;
+            centerB.angularVelocity = mb.allowsAngularMotion ? wb : 0f;
+            a.pose = SpaceTransform.AlignLocalPoint(centerA, Vector2.zero, ma.comLocal, 0f);
+            b.pose = SpaceTransform.AlignLocalPoint(centerB, Vector2.zero, mb.comLocal, 0f);
         }
 
         // 纯数值解算供真实对象与离线守恒回归共用。

@@ -249,13 +249,14 @@ namespace DeltaV
             float age = (now - p.bornTick) / (float)p.lifetime;
             if (age < 0f || age >= 1f) return;
             float seconds = (now - p.bornTick) / 60f;
-            Vector3 position = OrbitSphere.Move(p.origin, p.velocity * seconds);
-            Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, position, altitude);
+            var pose = new SpacePose(p.origin, p.angle) { velocity = p.velocity, angularVelocity = p.spin };
+            pose.Advance(seconds);
+            Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, pose, Vector2.zero, altitude);
             float extent = hot ? p.size * (1f + age * 0.6f) * 1.42f
                 : p.size * (1f + age * p.exhaustVisual.smokeGrowth) * 0.71f;
             if (pos.x + extent < view.minX || pos.x - extent > view.maxX + 1
                 || pos.z + extent < view.minZ || pos.z - extent > view.maxZ + 1) return;
-            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, p.angle + p.spin * seconds);
+            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, pose);
             if (!hot)
             {
                 float size = p.size * (1f + age * p.exhaustVisual.smokeGrowth);

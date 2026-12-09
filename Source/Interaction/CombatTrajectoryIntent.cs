@@ -56,9 +56,15 @@ namespace DeltaV
             Vector2 toCenter = OrbitSphere.Offset(OrbitSphere.Move(at, radial * radius), at);
             return Mathf.Atan2(toCenter.y, toCenter.x);
         }
-        // Differentiate the same spherical bearing, including tangent-basis rotation near poles.
-        // This is reference geometry, not a second motion integrator.
-        internal float BearingRate(float time) => SpaceTransform.WrapAngle(Bearing(time + .05f) - Bearing(time - .05f)) / .1f;
+        // Compare world headings after transport, never subtract geographic angles
+        // across the pole/fallback-chart seam.
+        internal float BearingRate(float time)
+        {
+            var before = OrbitPosition(time - .05f, out _, out _, out _, out _, out _);
+            var after = OrbitPosition(time + .05f, out _, out _, out _, out _, out _);
+            return SpaceTransform.RelativeAngle(new SpacePose(after, Bearing(time + .05f)),
+                new SpacePose(before, Bearing(time - .05f))) / .1f;
+        }
 
         private Vector3 BrakePosition(float time, float linearFactor) => OrbitSphere.Move(center, holdVelocity *
             (brakingDecay > .00001f ? (1f - linearFactor) / brakingDecay : time));
@@ -74,9 +80,10 @@ namespace DeltaV
         {
             const float step = .05f;
             float before = time - step, after = time + step;
-            float a = BrakeBearing(before, BrakePosition(before, Mathf.Exp(-brakingDecay * before)));
-            float b = BrakeBearing(after, BrakePosition(after, Mathf.Exp(-brakingDecay * after)));
-            return SpaceTransform.WrapAngle(b - a) / (2f * step);
+            Vector3 p = BrakePosition(before, Mathf.Exp(-brakingDecay * before));
+            Vector3 q = BrakePosition(after, Mathf.Exp(-brakingDecay * after));
+            return SpaceTransform.RelativeAngle(new SpacePose(q, BrakeBearing(after, q)),
+                new SpacePose(p, BrakeBearing(before, p))) / (2f * step);
         }
 
         private Vector3 OrbitPosition(float time, out Vector3 centerAtTime, out Vector2 outward,
@@ -131,7 +138,10 @@ namespace DeltaV
                 }
                 float angularFactor = Mathf.Exp(-brakingAngularDecay * t);
                 float turn = brakingAngularDecay > .00001f ? (1f - angularFactor) / brakingAngularDecay : t;
-                angle = SpaceTransform.WrapAngle(frameAngle + holdOmega * turn);
+                var orientation = new SpacePose(center, frameAngle);
+                orientation.MoveTo(new OrbitSphere.Direction(position));
+                orientation.RotateHeading(holdOmega * turn);
+                angle = orientation.angle;
                 angularVelocity = holdOmega * angularFactor; return;
             }
             position = OrbitPosition(t, out var centerAtTime, out var outward, out float radius,

@@ -206,6 +206,7 @@ internal static partial class Program
             CheckHullBatchPressure(faction, pressure);
         }
         using var f = new HullRoundFixture(universe, faction);
+        CheckHullBoundaryIndex(universe, faction, f);
         CheckHullMaplessContact(universe, faction, f);
         foreach (bool leftOn in new[] { false, true })
         foreach (bool rightOn in new[] { false, true })
@@ -349,6 +350,65 @@ internal static partial class Program
         Check((bool)Call(CollisionView(deck.body), "TryStructure", structureArgs), "repair restores the authoritative structure");
         Check(f.Registered == beforeObjects && f.Requests == 0, "structural edits do not allocate collision projectiles");
         CheckHullAvoidanceMotion(universe, faction, f);
+    }
+
+    static void CheckHullBoundaryIndex(UniverseManager universe, Faction faction, HullRoundFixture fixture)
+    {
+        var craft = fixture.Craft(faction, 0, 0, Vector2.zero, true, size: 5);
+        Map map = craft.body.map;
+        MethodInfo surfaceFor = AccessTools.Method(typeof(SpaceCollision), "SurfaceFor");
+        MethodInfo qualifies = AccessTools.Method(typeof(SpaceCollision), "HullContactCell");
+        object surface = surfaceFor.Invoke(null, new object[] { craft.body });
+        CheckBoundary("cold multi-cell building");
+        // Same occupied kind, different hull-contact eligibility.
+        craft.wall.def.destroyable = false;
+        Refresh("indestructible building");
+        craft.wall.def.destroyable = true;
+        Refresh("restored eligibility");
+        RemoveFixtureBuilding(craft.wall, map);
+        var cells = new List<IntVec3>();
+        for (int z = 0; z < 11; z++) for (int x = 0; x < 11; x++) cells.Add(new IntVec3(x, 0, z));
+        TerrainDef deck = HullDeck(map, cells.ToArray());
+        Refresh("solid deck across blocks and map edge");
+        var breach = new IntVec3(8, 0, 8);
+        map.terrainGrid.foundationGrid[map.cellIndices.CellToIndex(breach)] = null;
+        universe.NotifyFoundationChanged(map, breach);
+        universe.ShipStructure.Changed(map, CellRect.SingleCell(breach));
+        CheckBoundary("cross-block breach");
+        map.terrainGrid.foundationGrid[map.cellIndices.CellToIndex(breach)] = deck;
+        universe.NotifyFoundationChanged(map, breach);
+        universe.ShipStructure.Changed(map, CellRect.SingleCell(breach));
+        CheckBoundary("cross-block repair");
+        var caches = (System.Collections.IDictionary)AccessTools.Field(typeof(SpaceCollision), "Caches").GetValue(null);
+        SpaceCollision.Forget(map);
+        Check(!caches.Contains(map), "forget releases the surface and its boundary index");
+        fixture.Clear();
+
+        void Refresh(string label)
+        {
+            universe.ShipStructure.Changed(map, CellRect.FromLimits(0, 0, 12, 12));
+            CheckBoundary(label);
+        }
+        void CheckBoundary(string label)
+        {
+            surface = surfaceFor.Invoke(null, new object[] { craft.body });
+            bool Solid(IntVec3 cell) => (bool)qualifies.Invoke(null, new object[] { map, surface, cell, null });
+            var complete = ((IEnumerable<IntVec3>)Call(surface, "OccupiedCells", new object[] { null })).ToHashSet();
+            for (int i = 0; i < map.cellIndices.NumGridCells; i++)
+            {
+                IntVec3 cell = map.cellIndices.IndexToCell(i);
+                Check(complete.Contains(cell) == (SpaceStructureRules.ClassifyCell(map, cell, out _) != SpaceCellKind.Empty),
+                    label + ": indexed cold/incremental occupancy agrees with full map classification");
+            }
+            foreach (CellRect? window in new CellRect?[] { null, CellRect.FromLimits(7, 7, 9, 9), CellRect.FromLimits(-2, -2, 3, 3) })
+            {
+                var occupied = (IEnumerable<IntVec3>)Call(surface, "OccupiedCells", new object[] { window });
+                var expected = occupied.Where(c => Solid(c) && new[] { IntVec3.East, IntVec3.West, IntVec3.North, IntVec3.South }
+                    .Any(d => !Solid(c + d))).ToArray();
+                var actual = (IEnumerable<IntVec3>)Call(surface, "BoundaryCells", new object[] { window });
+                Check(expected.SequenceEqual(actual), label + ": indexed cells preserve exhaustive hull eligibility and order");
+            }
+        }
     }
 
     static TerrainDef HullDeck(Map map, params IntVec3[] cells)

@@ -231,6 +231,7 @@ namespace DeltaV
         private readonly Stack<Projectile> projectilePool = new Stack<Projectile>();
         private readonly List<Beam> beams = new List<Beam>();
         private readonly List<TrailPuff> trailPuffs = new List<TrailPuff>();
+        private readonly Stack<TrailPuff> trailPuffPool = new Stack<TrailPuff>();
         private readonly List<MuzzleFlash> muzzleFlashes = new List<MuzzleFlash>();
         private readonly List<ImpactFx> impacts = new List<ImpactFx>();
         private readonly List<Projectile> sweepScratch = new List<Projectile>();
@@ -772,7 +773,10 @@ namespace DeltaV
             int tick = Find.TickManager.TicksGame;
             for (int i = trailPuffs.Count - 1; i >= 0; i--)
                 if (tick - trailPuffs[i].bornTick >= trailPuffs[i].lifetimeTicks)
+                {
+                    if (trailPuffPool.Count < MaxTrailPuffs) trailPuffPool.Push(trailPuffs[i]);
                     trailPuffs.RemoveAt(i);
+                }
             TickCombatVisuals(tick);
         }
 
@@ -858,14 +862,17 @@ namespace DeltaV
             if (IsHardDocker(p)) return; // Hard dockers use their real thruster visuals.
             bool powered = p.phase == FlightPhase.PoweredFlight;
             SpacePose nozzle = ExhaustPose(p);
-            trailPuffs.Add(new TrailPuff
+            TrailPuff puff = trailPuffPool.Count > 0 ? trailPuffPool.Pop() : new TrailPuff();
+            puff.pos = nozzle.position;
+            puff.bornTick = now;
+            puff.lifetimeTicks = powered ? Mathf.Max(1, p.props.smokeLifetimeTicks) : 24;
+            puff.size = Mathf.Max(0.1f, p.props.exhaustSize * (powered ? 1f : 0.22f));
+            trailPuffs.Add(puff);
+            if (trailPuffs.Count > MaxTrailPuffs)
             {
-                pos = nozzle.position,
-                bornTick = now,
-                lifetimeTicks = powered ? Mathf.Max(1, p.props.smokeLifetimeTicks) : 24,
-                size = Mathf.Max(0.1f, p.props.exhaustSize * (powered ? 1f : 0.22f)),
-            });
-            if (trailPuffs.Count > MaxTrailPuffs) trailPuffs.RemoveAt(0);
+                if (trailPuffPool.Count < MaxTrailPuffs) trailPuffPool.Push(trailPuffs[0]);
+                trailPuffs.RemoveAt(0);
+            }
         }
 
         // 同 tick 的制导与限定命中对象消费同一次身份解析；不在碰撞阶段重新选船。
@@ -975,6 +982,7 @@ namespace DeltaV
                 p.collisionCheckedThisTick = RequiresExactCollision(p, forceExact, ref invalidations);
                 if (p.collisionCheckedThisTick)
                 {
+                    AttachSweepCallbacks(p);
                     p.collisionSkipStreak = 0;
                     bodyScratch.Add(p.body);
                     exactChecks++;
@@ -997,7 +1005,7 @@ namespace DeltaV
             universe.Performance.Record(PerformanceStage.CollisionSchedule, schedulingStart);
             if (traceCannons)
                 foreach (Projectile p in sweepScratch) SampleCannonTrace(p);
-            SpaceCollision.SweepAndResolve(universe, bodyScratch);
+            SpaceCollision.SweepAndResolve(universe, bodyScratch, collisionBuckets);
             foreach (Projectile p in sweepScratch)
                 if (p.collisionCheckedThisTick) StoreCollisionCertificate(p);
             if (traceCannons)
@@ -1061,6 +1069,7 @@ namespace DeltaV
             SpaceCollision.SweptBody body = p.body;
             body.attacker = p.container;
             body.projectileDef = p.def;
+            body.laser = p.laser;
             body.attackerBuilding = p.building;
             body.excludeContainer = p.reflectedByShield ? null : p.sourceContainer;
             body.selfFire = p.selfFire;
@@ -1106,9 +1115,16 @@ namespace DeltaV
                 p.launchSweepStart = null;
                 body.to = p.container.pose.position;
             }
-            Projectile captured = p;
             p.beamSegment = 0;
             p.beamStart = p.laser ? BeamAnchor(p.sourceContainer, body.from) : null;
+            sweepScratch.Add(p);
+            if (body.attacker != null) collisionBodies[body.attacker] = body;
+        }
+
+        private void AttachSweepCallbacks(Projectile p)
+        {
+            Projectile captured = p;
+            SpaceCollision.SweptBody body = p.body;
             body.onSelfDestruct = delegate
             {
                 if (IsHardDocker(captured)) ReleaseHardDocker(captured.container);
@@ -1147,8 +1163,6 @@ namespace DeltaV
                     fragmentCount, Mathf.Max(0, captured.timeoutTicks
                         - (Find.TickManager.TicksGame - captured.spawnedAtTick)));
             };
-            sweepScratch.Add(p);
-            if (body.attacker != null) collisionBodies[body.attacker] = body;
         }
 
         private static bool FuseCrossesSweep(Projectile projectile)
@@ -1442,6 +1456,7 @@ namespace DeltaV
             HullRequests = 0;
             beams.Clear();
             trailPuffs.Clear();
+            trailPuffPool.Clear();
             muzzleFlashes.Clear();
             impacts.Clear();
             particles.Clear();
@@ -1516,8 +1531,8 @@ namespace DeltaV
                     if (!p.laser && !IsHardDocker(p))
                     {
                         Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, frameMap,
-                            p.container.pose.position, altitude);
-                        Quaternion rot = SpaceTransform.FocusedSpriteRotation(frame, p.container.pose.angle);
+                            p.container.pose, Vector2.zero, altitude);
+                        Quaternion rot = SpaceTransform.FocusedSpriteRotation(frame, p.container.pose);
                         EmitTracer(p, frame, pos, rot, layer, ref slot);
                         if (p.container.Payload == null)
                         {
@@ -1565,14 +1580,13 @@ namespace DeltaV
             Map frameMap, float altitude, ShellLayer layer, ref int slot)
         {
             float length = size * 2.2f;
-            Vector3 center = SpaceTransform.ShipLocalToUniverse(nozzle, new Vector2(-length * 0.5f, 0f));
-            Vector3 flame = SpaceTransform.FocusedDrawPosition(frame, frameMap, center,
+            Vector3 flame = SpaceTransform.FocusedDrawPosition(frame, frameMap, nozzle, new Vector2(-length * 0.5f, 0f),
                 altitude + Altitudes.AltInc);
-            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, nozzle.angle);
+            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, nozzle);
             EmitStretchQuad(exhaustFlashMaterials[0], flame, rotation, length, size * 0.85f, layer, ref slot);
             // 白芯也从喷口起始，不能与外焰共用中心而漂在焰尾。
-            center = SpaceTransform.ShipLocalToUniverse(nozzle, new Vector2(-size * 0.625f, 0f));
-            flame = SpaceTransform.FocusedDrawPosition(frame, frameMap, center, altitude + Altitudes.AltInc * 2f);
+            flame = SpaceTransform.FocusedDrawPosition(frame, frameMap, nozzle, new Vector2(-size * 0.625f, 0f),
+                altitude + Altitudes.AltInc * 2f);
             EmitStretchQuad(impactFlashMaterials[0], flame, rotation, size * 1.25f, size * 0.42f, layer, ref slot);
         }
 

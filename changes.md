@@ -15,13 +15,23 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+战术搜索与火控优化（开发分支，待游戏内验收）：默认 AI 根据附近火力、炮塔转向和冷却选择射位，以船体中心为瞄准目标，并倾向利用机动优势绕侧。玩家指定部位、自定义精细策略和实际命中、开火规则保留；搜索卡顿与战斗体验待新档复测。
+Tactical search and fire-control optimization (development branch, pending playtest): default AI chooses positions using nearby firepower, turret traverse and cooldown, aims at hull centers and favors flanking with a mobility advantage. Explicit part orders, custom detailed strategies, hit rules and firing checks remain; search stalls and combat behavior need a new-game playtest.
+
+弹体性能优化（开发分支，待游戏内验收）：减少密集弹群与激光交火的重复检查和临时内存分配，保留导弹、友舰、混合归属与护盾的命中规则。实际战斗流畅度仍需对照测试。
+Projectile performance optimization (development branch, pending playtest): reduces repeated checks and temporary allocations in dense projectile and laser combat while preserving missile, friendly-ship, mixed-ownership and shield hit rules. Overall battle performance still needs comparative playtesting.
+
+大船碰撞与战损性能优化（开发分支，待游戏内验收）：使用连续世界朝向和球壳平面近似，减少船体接触与局部破损的重复计算，保留选择性命中规则。NPC 撤退守卫与威胁预测已适配；换锚误差、耗时和内存代价单独记录，SIMD 未接入生产。
+Large-ship collision and damage optimization (development branch, pending playtest): uses continuous world-space orientation and a planar shell approximation to reduce repeated hull-contact and damage work while preserving selective-hit rules. NPC retreat, guard orientation and threat prediction use the same pose model. Reanchoring error, runtime cost and memory are documented separately; production SIMD is not enabled.
+
 舱口显示与起飞提醒（待游戏内验收）：去除维护直梯与舱口贴图外围留白。舰顶仍存在时，逆重起飞确认窗口会提醒舰顶结构未固定、飞行时将丢失，需先检查重要人员与物品。
 Hatch visuals and takeoff warning (pending playtest): removed outer padding from maintenance ladder and hatch sprites. When a roof map still exists, the gravship confirmation dialog warns that unsecured roof structures will be lost in flight and asks players to check for important personnel and items.
 
 维护舱口（待游戏内验收）：针对开发者反馈的舰顶往返繁琐、机械体尸体无法搬回舰内的问题，新增舰内维护直梯与舰顶维护舱口，通过原版入口窗口双向转移人员和货物。舰顶按实际内容变化自动回收；修复最后一名被选中的人员从舰顶出舱后丢失聚焦的问题。
 Maintenance hatch (pending playtest): addresses the developer's feedback about cumbersome roof access and retrieving mechanoid corpses. An interior ladder and roof hatch use the native portal dialog for two-way personnel and cargo transfers. Empty roofs are reclaimed as their contents change; focus follows the last selected pawn departing into space.
 
-机械体上天
+@mikechu：反馈一个问题，不知道是不是我没找到正确的使用姿势，但是我在原版地面上发现迫击炮无法强制攻击了，炮弹上膛了，人就一直坐在那里，瞄准的扇形都出不来。开启了地面模式，没开点防，没动过角度设置。并且我disable这个模组之后就能用了。希望能有所帮助。
+- 这个应该是做兼容的时候引入的bug，这两天我尽快修……
 
 登舰测试平台（待游戏内验收）：双船测试和 POI 可选空置的轨道中继平台。God 模式可配置人员和机械体的机型、派系与主武器，并从高级驾驶面板将船员及其编队保存为可复用的 prefab。人员标记可与门、电线同格，编辑时保留原位，展开时优先在该格生成人员。
 Boarding test platform (pending playtest): an uncrewed orbital relay is available for two-ship tests and prefab POIs. God mode lets authors set crew and mechanoid kinds, factions and primary weapons, then export the crew and their formation from the advanced piloting panel. Crew markers can share a cell with a door and a conduit, stay there during editing, and spawn their pawn there when the cell is available.
@@ -36,6 +46,10 @@ Boarding test platform (pending playtest): an uncrewed orbital relay is availabl
 @亚空间魔丸丰川祥子（bilibili）：可以弄成对30以下的伤害免疫?（指毁伤效果）
 - 我搞完手头这些会考虑给个可以调的设置阈值，默认0
 - 不对，我得考虑点防……只让墙有这种特性？
+
+@悲鸣的行间距（bilibili）：弄个反跳帮护盾出来?范围小而且精贵，在敌舰上有限分布给玩家弄些漏洞出来，然后给跳帮船上个技能检测，设定上高xx的驾驶员能辨认出这种护盾并且做紧急机动，让跳帮艇只被护盾弹飞，然后船员只受轻伤(环世界设定上还是有z轴可用的），技能值太低就机毁人亡，manba几率高就出发前给警告，顺带能解决不同玩家面对敌人跳帮的问题(后期铺满反跳帮护盾，中前期用事件给一两个来保护核心区域)
+
+@某光头的神棍先知：只要跳帮艇能否着陆是按照血量来判断而不是强行取代原建筑，撞上血量极高的外墙建筑会导致跳帮艇自己被撞毁就行[doge]
 
 @Alexquiet：could you please increase the quantity of goods available at stations?
 - 这个功能现在其实有点占位的感觉……目前其核心机制其实是直接调用原版商人库存生成器，所以原版商人卖多少它就在补货时使用多少货物替换供货的锁定货柜的内容（会强制预留1/3的空间用来放玩家卖出的货物，所以总是不会满）。实际数量我还没有做好平衡。贸易系统仍是一个占位符，仅在此处用于演示。除了这个空间站，其他所有贸易站都有自动生成的布局和货柜接线，不保证能正常工作。我们还计划在“空间站自给自足”开发目标完成后，对贸易系统进行大幅重构，替换掉目前这种实际上只是原版商人的机制
@@ -66,8 +80,6 @@ Boarding test platform (pending playtest): an uncrewed orbital relay is availabl
 ### 未发布 / Unreleased
 
 #### 核心开发路线进度 / Core development progress
-
-- 支持在驾驶中切换舰内与舰顶。登顶人员和物品随脚下的船体对接、旋转和拆分。Switch between the interior and roof while piloting. Crew and items on the roof follow their hull section during docking, rotation, and separation.
 
 - 机械体袭击者可编队登顶，钻穿船壳进入舱内。舰炮击伤守卫时，听到警报的同阵营机械体各自出舱，按本机预设追击实际开火者。舰队可指定第一艘直属子舰在主舰被毁后接任。
   Raiding mechs can board in formation and drill through the roof. When ship fire wounds a guard, allied mechs that hear the alarm launch independently and respond to the firing vessel according to their own orders. A fleet can promote its first direct subordinate when its leader is destroyed.

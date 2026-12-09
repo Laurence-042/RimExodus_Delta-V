@@ -324,6 +324,7 @@ internal static partial class Program
             long allocated=GC.GetAllocatedBytesForCurrentThread();var watch=Stopwatch.StartNew();fixture.Prepare();foreach(var frame in fixture.frames)ShipPhysics.GetReport(frame);watch.Stop();
             double cold=watch.Elapsed.TotalMilliseconds;long coldBytes=GC.GetAllocatedBytesForCurrentThread()-allocated;
             int objects=universe.objects.Count;
+            long initialPublications = universe.ShipStructure.Publications;
             long initialRequests = universe.Projectiles.HullRequests;
             var times=new double[samples];var bytes=new long[samples];var damage=new long[samples];
             int g0=GC.CollectionCount(0),g1=GC.CollectionCount(1),g2=GC.CollectionCount(2);
@@ -349,7 +350,13 @@ internal static partial class Program
             var sorted=times.OrderBy(v=>v).ToArray();
             long lost=fixture.walls.Sum(w=>(long)((mode=="breach"?20:100000)-Math.Max(0,w.HitPoints)));
             hullBenchContacts = universe.Projectiles.HullRequests - initialRequests;
+            long boundaryBytes = 0;
+            var surfaces = (System.Collections.IDictionary)AccessTools.Field(typeof(SpaceCollision), "Caches").GetValue(null);
+            foreach (var surface in surfaces.Values)
+                if (AccessTools.Field(surface.GetType(), "boundary")?.GetValue(surface) is ulong[] boundary)
+                    boundaryBytes += 24L + 8L * boundary.Length;
             Console.WriteLine("HULL_RESULT "+JsonSerializer.Serialize(new {key,count,shape,mode,samples,coldMs=cold,coldBytes,objects,
+                boundaryBytes, structurePublications = universe.ShipStructure.Publications - initialPublications,
                 firstTickMs=times[0],episodeMs=cold+times.Sum(),meanMs=times.Average(),afterFirstMs=times.Skip(1).Average(),p95Ms=HullQuantile(sorted,.95),p99Ms=HullQuantile(sorted,.99),maxMs=sorted[^1],
                 allocatedBytes=bytes.Sum(),gc0=GC.CollectionCount(0)-g0,gc1=GC.CollectionCount(1)-g1,gc2=GC.CollectionCount(2)-g2,
                 damageCalls=damage.Sum(),sweeps=counting?hullBenchSweeps:0,contacts=counting?hullBenchContacts:0,

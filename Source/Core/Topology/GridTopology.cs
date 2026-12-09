@@ -340,10 +340,12 @@ namespace DeltaV.Topology
             if (dc < -1) throw new InvalidOperationException($"拿掉一格最多减少 1 块，得到 {dc}");
             _fgCount += dc;
 
+            int oldFgRoot = _fg.Find(_fgNode[i]);
+            _fg.Size[oldFgRoot]--;
             _fg.LinkCell(ref _fgNode[i], 0);
             if (dc > 0)
             {
-                int splits = FgRepairSplit(x, y);
+                int splits = FgRepairSplit(x, y, oldFgRoot);
                 if (dc > 0 && splits != dc)
                     throw new InvalidOperationException($"实际断裂 {splits} 处，增量计数预测 {dc}");
             }
@@ -459,45 +461,60 @@ namespace DeltaV.Topology
         }
 
         /// <summary>
-        /// 前景断裂修复：从被拿掉格的邻居各自 flood，每块换一个新节点。
+        /// 前景断裂修复：小块有界探测，保留唯一未遍历大块（或完整搜索的最大块）的根。
         /// 返回实际断裂出的块数（应等于 Δc）。入参：内部坐标。
         /// </summary>
-        private int FgRepairSplit(int x, int y)
+        private int FgRepairSplit(int x, int y, int oldRoot, int budget = 256)
         {
             _pieces.Clear();
             _markGen++;
+            int unfinished = 0;
             for (int t = 0; t < _fgOff.Length; t += 2)
             {
                 int nx = x + _fgOff[t], ny = y + _fgOff[t + 1];
                 if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
                 int ni = Idx(nx, ny);
                 if (!_present[ni] || _mark[ni] == _markGen) continue;
-                _pieces.Add(FloodFgPiece(ni));
+                List<int> piece = FloodFgPiece(ni, budget);
+                if (piece != null) _pieces.Add(piece);
+                // Truncated probes leave no marks: a second entry may be the
+                // same large component. Resolve that ambiguity by a full flood.
+                else if (++unfinished > 1) return FgRepairSplit(x, y, oldRoot, int.MaxValue);
             }
 
-            int splits = _pieces.Count - 1;
-            if (splits <= 0) return 0;
+            int splits = _pieces.Count + unfinished - 1;
+            if (splits <= 0) { _pieces.Clear(); return 0; }
 
+            int retain = -1;
+            if (unfinished == 0)
+                for (int p = 0; p < _pieces.Count; p++)
+                    if (retain < 0 || _pieces[p].Count > _pieces[retain].Count) retain = p;
             for (int p = 0; p < _pieces.Count; p++)
             {
+                if (p == retain) continue;
                 var piece = _pieces[p];
                 int node = NewFgNode();
                 _fg.Size[node] = piece.Count;
+                _fg.Size[oldRoot] -= piece.Count;
                 for (int c = 0; c < piece.Count; c++) _fg.LinkCell(ref _fgNode[piece[c]], node);
             }
+            _pieces.Clear();
             return splits;
         }
 
-        private List<int> FloodFgPiece(int start)
+        private List<int> FloodFgPiece(int start, int budget = int.MaxValue)
         {
-            var piece = new List<int>(64);
             int head = 0, tail = 0;
             _queue[tail++] = start;
             _mark[start] = _markGen;
             while (head < tail)
             {
+                if (head == budget)
+                {
+                    for (int q = 0; q < tail; q++) _mark[_queue[q]] = 0;
+                    return null;
+                }
                 int cur = _queue[head++];
-                piece.Add(cur);
                 int cx = cur % Size, cy = cur / Size;
                 for (int k = 0; k < _fgOff.Length; k += 2)
                 {
@@ -509,6 +526,8 @@ namespace DeltaV.Topology
                     _queue[tail++] = ai;
                 }
             }
+            var piece = new List<int>(tail);
+            for (int q = 0; q < tail; q++) piece.Add(_queue[q]);
             return piece;
         }
 

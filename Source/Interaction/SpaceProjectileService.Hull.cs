@@ -377,8 +377,7 @@ namespace DeltaV
                     intent.Sample(elapsed + seconds, out position, out _, out angle, out _);
                     var next = new SpacePose(position, angle);
                     var to = other.pose;
-                    to.position = OrbitSphere.Move(to.position, to.velocity * seconds);
-                    to.angle += to.angularVelocity * seconds;
+                    to.Advance(seconds);
                     var approaching = new SpaceCollision.HullMotion(view, from, to);
                     var candidate = new SpaceCollision.HullMotion(own, previous, next);
                     approaching.RefreshSurface();

@@ -26,11 +26,15 @@ namespace DeltaV
             float projectileSpeed, float horizon)
         {
             allowedTargets = weapon.autoTargets;
-            position = OrbitSphere.Move(pose.position, pose.velocity * horizon);
+            var initial = pose;
+            pose.Advance(horizon);
+            position = pose.position;
             this.horizon = horizon;
             velocity = pose.velocity;
-            initialShipAngle = pose.angle;
-            shipAngle = SpaceTransform.WrapAngle(pose.angle + pose.angularVelocity * horizon);
+            // The unturned heading and predicted bearing share the future tangent frame.
+            initial.MoveTo(pose.direction);
+            initialShipAngle = initial.angle;
+            shipAngle = pose.angle;
             shipTurnReach = turnReach;
             shipTurnRate = turnRate;
             weapon.CoverageSector(out float sectorCenter, out float sectorArc);
@@ -132,12 +136,16 @@ namespace DeltaV
             if (arcFactor <= 0f) return;
             Vector2 direction = offset / distance;
             Vector2 lateral = new Vector2(-direction.y, direction.x);
-            Vector2 localLateral = SpaceTransform.RotateInverse(lateral, targetAngle);
+            float targetInSource = SpaceTransform.RelativeAngle(new SpacePose(targetPosition, targetAngle),
+                new SpacePose(position, 0f));
+            Vector2 localLateral = SpaceTransform.RotateInverse(lateral, targetInSource);
             float targetRadius = Mathf.Abs(localLateral.x) * targetHalfExtents.x
                 + Mathf.Abs(localLateral.y) * targetHalfExtents.y + 0.71f;
-            float radialAway = Vector2.Dot(targetVelocity - velocity, direction);
+            Vector2 targetInSourceVelocity = SpaceTransform.TransportTangent(targetVelocity, targetPosition, position);
+            float radialAway = Vector2.Dot(targetInSourceVelocity - velocity, direction);
             float flight = laser ? 0f : distance / Mathf.Max(5f, speed - radialAway);
-            float lateralAcceleration = Mathf.Abs(Vector2.Dot(acceleration, lateral));
+            float lateralAcceleration = Mathf.Abs(Vector2.Dot(
+                SpaceTransform.TransportTangent(acceleration, targetPosition, position), lateral));
             float dodgeTime = Mathf.Min(flight, horizon);
             float lateralShift = guided ? 0f
                 : 0.5f * lateralAcceleration * dodgeTime * dodgeTime;

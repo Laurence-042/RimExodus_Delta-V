@@ -214,9 +214,14 @@ namespace DeltaV
             navigationHomes[obj.objectId] = homeId;
             if (home != null)
                 universe.Autopilot.TrackTo(obj.PrimaryDriver, home, Vector2.zero,
-                    SpaceTransform.WrapAngle(obj.pose.angle - home.pose.angle), allowVoidThrust: false, playerInitiated: false);
+                    SpaceTransform.RelativeAngle(obj.pose, home.pose), allowVoidThrust: false, playerInitiated: false);
             else
-                universe.Autopilot.FlyTo(obj.PrimaryDriver, RetreatWaypoint(obj), obj.pose.angle, allowVoidThrust: false, playerInitiated: false);
+            {
+                var destination = obj.pose;
+                destination.position = RetreatWaypoint(obj);
+                universe.Autopilot.FlyTo(obj.PrimaryDriver, destination.position, destination.angle,
+                    allowVoidThrust: false, playerInitiated: false);
+            }
         }
 
         internal void NotifyArchivedMovement(ArchivedSpaceObject archived)
@@ -583,14 +588,15 @@ namespace DeltaV
                         : SpaceTransform.UniverseToShipLocal(home, own.pose.position).normalized;
                     if (direction.sqrMagnitude < 1e-8f) direction = Vector2.right;
                     desiredOffset = direction * radius;
-                    desiredAngle = SpaceTransform.WrapAngle(own.pose.angle - home.pose.angle);
+                    desiredAngle = SpaceTransform.RelativeAngle(own.pose, home.pose);
                 }
                 desiredOffset = desiredOffset.normalized * radius;
                 if (threat != null)
                 {
                     Vector2 toThreat = OrbitSphere.Offset(own.pose.position, threat.Value.position);
-                    desiredAngle = SpaceTransform.WrapAngle(Mathf.Atan2(toThreat.y, toThreat.x)
-                        - PilotTarget.Of(ship).FrameAngle - home.pose.angle);
+                    var facing = own.pose;
+                    facing.angle = Mathf.Atan2(toThreat.y, toThreat.x) - PilotTarget.Of(ship).FrameAngle;
+                    desiredAngle = SpaceTransform.RelativeAngle(facing, home.pose);
                 }
                 // 船厂自身移动由既有随动任务处理；仅当 AI 的站位意图明显变化时改令。
                 if (!universe.Autopilot.IsActive(DriveSubject.Of(ship))
@@ -605,8 +611,9 @@ namespace DeltaV
             }
             else if (!universe.Autopilot.IsActive(DriveSubject.Of(ship)))
             {
-                Vector3 waypoint = NpcShipAiService.RetreatWaypoint(own, threat);
-                universe.Autopilot.FlyTo(DriveSubject.Of(ship), waypoint, own.pose.angle, null,
+                var destination = own.pose;
+                destination.position = NpcShipAiService.RetreatWaypoint(own, threat);
+                universe.Autopilot.FlyTo(DriveSubject.Of(ship), destination.position, destination.angle, null,
                     allowVoidThrust: false, playerInitiated: false);
             }
         }

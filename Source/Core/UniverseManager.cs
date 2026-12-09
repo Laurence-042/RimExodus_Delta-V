@@ -121,6 +121,7 @@ namespace DeltaV
                 else archived.ReleaseDeadPawnPins();
             }
             globeDisplay?.Forget(previous.map);
+            if (previous.map != null) combatThreatField?.Forget(previous.map);
             stationTrade?.Forget(previous.map);
             PlanetGlobeRenderer.InvalidateSilhouette(previous.map);
             objects[index] = current;
@@ -219,6 +220,8 @@ namespace DeltaV
         internal FoundationTopologyService FoundationTopology => ShipStructure.Topology;
 
         public ShipControlService Controls => controls ?? (controls = new ShipControlService(this));
+        [NonSerialized] private CombatThreatField combatThreatField;
+        internal CombatThreatField ThreatField => combatThreatField ??= new CombatThreatField(this);
 
         [NonSerialized] private PawnSpaceflightService personnel;
         public PawnSpaceflightService Personnel => personnel ??= new PawnSpaceflightService(this);
@@ -647,6 +650,7 @@ namespace DeltaV
             }
             // Resolve projectile resources while the old identity is still registered.
             Projectiles.NotifyContainerRemoving(obj);
+            if (obj.map != null) combatThreatField?.Forget(obj.map);
             tractorLinks?.ForgetObject(obj.objectId);
             objects.Remove(obj);
             fleetMining?.Invalidate();
@@ -892,6 +896,7 @@ namespace DeltaV
             }
             if (Scribe.mode == LoadSaveMode.LoadingVars)
             {
+                combatThreatField = null;
                 objectById = null;
                 objectByMap = null;
             }
@@ -1408,12 +1413,13 @@ namespace DeltaV
                     }
                     // 相机跳到点击位置对应的对象内格（clamp 进地图），落点即所见。
                     SpaceObject frame = FrameOf(current);
-                    Vector3 universeDir = SpaceTransform.MapPointToUniverse(frame, current,
+                    Vector2 framePoint = SpaceTransform.MapToShipLocal(current,
                         new Vector2(UI.MouseMapPosition().x, UI.MouseMapPosition().z));
                     Map targetMap = target.InteriorMap;
                     SpaceObject targetFrame = FrameOf(targetMap);
                     if (targetFrame == null) return;
-                    Vector2 mapPoint = SpaceTransform.UniverseToMapPoint(targetFrame, targetMap, universeDir);
+                    if (!new SpaceTransform.PairTransform(targetFrame.pose, frame.pose).TryInverse(framePoint, out var localPoint)) return;
+                    Vector2 mapPoint = SpaceTransform.ShipLocalToMap(targetMap, localPoint);
                     SetFocusedWithCamera(target, mapPoint, Find.CameraDriver.RootSize);
                 }
             }

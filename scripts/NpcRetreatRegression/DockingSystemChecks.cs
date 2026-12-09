@@ -697,7 +697,7 @@ internal static partial class Program
             Vector2 bp = SpaceTransform.MapToShipLocal(b, CompSoftDocking.MapPoint(peerPort, 4f));
             SpacePose at = SpaceTransform.RigidPointPose(own.pose, ap, 0f), bt = SpaceTransform.RigidPointPose(host.pose, bp, 0f);
             Check(SpaceTransform.RelativeVelocity(at, bt).magnitude < .002f
-                && own.pose.angularVelocity == host.pose.angularVelocity,
+                && Math.Abs(at.angularVelocity - bt.angularVelocity) < .00001f,
                 "soft docking guide reference includes moving-host point velocity and spin");
         }
         Set(typeof(Thing), ownPort, "rotationInt", Rot4.East);

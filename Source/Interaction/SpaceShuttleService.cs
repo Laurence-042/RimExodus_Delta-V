@@ -310,7 +310,7 @@ namespace DeltaV
             SpaceObject own = universe.FrameOf(shuttle.Map);
             Gravship preview = GravshipInterop.BuildPreview(shuttle);
             if (own == null || preview == null) return null;
-            float relative = ShipOrientation.SnapAngle(own.pose.angle - host.pose.angle);
+            float relative = ShipOrientation.SnapAngle(SpaceTransform.RelativeAngle(own.pose, host.pose));
             Rot4 rotation = ShipOrientation.PlacementRotation(Rot4.East,
                 ShipOrientation.Rot4FromAngle(relative));
             // An inbound fleet member already owns its chosen berth before its hull lands.

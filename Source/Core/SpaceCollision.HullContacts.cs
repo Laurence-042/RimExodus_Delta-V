@@ -71,7 +71,7 @@ namespace DeltaV
         }
 
         internal static bool ChangedHullPose(SpacePose from, SpacePose to) =>
-            from.angle != to.angle || !from.direction.Equals(to.direction);
+            !from.heading.Equals(to.heading) || !from.direction.Equals(to.direction);
 
         internal static bool TryHullPair(HullMotion a, HullMotion b, float time,
             Func<SpaceObject, IntVec3, bool> enabled, out HullContact hit, List<(IntVec3 a, IntVec3 b)> layer = null)
@@ -88,8 +88,8 @@ namespace DeltaV
 
             using var timing = DeltaVPerformanceProbe.MeasureCurrent(PerformanceStage.HullNarrow);
             hit.time = float.PositiveInfinity;
-            float turn = Mathf.Abs(SpaceTransform.WrapAngle(a.to.angle - aFrom.angle))
-                + Mathf.Abs(SpaceTransform.WrapAngle(b.to.angle - bFrom.angle));
+            float turn = Mathf.Abs(SpaceTransform.RelativeAngle(a.to, aFrom))
+                + Mathf.Abs(SpaceTransform.RelativeAngle(b.to, bFrom));
             int segments = Mathf.Max(1, Mathf.CeilToInt(turn / (2f * Mathf.Deg2Rad)));
             for (int segment = 0; segment < segments; segment++)
             {
@@ -109,14 +109,17 @@ namespace DeltaV
             SpacePose a0 = a.At(start), a1 = a.At(end), b0 = b.At(start), b1 = b.At(end);
             Vector2 aOrigin = SpaceTransform.ShipLocalOrigin(a.map);
             Vector2 bOrigin = SpaceTransform.ShipLocalOrigin(b.map);
-            Vector2 begin = aOrigin + SpaceTransform.UniverseToShipLocal(a0, b0.direction);
-            Vector2 finish = aOrigin + SpaceTransform.UniverseToShipLocal(a1, b1.direction);
+            var first = new SpaceTransform.PairTransform(a0, b0);
+            var last = new SpaceTransform.PairTransform(a1, b1);
+            if (!first.Valid || !last.Valid) return;
+            Vector2 begin = aOrigin + new SpaceTransform.PairTransform(b0, a0).Apply(Vector2.zero);
+            Vector2 finish = aOrigin + new SpaceTransform.PairTransform(b1, a1).Apply(Vector2.zero);
             float margin = b.radius + 2f;
             var window = CellRect.FromLimits(Mathf.FloorToInt(Mathf.Min(begin.x, finish.x) - margin),
                 Mathf.FloorToInt(Mathf.Min(begin.y, finish.y) - margin),
                 Mathf.CeilToInt(Mathf.Max(begin.x, finish.x) + margin),
                 Mathf.CeilToInt(Mathf.Max(begin.y, finish.y) + margin));
-            foreach (IntVec3 cell in a.surface.OccupiedCells(window))
+            foreach (IntVec3 cell in a.surface.BoundaryCells(window))
             {
                 if (!HullContactCell(a.map, a.surface, cell, out _)) continue;
                 for (int edge = 0; edge < 4; edge++)
@@ -133,8 +136,8 @@ namespace DeltaV
                     for (int sample = -1; sample <= 1; sample++)
                     {
                         Vector2 local = edgeCenter + side * (sample * (.5f - EdgeInset));
-                        Vector2 from = bOrigin + InOtherMap(a0, b0, local);
-                        Vector2 delta = bOrigin + InOtherMap(a1, b1, local) - from;
+                        Vector2 from = bOrigin + first.Apply(local);
+                        Vector2 delta = bOrigin + last.Apply(local) - from;
                         float length = delta.magnitude;
                         if (length < .00001f) continue;
                         Vector2 direction = delta / length;
@@ -173,8 +176,5 @@ namespace DeltaV
             }
         }
 
-        private static Vector2 InOtherMap(SpacePose from, SpacePose target, Vector2 local) =>
-            SpaceTransform.UniverseToShipLocal(target,
-                OrbitSphere.Move(from.direction, SpaceTransform.Rotate(local, from.angle)));
     }
 }

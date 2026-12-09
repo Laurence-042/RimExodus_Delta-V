@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <RimWorldVersion>1.7</RimWorldVersion>
+    <BaseIntermediateOutputPath>../../Source/obj/RigidGeometryExperiment/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="../../build/RimWorldReferences.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>RigidGeometryExperiment</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputPath>../../Source/obj/RigidGeometryExperiment/bin/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NuGetAudit>false</NuGetAudit>
+    <ProductionDll Condition="'$(ProductionDll)' == ''">../../1.7/Assemblies/DeltaV.dll</ProductionDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DeltaV">
+      <HintPath>$(ProductionDll)</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="RimExodus.Maps">
+      <HintPath>../../References/REF/1.7/RimExodus.Maps.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

@@ -191,11 +191,7 @@ namespace DeltaV
         {
             if (time == 0 || pose.velocity.sqrMagnitude < 1e-12f && Mathf.Abs(pose.angularVelocity) < 1e-8f) return pose;
             var result = pose;
-            result.position = OrbitSphere.Move(pose.position, pose.velocity * time);
-            result.velocity = SpaceTransform.TransportVelocity(pose, result.position);
-            Vector2 facing = SpaceTransform.TransportTangent(new Vector2(Mathf.Cos(pose.angle), Mathf.Sin(pose.angle)),
-                pose.position, result.position);
-            result.angle = SpaceTransform.WrapAngle(Mathf.Atan2(facing.y, facing.x) + pose.angularVelocity * time);
+            result.Advance(time);
             return result;
         }
 

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LanguageData>
+  <DeltaV_ThreatManeuver>Choose a position using nearby firepower, turret traverse and cooldown, favoring opportunities on the flank or rear.</DeltaV_ThreatManeuver>
+  <DeltaV_ThreatTarget>Selected by distance and firepower: {0} · score {1}</DeltaV_ThreatTarget>
+  <DeltaV_ThreatCenterFire>Aim ahead of the hull center. Explicit part orders and custom fire-control rules take priority.</DeltaV_ThreatCenterFire>
   <DeltaV_EngagementTitle>Engagement value and risk</DeltaV_EngagementTitle>
   <DeltaV_EngagementSwitch>Score gain required to change position</DeltaV_EngagementSwitch>
   <DeltaV_EngagementWeight>Score multiplier</DeltaV_EngagementWeight>

@@ -65,14 +65,17 @@ namespace DeltaV
                 if (now >= nextPoseTick || decisionDue) cause |= CombatReplanCause.Periodic;
             }
             bool slotChanged = fleetAttack != null && appliedSlot != fleetAttack.Assigned;
-            if (changed || driveChanged || decisionDue || slotChanged || now >= nextTacticTick)
+            bool threatStructureChanged = tacticStructureVersion != (ship.StructuralState?.GeometryRevision ?? 0)
+                && UsesThreatManeuver(ship, control?.Strategy(ship) ?? ship.Combat.strategy, activeRule);
+            if (changed || driveChanged || decisionDue || slotChanged || threatStructureChanged || now >= nextTacticTick)
             {
                 long ruleStart = performance.Start();
-                var facts = control?.Facts(ship, own, changed || driveChanged || decisionDue) ?? new CombatStrategyFacts(universe, ship, own);
                 var selection = new CombatSelectionTrace();
                 var strategy = control?.Strategy(ship) ?? ship.Combat.strategy;
                 var previousRule = activeRule;
-                var rule = strategy.Maneuver(facts.Context(enemy.Ship), activeRule, selection);
+                var rule = strategy.maneuverRules.Count == 0 ? strategy.DefaultManeuverRule
+                    : strategy.Maneuver((control?.Facts(ship, own, changed || driveChanged || decisionDue)
+                        ?? new CombatStrategyFacts(universe, ship, own)).Context(enemy.Ship), activeRule, selection);
                 if (ship.Combat != null) ship.Combat.lastManeuverSelection = selection;
                 performance.Record(PerformanceStage.CombatRule, ruleStart);
                 if ((performance.Enabled || traceAi) && activeRule != rule) cause |= CombatReplanCause.Rule;
@@ -89,7 +92,8 @@ namespace DeltaV
                     Vector2.Dot(relative, tangent), ownerId.key);
                 // A new physical model refreshes flight feasibility immediately; it
                 // does not create an extra tactical search before the decision clock.
-                bool poseReevaluated = changed || decisionDue || now >= nextPoseTick;
+                bool poseReevaluated = changed || decisionDue || now >= nextPoseTick
+                    || UsesThreatManeuver(ship, strategy, rule) && tacticStructureVersion != (ship.StructuralState?.GeometryRevision ?? 0);
                 var candidatePoses = new Dictionary<float, CombatAttackPose>();
                 System.Func<float, float, float> repositionPreference = null;
                 bool freeReposition = settings.behavior == CombatTactic.Automatic && settings.bearing == CombatBearing.Free;
@@ -183,7 +187,7 @@ namespace DeltaV
                     ClearFixedAim();
                 else if (poseReevaluated || coordinated)
                 {
-                    if (previousRule != rule) ClearFixedAim();
+                    if (previousRule != rule || UsesThreatManeuver(ship, strategy, rule)) ClearFixedAim();
                     if (engagementResult?.fixedAimWeapon != null)
                     {
                         FixedAimWeapon = engagementResult.fixedAimWeapon;
@@ -213,7 +217,7 @@ namespace DeltaV
                         : CombatFlightPlanner.Brake(own.pose, drive, now);
                 tacticIntent.localAnchor = anchorLocal;
                 if (!tacticIntent.holdCurrent || tacticIntent.brakeTarget.HasValue) SharedFixedAim = aim;
-                nextTacticTick = now + 30;
+                nextTacticTick = now + (UsesThreatManeuver(ship, strategy, rule) ? 120 : 30);
                 hasTactic = true;
                 activeRule = rule;
                 lastOffenseEnabled = offenseEnabled;
@@ -245,6 +249,13 @@ namespace DeltaV
                         engagementResult.incoming.ToString("0.#"), engagementResult.travel.ToString("0.#"),
                         engagementResult.velocity.ToString("0.#"), engagementResult.reverse.ToString("0.#"))
                         + (engagementResult.uncertain ? "\n" + "DeltaV_EngagementUncertain".Translate().ToString() : "");
+                if (UsesThreatManeuver(ship, strategy, rule) && ship.Combat != null)
+                    ship.Combat.lastManeuverReason = "DeltaV_ThreatManeuver".Translate()
+                        + "\n" + "DeltaV_CombatPoseStatus".Translate(
+                            (reposition.PhaseAt(target.position) * Mathf.Rad2Deg).ToString("0"),
+                            (Mathf.Max(0, reposition.nextTick - now) / 60f).ToString("0.0"),
+                            attackPose.firepower.ToString("0.0"), attackPose.mobility.ToString("0.0"),
+                            attackPose.preference.ToString("0.0"));
             }
             else if (SolveFixedAim(ship, own, self, control, now) is FixedWeaponAim aim)
             {

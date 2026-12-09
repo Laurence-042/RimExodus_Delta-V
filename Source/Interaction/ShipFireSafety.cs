@@ -42,28 +42,13 @@ namespace DeltaV
                     || (offset - direction * centerAlong).sqrMagnitude > radius * radius) continue;
                 Vector2 localDirection = view.DirectionFromUniverse(muzzle, direction);
                 Vector2 from = view.FromUniverse(muzzle);
-                var query = new SpaceCollision.RayQuery(candidate, collectCover: false);
                 var ownDeck = candidate == own && attacker.Identity.kind == DriveSubjectKind.Foundation
                     ? attacker.StructuralState?.Foundation : null;
-                HashSet<Thing> passed = null;
-                var passedCells = ownDeck;
-                while (query.NextLocal(from, localDirection, length, null, 0f, passed, passedCells,
+                var query = new SpaceCollision.RayQuery(candidate, collectCover: false,
+                    passBody: candidate == own || passesFleet ? IsTransparent : null);
+                if (query.NextLocal(from, localDirection, length, null, 0f, null, ownDeck,
                     _ => false, _ => false, out SpaceCollision.RayContact contact))
                 {
-                    // A second ship can occupy even the same deck cell. Exclude only the
-                    // contacted building, then let the collision query resolve that cell again.
-                    if (candidate == own && contact.building != null && contact.building == attacker.Anchor
-                        || (candidate == own || passesFleet) && IsTransparent(contact))
-                    {
-                        if (contact.building != null) (passed ??= new HashSet<Thing>()).Add(contact.building);
-                        else
-                        {
-                            if (passedCells == ownDeck)
-                                passedCells = ownDeck == null ? new HashSet<IntVec3>() : new HashSet<IntVec3>(ownDeck);
-                            passedCells.Add(contact.cell);
-                        }
-                        continue;
-                    }
                     float along = OrbitSphere.ArcCells(muzzle, view.ToUniverse(contact.point));
                     if (along < firstAlong)
                     {
@@ -71,10 +56,12 @@ namespace DeltaV
                         firstObject = candidate;
                         firstContact = contact;
                     }
-                    break;
                 }
-                bool IsTransparent(SpaceCollision.RayContact hit)
+                bool IsTransparent(IntVec3 cell, Thing building)
                 {
+                    if (candidate == own && building != null && building == attacker.Anchor) return true;
+                    var hit = new SpaceCollision.RayContact(default, default, cell,
+                        building == null ? SpaceCellKind.Substructure : SpaceCellKind.Building, building);
                     DriveSubject member = view.ContactOwner(hit);
                     return member == attacker.Identity || passesFleet && member.key > 0
                         && universe.Fleets.RootOf(member) == root;

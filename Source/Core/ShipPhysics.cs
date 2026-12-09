@@ -642,6 +642,15 @@ namespace DeltaV
             bool assistX, bool assistZ, bool assistW, float pilotFrameAngle = 0f, DriveInputBasis? inputBasis = null)
         {
             SpacePose pose = obj.pose;
+            if (report == PointMassReport && !obj.AppliesPassiveDrag
+                && force.x == 0f && force.y == 0f && torque == 0f
+                && !assistX && !assistZ && !assistW)
+            {
+                if (!report.allowsAngularMotion) pose.angularVelocity = 0f;
+                pose.Advance(dt);
+                obj.pose = pose;
+                return;
+            }
             SpacePose center = SpaceTransform.RigidPointPose(pose, report.comLocal, 0f);
             // 分配器与推进器几何都在稳定 Map 局部系；只有积分入切空间速度时旋转一次。
             Vector2 accel = SpaceTransform.TransportTangent(SpaceTransform.Rotate(force, pose.angle),
@@ -649,7 +658,7 @@ namespace DeltaV
             float alpha = torque / report.inertia;
 
             Vector2 velocity = center.velocity + accel * dt;
-            float angularVelocity = report.allowsAngularMotion ? pose.angularVelocity + alpha * dt : 0f;
+            float angularVelocity = report.allowsAngularMotion ? center.angularVelocity + alpha * dt : 0f;
 
             // 被动阻力：v ← v · 2^(−dt/halfLife)（精确的每 tick 半衰期指数衰减）。
             // 开关/参数变化即时生效；与 MPC 预测（OnlineMpcGuidance）同一定义。
@@ -745,10 +754,7 @@ namespace DeltaV
 
         private static SpacePose DriftCenter(SpacePose center, Vector2 localCenter, float dt)
         {
-            Vector3 from = center.position;
-            center.direction = OrbitSphere.Move(center.direction, center.velocity * dt);
-            center.angle = SpaceTransform.WrapAngle(center.angle + center.angularVelocity * dt);
-            center.velocity = SpaceTransform.TransportTangent(center.velocity, from, center.position);
+            center.Advance(dt);
             return localCenter == Vector2.zero ? center
                 : SpaceTransform.AlignLocalPoint(center, Vector2.zero, localCenter, 0f);
         }

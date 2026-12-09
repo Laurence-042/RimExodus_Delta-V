@@ -301,11 +301,12 @@ namespace DeltaV
             }
             SpacePose target = SpaceTransform.RigidPointPose(frame.pose, plan.localOffset,
                 plan.relativeAngle);
-            Vector3 position = SpaceTransform.FocusedDrawPosition(frame, marker.Map, target.position,
+            var pair = new SpaceTransform.PairTransform(target, frame.pose);
+            if (!pair.Valid) return;
+            Vector3 position = SpaceTransform.FocusedDrawPosition(frame, marker.Map, target, Vector2.zero,
                 AltitudeLayer.MetaOverlays.AltitudeFor() + Altitudes.AltInc * 4f);
-            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, target.angle);
             float side = asset.texture.width;
-            Matrix4x4 matrix = Matrix4x4.TRS(position, rotation, new Vector3(side, 1f, side));
+            Matrix4x4 matrix = pair.Matrix(position) * Matrix4x4.Scale(new Vector3(side, 1f, side));
             Graphics.DrawMesh(MeshPool.plane10, matrix, material, 0);
         }
 

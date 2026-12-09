@@ -113,15 +113,10 @@ namespace DeltaV
         internal static SpacePose ReferencePose(SpacePose leader, Vector2 slot,
             float heading, float angularVelocity)
         {
-            var motion = new SpacePose(leader.position, heading)
-            {
-                velocity = leader.velocity,
-                angularVelocity = angularVelocity
-            };
-            SpacePose reference = SpaceTransform.RigidPointPose(motion, slot, 0f);
-            reference.angle = heading;
-            reference.angularVelocity = angularVelocity;
-            return reference;
+            var motion = leader;
+            motion.angle = heading;
+            motion.angularVelocity = angularVelocity;
+            return SpaceTransform.RigidPointPose(motion, slot, 0f);
         }
 
         internal static float Spacing(float clearance, float leaderRadius, float maximumChildRadius)
@@ -151,8 +146,7 @@ namespace DeltaV
             internal bool initialized;
             internal int headingTick = -1;
             internal int assignmentTick = -1;
-            internal float heading;
-            internal float angularVelocity;
+            internal SpacePose orientation;
             internal readonly Dictionary<DriveSubject, Vector2> slots = new();
         }
 
@@ -259,8 +253,10 @@ namespace DeltaV
                     ? ShipRegistry.ShipPose(own) : default;
             SpacePose leaderPose = LeaderPose(leaderShip, anchor, container);
             LeaderFrame orientation = HeadingFrame(order.leader, leaderPose, frame);
+            SpacePose headingAtLeader = orientation.orientation;
+            headingAtLeader.MoveTo(leaderPose.direction);
             return FleetFormation.ReferencePose(leaderPose, slot,
-                orientation.heading, orientation.angularVelocity);
+                headingAtLeader.angle, headingAtLeader.angularVelocity);
         }
 
         private LeaderFrame HeadingFrame(DriveSubject subject, SpacePose pose, LeaderFrame frame)
@@ -313,8 +309,13 @@ namespace DeltaV
             if (frame.headingTick == now) return;
             int elapsed = frame.headingTick < 0 ? 1 : Math.Max(1, now - frame.headingTick);
             frame.headingTick = now;
-            FleetFormation.AdvanceHeading(ref frame.initialized, ref frame.heading,
-                ref frame.angularVelocity, leaderPose.velocity, leaderPose.angle, elapsed);
+            if (frame.initialized) frame.orientation.MoveTo(leaderPose.direction);
+            else frame.orientation = leaderPose;
+            float heading = frame.orientation.angle, omega = frame.orientation.angularVelocity;
+            FleetFormation.AdvanceHeading(ref frame.initialized, ref heading,
+                ref omega, leaderPose.velocity, leaderPose.angle, elapsed);
+            frame.orientation.angle = heading;
+            frame.orientation.angularVelocity = omega;
         }
 
         private bool Valid(FollowOrder order)

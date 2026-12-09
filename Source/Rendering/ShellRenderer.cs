@@ -148,15 +148,16 @@ namespace DeltaV
             }
             if (obj is MapSpaceObject { PersonnelPawn: Pawn pawn } && pawn.Spawned)
             {
-                Vector3 point = SpaceTransform.FocusedDrawPosition(frame, frameMap, obj.pose.position, 0f);
+                var pair = new SpaceTransform.PairTransform(obj.pose, frame.pose);
+                if (!pair.Valid) return false;
+                Vector3 point = SpaceTransform.FocusedDrawPosition(frame, frameMap, obj.pose, Vector2.zero, 0f);
                 if (!Find.CameraDriver.CurrentViewRect.ExpandedBy(2).Contains(point.ToIntVec3())) return false;
-                Quaternion bodyRotation = SpaceTransform.FocusedMeshRotation(frame, obj.pose.angle);
                 MapOverlayRenderer.BeginQuadBatch();
                 ShellDrawCapture.Capture(() =>
                 {
                     pawn.DynamicDrawPhaseAt(DrawPhase.EnsureInitialized, Vector3.zero);
                     pawn.DynamicDrawPhaseAt(DrawPhase.Draw, Vector3.zero);
-                }, Matrix4x4.TRS(point, bodyRotation, Vector3.one), ShellSurfaceLayer.Exposed, 0f);
+                }, pair.Matrix(point), ShellSurfaceLayer.Exposed, 0f);
                 if (TryGetMapDisplayTransform(frame, frameMap, obj, out Matrix4x4 personnelMatrix,
                     out Quaternion personnelRotation))
                     ThrusterEffects.CollectShellFlames(obj, obj.map, personnelMatrix, personnelRotation);
@@ -212,11 +213,12 @@ namespace DeltaV
             rotation = default;
             Map map = obj?.map;
             if (frame == null || frameMap == null || map == null || map.Disposed) return false;
-            rotation = SpaceTransform.FocusedMeshRotation(frame, obj.pose.angle);
-            Vector3 drawPos = SpaceTransform.FocusedDrawPosition(frame, frameMap, obj.pose.position, 0f);
+            var pair = new SpaceTransform.PairTransform(obj.pose, frame.pose);
+            if (!pair.Valid) return false;
+            rotation = Quaternion.Euler(0f, -(float)System.Math.Atan2(pair.yx, pair.xx) * Mathf.Rad2Deg, 0f);
             Vector2 sourceOrigin = SpaceTransform.ShipLocalOrigin(map);
-            Vector3 translation = drawPos - rotation * new Vector3(sourceOrigin.x, 0f, sourceOrigin.y);
-            matrix = Matrix4x4.TRS(translation, rotation, Vector3.one);
+            Vector2 translation = pair.Apply(-sourceOrigin) + SpaceTransform.ShipLocalOrigin(frameMap);
+            matrix = pair.Matrix(new Vector3(translation.x, 0f, translation.y));
             return true;
         }
 

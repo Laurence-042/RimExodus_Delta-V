@@ -269,11 +269,14 @@ namespace DeltaV
             Impulse(retained, out _);
             evt.hullImpulse = retained < 1f;
 
-            foreach (var entry in batch.walls)
-                ApplyDamage(entry.Value.receiver, entry.Value.cell, entry.Key, entry.Value.damage, entry.Value.instigator);
-            foreach (var entry in batch.foundations)
-                if (entry.Value.cover == null || entry.Value.cover.Destroyed)
-                    ApplyDamage(entry.Value.receiver, entry.Key.cell, null, entry.Value.damage, entry.Value.instigator);
+            using (Current.Game?.GetComponent<UniverseManager>()?.ShipStructure.BeginChanges())
+            {
+                foreach (var entry in batch.walls)
+                    ApplyDamage(entry.Value.receiver, entry.Value.cell, entry.Key, entry.Value.damage, entry.Value.instigator);
+                foreach (var entry in batch.foundations)
+                    if (entry.Value.cover == null || entry.Value.cover.Destroyed)
+                        ApplyDamage(entry.Value.receiver, entry.Key.cell, null, entry.Value.damage, entry.Value.instigator);
+            }
 
             if (retained <= 0f || !batch.source.live || !batch.target.live) return;
             foreach (var pair in batch.pairs)

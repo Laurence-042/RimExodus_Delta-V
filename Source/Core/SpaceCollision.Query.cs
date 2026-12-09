@@ -116,8 +116,11 @@ namespace DeltaV
             internal readonly List<IntVec3> foundationCells = new List<IntVec3>();
             private readonly SweptBody footprint = new SweptBody();
             private readonly Predicate<IntVec3> includeBody;
-            internal RayQuery(SpaceObject target, ShipBase scope = null, bool collectCover = true)
+            internal readonly Func<IntVec3, Thing, bool> PassBody;
+            internal RayQuery(SpaceObject target, ShipBase scope = null, bool collectCover = true,
+                Func<IntVec3, Thing, bool> passBody = null)
             {
+                PassBody = passBody;
                 this.target = TargetView.Of(target);
                 map = this.target.map;
                 surface = map != null && this.target.Valid && !this.target.HasEntity ? SurfaceFor(target) : null;
@@ -234,6 +237,7 @@ namespace DeltaV
                 HashSet<Thing> coverBuildings, HashSet<IntVec3> coverCells, bool skipHull)
             {
                 contact = default;
+                if (PassBody != null && passed == null) passed = new HashSet<Thing>();
                 var props = projectile?.GetCompProperties<CompProperties_SpaceProjectile>();
                 CompSpaceShield line = null; ShieldArc guard = null;
                 Vector2 linePoint = default, lineNormal = default, guardPoint = default;
@@ -257,7 +261,7 @@ namespace DeltaV
                     float hullEnd = Mathf.Min(end, projection + surface.boundsRadius + radius + 1);
                     if (TryFindHullContact(footprint, map, surface, from, dir, dir,
                         near, hullEnd, passed, passedCells, includeBody, skipSubstructure, out contact,
-                        coverBuildings, coverCells)) return true;
+                        coverBuildings, coverCells, PassBody)) return true;
                 }
                 if (guard != null && guardAlong <= lineAlong)
                     contact = new RayContact(guardPoint, (guardPoint - guard.center).normalized,

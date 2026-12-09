@@ -32,11 +32,15 @@ namespace DeltaV
     {
         // The sole stored direction of SpacePose. Vector3 is a computed Unity/API view,
         // never a second position or a residual-displacement accumulator.
-        internal struct Direction
+        internal struct Direction : IEquatable<Direction>
         {
             internal double x, y, z;
             internal Direction(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
             internal Direction(Vector3 v) : this(v.x, v.y, v.z) { }
+            public bool Equals(Direction other) => x == other.x && y == other.y && z == other.z;
+            public override bool Equals(object value) => value is Direction other && Equals(other);
+            public override int GetHashCode()
+            { unchecked { return (x.GetHashCode() * 397 ^ y.GetHashCode()) * 397 ^ z.GetHashCode(); } }
             internal Vector3 Vector => new Vector3((float)x, (float)y, (float)z);
             internal double LengthSquared => Dot(this, this);
             internal Direction Normalized => LengthSquared > 0d ? this * (1d / Math.Sqrt(LengthSquared)) : this;
@@ -245,7 +249,7 @@ namespace DeltaV
             east = e.Vector; north = n.Vector;
         }
 
-        private static void Basis(Direction dir, out Direction east, out Direction north)
+        internal static void Basis(Direction dir, out Direction east, out Direction north)
         {
             Direction up = dir.Normalized;
             Direction northRef = new Direction(0d, 1d, 0d);
@@ -257,6 +261,34 @@ namespace DeltaV
             }
             north = north.Normalized;
             east = Direction.Cross(up, north) * EastSign;
+        }
+
+        // Minimal rotation between normals. Unlike projecting onto the destination
+        // tangent plane this preserves speed and orientation through the geographic poles.
+        internal static Direction Transport(Direction vector, Direction from, Direction to)
+        {
+            Direction a = from.Normalized, b = to.Normalized;
+            double dot = Direction.Dot(a, b);
+            if (dot > -0.999999999999d)
+            {
+                Direction axis = Direction.Cross(a, b);
+                Direction first = Direction.Cross(axis, vector);
+                return vector + first + Direction.Cross(axis, first) * (1d / (1d + dot));
+            }
+            Basis(a, out Direction tangent, out _);
+            return tangent * (2d * Direction.Dot(tangent, vector)) - vector;
+        }
+
+        internal static Direction Tangent(Direction origin, Vector2 components)
+        {
+            Basis(origin, out Direction east, out Direction north);
+            return east * components.x + north * components.y;
+        }
+
+        internal static Vector2 Components(Direction origin, Direction vector)
+        {
+            Basis(origin, out Direction east, out Direction north);
+            return new Vector2((float)Direction.Dot(vector, east), (float)Direction.Dot(vector, north));
         }
 
         /// <summary>

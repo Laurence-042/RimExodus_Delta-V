@@ -439,7 +439,7 @@ namespace DeltaV
             if (!flight.tracked || flight.reference != null && combatHorizon <= 0f) arrivalReference = desired;
             Vector2 posErr = -OrbitSphere.Offset(targetDirection, pose.position);
             Vector2 vel = SpaceTransform.TransportVelocity(pose, targetDirection) - hostVelocity;
-            float angleErr = SpaceTransform.WrapAngle(targetAngle - pose.angle);
+            float angleErr = SpaceTransform.RelativeAngle(desired, pose);
             float omega = pose.angularVelocity - hostOmega;
             if (flight.combatOrbit)
             {

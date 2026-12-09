@@ -63,14 +63,16 @@ namespace DeltaV
         internal bool DrawPayload(SpaceObject frame, Map frameMap, bool foreground)
         {
             if (payload?.Entity is not Thing { Destroyed: false }) return false;
-            Vector3 point = SpaceTransform.FocusedDrawPosition(frame, frameMap, pose.position, 0f);
+            var pair = new SpaceTransform.PairTransform(pose, frame.pose);
+            if (!pair.Valid) return false;
+            Vector3 point = SpaceTransform.FocusedDrawPosition(frame, frameMap, pose, Vector2.zero, 0f);
             if (!Find.CameraDriver.CurrentViewRect.ExpandedBy(2).Contains(point.ToIntVec3())) return false;
-            Quaternion rotation = foreground ? SpaceTransform.FocusedSpriteRotation(frame, pose.angle)
-                : SpaceTransform.FocusedMeshRotation(frame, pose.angle);
+            Matrix4x4 matrix = pair.Matrix(point);
             if (foreground) point.y = AltitudeLayer.Terrain.AltitudeFor() + Altitudes.AltInc * 10f;
+            if (foreground) matrix = pair.Matrix(point) * Matrix4x4.Rotate(Quaternion.Euler(0f, 90f, 0f));
             MapOverlayRenderer.BeginQuadBatch();
             ShellDrawCapture.Capture(() => payload.Draw(Vector3.zero),
-                Matrix4x4.TRS(point, rotation, Vector3.one), ShellSurfaceLayer.Exposed, 0f);
+                matrix, ShellSurfaceLayer.Exposed, 0f);
             return true;
         }
 

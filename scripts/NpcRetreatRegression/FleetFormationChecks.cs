@@ -52,7 +52,12 @@ internal static partial class Program
         { velocity = new Vector2(3f, 1f), angularVelocity = 4f };
         SpacePose held = FleetFormation.ReferencePose(leader, new Vector2(-10f, 4f), east, 0f);
         SpacePose turning = FleetFormation.ReferencePose(leader, new Vector2(-10f, 4f), heading, omega);
-        Check(held.angularVelocity == 0f && held.angle == east
+        var unspunLeader = leader; unspunLeader.angularVelocity = 0f;
+        SpacePose unspun = FleetFormation.ReferencePose(unspunLeader, new Vector2(-10f, 4f), east, 0f);
+        var headingFrame = leader; headingFrame.angle = east;
+        Check(held.angularVelocity == unspun.angularVelocity
+            && SpaceTransform.RelativeAngle(held, unspun) == 0f
+            && Math.Abs(SpaceTransform.RelativeAngle(held, headingFrame)) < .000001f
             && OrbitSphere.ArcCells(held.position, turning.position) > .01f,
             "formation references ignore hull spin while smooth heading changes move their slots");
 
@@ -144,19 +149,21 @@ internal static partial class Program
         SpacePose tail = Read(leaf);
         SpacePose center = ShipRegistry.ShipPose(middle);
         var offset = OrbitSphere.Offset(center.position, tail.position);
-        Check(tail.angle == Read(middle).angle && offset.x < -1f && Math.Abs(offset.y) < .01f
+        Check(Math.Abs(SpaceTransform.RelativeAngle(tail, Read(middle))) < .00001f
+            && offset.x < -1f && Math.Abs(offset.y) < .01f
             && (tail.velocity - center.velocity).magnitude < .01f,
             "with the root stopped, the column stays behind its reversing middle ship and follows its translation");
         rootFrame.pose.velocity = Vector2.up * 10f;
         Tick();
         tail = Read(leaf);
         SpacePose upstream = Read(middle);
-        Check(upstream.angularVelocity > 0f && tail.angle == upstream.angle
-            && tail.angularVelocity == upstream.angularVelocity && Read(leaf).angle == tail.angle,
+        Check(upstream.angularVelocity > 0f && Math.Abs(SpaceTransform.RelativeAngle(tail, upstream)) < .00001f
+            && Math.Abs(tail.angularVelocity - upstream.angularVelocity) < .00001f && Read(leaf).Equals(tail),
             "leaf-first evaluation inherits the same tick's smoothed turning frame without double stepping");
         Tick();
         upstream = Read(middle);
-        Check(Read(leaf).angle == upstream.angle, "parent-first evaluation also shares the current heading");
+        Check(Math.Abs(SpaceTransform.RelativeAngle(Read(leaf), upstream)) < .00001f,
+            "parent-first evaluation also shares the current heading");
         universe.Autopilot.Detach(middle.Identity);
         Tick();
         Check(Math.Abs(Math.Abs(Read(leaf).angle) - Mathf.PI) < .001f,

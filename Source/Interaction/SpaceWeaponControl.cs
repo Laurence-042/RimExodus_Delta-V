@@ -26,6 +26,21 @@ namespace DeltaV
             && input.Projectile == live.Projectile && input.Speed == live.Speed && input.MuzzleMap.Equals(live.MuzzleMap);
     }
 
+    // Passed only from the synchronous PD candidate check to this weapon's execution.
+    // Never stored in a lock: no integration or firing callback may intervene.
+    internal readonly struct WeaponTrackingAim
+    {
+        private readonly WeaponAimInfo input;
+        internal readonly Vector3 Point;
+        private readonly int tick;
+        internal WeaponTrackingAim(WeaponAimInfo input, Vector3 point)
+        { this.input = input; Point = point; tick = Find.TickManager.TicksGame; }
+        internal bool Matches(WeaponAimInfo live) => tick == Find.TickManager.TicksGame
+            && input.Projectile == live.Projectile && input.Speed == live.Speed
+            && input.MinRange == live.MinRange && input.Range == live.Range
+            && input.Muzzle.Equals(live.Muzzle) && input.MuzzleMap.Equals(live.MuzzleMap);
+    }
+
     /// <summary>Controller intent only. A resolved target is valid for this call, never a held position snapshot.</summary>
     public readonly struct WeaponControlCommand
     {
@@ -35,16 +50,19 @@ namespace DeltaV
         public readonly CombatTarget Target;
         public readonly ResolvedCombatTarget Resolved;
         internal readonly FixedWeaponAim? FixedAim;
+        internal readonly WeaponTrackingAim? TrackingAim;
         public WeaponControlCommand(Vector2 localPoint, bool trigger)
         { Source = WeaponControlSource.Manual; Trigger = trigger; Predict = false;
-            LocalPoint = localPoint; Target = default; Resolved = default; FixedAim = null; }
+            LocalPoint = localPoint; Target = default; Resolved = default; FixedAim = null; TrackingAim = null; }
         public WeaponControlCommand(CombatTarget target, ResolvedCombatTarget resolved,
             bool predict, WeaponControlSource source, bool trigger = true)
         { Source = source; Trigger = trigger; Predict = predict; Target = target; Resolved = resolved;
-            LocalPoint = null; FixedAim = null; }
+            LocalPoint = null; FixedAim = null; TrackingAim = null; }
+        internal WeaponControlCommand(CombatTarget target, ResolvedCombatTarget resolved, WeaponTrackingAim? aim)
+            : this(target, resolved, true, WeaponControlSource.PointDefense) { TrackingAim = aim; }
         internal WeaponControlCommand(FixedWeaponAim aim, ResolvedCombatTarget resolved)
         { Source = WeaponControlSource.Automatic; Trigger = true; Predict = false; Target = aim.Target;
-            Resolved = resolved; LocalPoint = null; FixedAim = aim; }
+            Resolved = resolved; LocalPoint = null; FixedAim = aim; TrackingAim = null; }
     }
 
     public sealed partial class SpaceWeaponService
@@ -122,7 +140,9 @@ namespace DeltaV
             else
             {
                 aim = command.Resolved.Pose.position;
-                if (command.Predict && !SpaceWeaponBallistics.TryAim(info, container.pose, command.Resolved.Pose, out aim))
+                bool reused = command.TrackingAim is WeaponTrackingAim tracked && tracked.Matches(info);
+                if (reused) aim = command.TrackingAim.Value.Point;
+                if (command.Predict && !reused && !SpaceWeaponBallistics.TryAim(info, container.pose, command.Resolved.Pose, out aim))
                 {
                     if (command.Source == WeaponControlSource.PointDefense)
                     {

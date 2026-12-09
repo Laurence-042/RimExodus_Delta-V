@@ -53,6 +53,7 @@ namespace DeltaV
             /// 但敌方点防射束与来袭弹仍按派系敌意正常碰撞。
             /// </summary>
             public bool ignoreNonHostileProjectiles;
+            internal bool laser;
             public Vector3 from;
             public Vector3 to;
             /// <summary>弹体脚印等效半径（1×1 ≈ 0.71、2×1 ≈ 1.12）。</summary>
@@ -388,6 +389,7 @@ namespace DeltaV
                 if (geometry.kind != SpaceCellKind.Empty)
                     surface.SetCell(map, geometry.cell, geometry.kind, geometry.building);
             }
+            surface.RebuildBoundary(map);
             surface.owner = obj;
             // The default map provider classifies the entire map. Custom providers
             // may omit valid cells and must be re-enumerated on invalidation.
@@ -451,6 +453,10 @@ namespace DeltaV
         /// 先动后撞，消除一拍滞后）。注销/销毁不在本循环内发生（回调经帧边界）。
         /// </summary>
         public static void SweepAndResolve(UniverseManager universe, List<SweptBody> bodies)
+            => SweepAndResolve(universe, bodies, null);
+
+        internal static void SweepAndResolve(UniverseManager universe, List<SweptBody> bodies,
+            SchedulingBuckets buckets)
         {
             if (universe == null) return;
             if (bodies.Count == 0) return;
@@ -469,7 +475,7 @@ namespace DeltaV
                     Vector3 segmentFrom = body.from;
                     SweepContact contact;
                     if (sameCell.HasValue) contact = sameCell.Value;
-                    else if (!TryFindFirstContact(universe, objects, body, ref passed, out contact))
+                    else if (!FindFirstContact(universe, objects, body, buckets, ref passed, out contact))
                     {
                         if (body.timedFuseActive)
                             body.timedFuseRemaining -= OrbitSphere.ArcCells(segmentFrom, body.to);
@@ -508,6 +514,11 @@ namespace DeltaV
 
         private static bool TryFindFirstContact(UniverseManager universe, List<SpaceObject> objects,
             SweptBody body, ref Dictionary<SpaceObject, PassedContacts> passed, out SweepContact first)
+            => FindFirstContact(universe, objects, body, null, ref passed, out first);
+
+        private static bool FindFirstContact(UniverseManager universe, List<SpaceObject> objects,
+            SweptBody body, SchedulingBuckets buckets,
+            ref Dictionary<SpaceObject, PassedContacts> passed, out SweepContact first)
         {
             if (body.dead) { first = default; return false; }
             DriveSubject firingShip = body.damageSource.Attacker;
@@ -515,39 +526,38 @@ namespace DeltaV
             SpaceObject source = body.weapon != null && firingShip.key > 0
                 ? universe.ObjectById(firingShip.objectId) : null;
             bool hasTimedFuse = TryFindTimedFuseContact(universe, objects, body, out SweepContact timedFuse);
+            var endpoint = new OrbitSphere.Direction(body.to).Normalized;
+            var plane = OrbitSphere.Direction.Cross(new OrbitSphere.Direction(body.from),
+                new OrbitSphere.Direction(body.to));
             while (true)
             {
                 first = default;
                 float nearest = float.PositiveInfinity;
-                for (int d = source == null ? 0 : -1; d < objects.Count; d++)
+                if (source != null)
+                    ConsiderCandidate(universe, body, source, source, hostileOnly, endpoint, plane,
+                        passed, ref nearest, ref first);
+                if (buckets == null)
                 {
-                    bool sourceStructure = d < 0;
-                    SpaceObject defender = sourceStructure ? source : objects[d];
-                    if (defender.IsScattered) continue;
-                    if (defender == body.attacker || !sourceStructure && (defender == body.excludeContainer || defender == source)
-                        || (body.requiredDefender != null && defender != body.requiredDefender)) continue;
-                    if (!hostileOnly && !sourceStructure && body.ignoreNonHostileProjectiles && !body.didRedirect && defender.IsActiveCollider
-                        && !AreHostile(body.attacker.faction, defender.faction)) continue;
-                    TargetView target = TargetView.Of(defender);
-                    if (!target.Valid || universe.Projectiles.CollisionRetired(defender)) continue;
-                    // The origin-centred sphere encloses every structure, shield and entity
-                    // orientation. Subtracting the broad-phase padding makes the resulting
-                    // clearance safe for a later tick regardless of approach direction.
-                    float clearance = OrbitSphere.ArcCells(body.to, defender.pose.position)
-                        - target.OriginBoundsRadius - body.sweepRadius - 0.5f;
-                    if (clearance < body.schedulingClearance)
-                        body.schedulingClearance = clearance;
-                    PassedContacts missed = null;
-                    passed?.TryGetValue(defender, out missed);
-                    SweepContact candidate;
-                    if (target.map != null && universe.Generation?.IsGenerating(target.map) == true
-                        || !target.TrySweep(body, sourceStructure, missed, out candidate)) continue;
-                    float distance = candidate.fraction;
-                    if (first.defender != null && (distance > nearest
-                        || (distance == nearest && defender.objectId >= first.defender.objectId)))
-                        continue;
-                    nearest = distance;
-                    first = candidate;
+                    foreach (SpaceObject defender in objects)
+                        if (defender != source)
+                            ConsiderCandidate(universe, body, defender, source, hostileOnly, endpoint, plane,
+                                passed, ref nearest, ref first);
+                }
+                else
+                {
+                    foreach (SpaceObject defender in buckets.passive)
+                        if (defender != source)
+                            ConsiderCandidate(universe, body, defender, source, hostileOnly, endpoint, plane,
+                                passed, ref nearest, ref first);
+                    bool allActive = hostileOnly || !body.ignoreNonHostileProjectiles || body.didRedirect;
+                    foreach (SchedulingBuckets.Group group in buckets.active)
+                    {
+                        if (!allActive && !AreHostile(body.attacker.faction, group.faction)) continue;
+                        foreach (SpaceObject defender in group.owners)
+                            if (defender != source)
+                                ConsiderCandidate(universe, body, defender, source, hostileOnly, endpoint, plane,
+                                    passed, ref nearest, ref first);
+                    }
                 }
                 if (first.defender == null)
                 {
@@ -605,6 +615,52 @@ namespace DeltaV
                 else
                     (rejected.foundations ??= new HashSet<IntVec3>()).Add(ray.cell);
             }
+        }
+
+        private static void ConsiderCandidate(UniverseManager universe, SweptBody body,
+            SpaceObject defender, SpaceObject source, bool hostileOnly, OrbitSphere.Direction endpoint,
+            OrbitSphere.Direction plane, Dictionary<SpaceObject, PassedContacts> passed,
+            ref float nearest, ref SweepContact first)
+        {
+            bool sourceStructure = defender == source;
+            if (defender == null || defender.IsScattered || defender == body.attacker
+                || !sourceStructure && defender == body.excludeContainer
+                || body.requiredDefender != null && defender != body.requiredDefender) return;
+            if (!hostileOnly && !sourceStructure && body.ignoreNonHostileProjectiles && !body.didRedirect
+                && defender.IsActiveCollider && !AreHostile(body.attacker.faction, defender.faction)) return;
+            TargetView target = TargetView.Of(defender);
+            if (!target.Valid || universe.Projectiles.CollisionRetired(defender)) return;
+            float radius = target.OriginBoundsRadius + body.sweepRadius + .5f;
+            // Chord is a LOWER bound for arc distance. Certificates still spend ARC
+            // motion, so this can only shorten their lifetime; it is not a new hit model.
+            double chord = System.Math.Sqrt((endpoint - new OrbitSphere.Direction(defender.pose.position).Normalized).LengthSquared)
+                * OrbitSphere.CellsPerRadian;
+            float clearance = (float)chord - radius - .001f;
+            if (clearance < body.schedulingClearance) body.schedulingClearance = clearance;
+            if (body.laser && !LaserMayReach(body, target, plane, radius)) return;
+            PassedContacts missed = null;
+            passed?.TryGetValue(defender, out missed);
+            if (target.map != null && universe.Generation?.IsGenerating(target.map) == true
+                || !target.TrySweep(body, sourceStructure, missed, out SweepContact candidate)) return;
+            float distance = candidate.fraction;
+            if (first.defender != null && (distance > nearest
+                || distance == nearest && defender.objectId >= first.defender.objectId)) return;
+            nearest = distance;
+            first = candidate;
+        }
+
+        private static bool LaserMayReach(SweptBody body, TargetView target,
+            OrbitSphere.Direction plane, float radius)
+        {
+            // Gnomonic projection maps the endpoint span to a straight line. A hit
+            // within radius r implies angular plane distance <= atan(r/R) <= r/R.
+            // Do NOT test distance to the 3D chord: that would reject legal 2D hits.
+            // Relative-motion sweeps use two target frames; leave those to the exact path.
+            if (body.defenderStart?.Invoke(target.owner, body.sweepStartFraction) is SpacePose start
+                && !start.Equals(target.pose)) return true;
+            double bound = radius / OrbitSphere.CellsPerRadian + 1e-7d;
+            double distance = OrbitSphere.Direction.Dot(plane, target.pose.direction);
+            return !(distance * distance > plane.LengthSquared * bound * bound);
         }
 
         private static bool TryFindTimedFuseContact(UniverseManager universe, List<SpaceObject> objects,
@@ -701,7 +757,7 @@ namespace DeltaV
                 from = SpaceTransform.UniverseToShipLocal(start, body.from);
             Vector2 delta = target.FromUniverse(body.to) - from;
             float length = delta.magnitude;
-            if (length < 1e-6f) return false;
+            if (!float.IsFinite(length) || length < 1e-6f) return false;
             Vector2 direction = delta / length;
             if (!TryEntityFootprint(target.entity, from, direction, length, body.sweepRadius, out RayContact ray))
                 return false;
@@ -771,7 +827,7 @@ namespace DeltaV
             Vector2 toLocal = SpaceTransform.UniverseToMapPoint(defender, defMap, body.to);
             Vector2 delta = toLocal - fromLocal;
             float length = delta.magnitude;
-            if (length < 1e-6f) return false;
+            if (!float.IsFinite(length) || length < 1e-6f) return false;
             Vector2 dir = delta / length;
 
             Vector2 toCenter = surface.boundsCenter - fromLocal;
@@ -1280,21 +1336,22 @@ namespace DeltaV
         private static bool TryFindHullContact(SweptBody body, Map map, Surface surface, Vector2 from,
             Vector2 dir, Vector2 footprintDirection, float near, float end, HashSet<Thing> passedBuildings,
             HashSet<IntVec3> passedCells, System.Predicate<IntVec3> include, bool skipSubstructure,
-            out RayContact contact, HashSet<Thing> coverBuildings = null, HashSet<IntVec3> coverCells = null)
+            out RayContact contact, HashSet<Thing> coverBuildings = null, HashSet<IntVec3> coverCells = null,
+            System.Func<IntVec3, Thing, bool> passBody = null)
         {
             contact = default;
             Vector2 normal = Mathf.Abs(dir.x) >= Mathf.Abs(dir.y)
                 ? new Vector2(-Mathf.Sign(dir.x), 0f) : new Vector2(0f, -Mathf.Sign(dir.y));
             if (body.sweepRadius == 0f && body.noseHalfWidth == 0f)
                 return TryFindGridContact(map, surface, from, dir, near, end, normal, out contact,
-                    include, passedBuildings, passedCells, skipSubstructure, coverBuildings, coverCells);
+                    include, passedBuildings, passedCells, skipSubstructure, coverBuildings, coverCells, passBody);
 
             for (float start = near; start <= end;)
             {
                 float stop = Mathf.Min(end, start + SampleStep);
                 if (FindBestCell(body, map, surface, from, dir, footprintDirection, start, stop,
                     passedBuildings, passedCells, out IntVec3 cell, out SpaceCellKind kind, out Thing building,
-                    out float along, include, skipSubstructure, coverBuildings, coverCells))
+                    out float along, include, skipSubstructure, coverBuildings, coverCells, passBody))
                 {
                     contact = new RayContact(from + dir * along, normal, cell, kind, building);
                     return true;
@@ -1309,7 +1366,8 @@ namespace DeltaV
             float near, float end, Vector2 projectileNormal, out RayContact contact,
             System.Predicate<IntVec3> include = null, HashSet<Thing> passedBuildings = null,
             HashSet<IntVec3> passedCells = null, bool skipSubstructure = false,
-            HashSet<Thing> coverBuildings = null, HashSet<IntVec3> coverCells = null)
+            HashSet<Thing> coverBuildings = null, HashSet<IntVec3> coverCells = null,
+            System.Func<IntVec3, Thing, bool> passBody = null)
         {
             contact = default;
             var ray = new GridRay(from, dir, near);
@@ -1319,7 +1377,7 @@ namespace DeltaV
                 Vector2 face = projectileNormal;
                 if (!cell.InBounds(map) || include?.Invoke(cell) == false
                     || !TryGetHullCell(map, surface, cell, passedBuildings, passedCells, skipSubstructure,
-                        out SpaceCellKind kind, out Thing building, coverBuildings, coverCells)) continue;
+                        out SpaceCellKind kind, out Thing building, coverBuildings, coverCells, passBody)) continue;
                 contact = new RayContact(from + dir * ray.Along, face, cell, kind, building);
                 return true;
             }
@@ -1327,6 +1385,22 @@ namespace DeltaV
         }
 
         private static bool TryGetHullCell(Map map, Surface surface, IntVec3 cell, HashSet<Thing> passedBuildings,
+            HashSet<IntVec3> passedCells, bool skipSubstructure, out SpaceCellKind kind, out Thing building,
+            HashSet<Thing> coverBuildings, HashSet<IntVec3> coverCells,
+            System.Func<IntVec3, Thing, bool> passBody = null)
+        {
+            while (ReadHullCell(map, surface, cell, passedBuildings, passedCells, skipSubstructure,
+                out kind, out building, coverBuildings, coverCells))
+            {
+                if (passBody == null || !passBody(cell, building)) return true;
+                if (building == null) return false;
+                // Resolve the same cell again: another ship's building or deck can overlap it.
+                passedBuildings.Add(building);
+            }
+            return false;
+        }
+
+        private static bool ReadHullCell(Map map, Surface surface, IntVec3 cell, HashSet<Thing> passedBuildings,
             HashSet<IntVec3> passedCells, bool skipSubstructure, out SpaceCellKind kind, out Thing building,
             HashSet<Thing> coverBuildings, HashSet<IntVec3> coverCells)
         {
@@ -1354,7 +1428,8 @@ namespace DeltaV
             HashSet<Thing> passedBuildings, HashSet<IntVec3> passedSubstructure,
             out IntVec3 bestCell, out SpaceCellKind bestKind, out Thing bestThing,
             out float bestAlong, System.Predicate<IntVec3> include, bool skipSubstructure,
-            HashSet<Thing> coverBuildings, HashSet<IntVec3> coverCells)
+            HashSet<Thing> coverBuildings, HashSet<IntVec3> coverCells,
+            System.Func<IntVec3, Thing, bool> passBody = null)
         {
             bestCell = IntVec3.Invalid;
             bestKind = SpaceCellKind.Empty;
@@ -1373,7 +1448,7 @@ namespace DeltaV
                 var cell = new IntVec3(x, 0, z);
                 if (include != null && !include(cell)) continue;
                 if (!TryGetHullCell(defMap, surface, cell, passedBuildings, passedSubstructure, skipSubstructure,
-                    out SpaceCellKind kind, out Thing thing, coverBuildings, coverCells)) continue;
+                    out SpaceCellKind kind, out Thing thing, coverBuildings, coverCells, passBody)) continue;
                 Vector2 offset = fromLocal - new Vector2(cell.x + .5f, cell.z + .5f);
                 float along = CellEntry(body, offset, direction, footprintDirection, start, end);
                 if (float.IsPositiveInfinity(along) || along > bestAlong

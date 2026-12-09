@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LanguageData>
+  <DeltaV_ThreatManeuver>按周围火力选择射位，优先争取侧后方；炮塔转向与冷却参与判断。</DeltaV_ThreatManeuver>
+  <DeltaV_ThreatTarget>按距离与火力选择：{0} · 得分 {1}</DeltaV_ThreatTarget>
+  <DeltaV_ThreatCenterFire>瞄准船体中心的提前位置。指定部位命令和自定义火控规则优先。</DeltaV_ThreatCenterFire>
   <DeltaV_EngagementTitle>交战收益与风险</DeltaV_EngagementTitle>
   <DeltaV_EngagementSwitch>改变射位所需分差</DeltaV_EngagementSwitch>
   <DeltaV_EngagementWeight>分值倍率</DeltaV_EngagementWeight>

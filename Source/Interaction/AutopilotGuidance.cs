@@ -963,8 +963,10 @@ namespace DeltaV
             velocity = SpaceTransform.TransportVelocity(new SpacePose(desiredPosition, 0f)
                 { velocity = desiredVelocity }, request.referencePosition)
                 - request.referenceVelocity;
-            angle = SpaceTransform.WrapAngle(desiredAngle - request.referenceAngle
-                - request.referenceAngularVelocity * predictionTime);
+            var baselinePose = new SpacePose(request.referencePosition, request.referenceAngle)
+                { velocity = request.referenceVelocity, angularVelocity = request.referenceAngularVelocity };
+            baselinePose.Advance(predictionTime);
+            angle = SpaceTransform.RelativeAngle(new SpacePose(desiredPosition, desiredAngle), baselinePose);
             omega = desiredOmega - request.referenceAngularVelocity;
         }
 

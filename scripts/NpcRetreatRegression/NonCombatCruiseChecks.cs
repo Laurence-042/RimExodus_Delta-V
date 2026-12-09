@@ -83,6 +83,11 @@ internal static partial class Program
             ai.weaponsArmed = true;
             own = new CombatObject(53000, map, new SpacePose(Vector3.forward, 0)); own.members.Add(hull);
             universe.objects.Add(own);
+            // Automatic target selection requires a real installed weapon with a
+            // matching target category, even when the target may be disarmed.
+            var weapon = new CompSpaceWeapon { props = new CompProperties_SpaceWeapon() };
+            AddFixtureComponents((Building)hull.Anchor, weapon);
+            BindWeaponOwnerFixture(weapon, hull);
             for (int i = 1; i < buildings; i++)
                 AddTestBuilding(map, player, 53010 + i, TestBuildingDef("cruiseHull" + i), new EmptyComp());
             Current.Game.GetComponent<UniverseManager>().ShipStructure.Changed(map);
@@ -200,6 +205,9 @@ internal static partial class Program
         var archive = new ArchivedSpaceObject { objectId = 55003,
             pose = new SpacePose(OrbitSphere.Move(Vector3.forward, new Vector2(radius + 10, 0)), 0) };
         universe.objects.Clear(); universe.objects.Add(replacement); universe.objects.Add(archive);
+        // This fixture replaces the list directly instead of RegisterObject;
+        // invalidate the same identity indexes that registration maintains.
+        Set(universe, "objectById", null); Set(universe, "objectByMap", null);
         replacement.pose.position = Vector3.forward;
         var arrivalBatch = new SpaceMapStateManager.PlayerDistanceBatch(universe);
         int pending = MapTransitionActions().Count;

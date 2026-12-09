@@ -59,7 +59,7 @@ internal static partial class Program
         float velocityError = (actualVelocity - new Vector2((float)Pred(2), (float)Pred(3))).magnitude;
         Console.WriteLine($"ROTATING_MODEL axial={axial} offsetCenter={offsetCenter} positionError={positionError:F6} velocityError={velocityError:F6}");
         Check(positionError < .04f && velocityError < .04f
-            && Mathf.Abs(SpaceTransform.WrapAngle(body.pose.angle - start.angle - (float)Pred(4))) < .005f,
+            && Mathf.Abs(SpaceTransform.WrapAngle(SpaceTransform.RelativeAngle(body.pose, start) - (float)Pred(4))) < .005f,
             "rotating MPC nominal dynamics match the real allocator and 60 Hz sphere integration");
     }
 
@@ -84,7 +84,8 @@ internal static partial class Program
             trajectory.Sample(0f, out var start, out var startV, out float startA, out float startW);
             startsAtActual &= OrbitSphere.ArcCells(start, expectedOrigin.position) < .01f
                 && (startV - expectedOrigin.velocity).magnitude < .01f
-                && Mathf.Abs(SpaceTransform.WrapAngle(startA - own.angle)) < .001f && Mathf.Abs(startW - own.angularVelocity) < .001f;
+                && Mathf.Abs(SpaceTransform.WrapAngle(startA - expectedOrigin.angle)) < .001f
+                && Mathf.Abs(startW - expectedOrigin.angularVelocity) < .001f;
             foreach (float time in new[] { .5f, 2f, 3.9f, 4f, 4.1f, 6f })
             {
                 const float dt = .05f;
@@ -94,9 +95,10 @@ internal static partial class Program
                 Vector2 numericalV = SpaceTransform.TransportVelocity(new SpacePose(p0, 0f)
                     { velocity = OrbitSphere.Offset(p0, p1) / (2f * dt) }, p);
                 maxVelocityError = Mathf.Max(maxVelocityError, (numericalV - v).magnitude);
-                maxOmegaError = Mathf.Max(maxOmegaError, Mathf.Abs(SpaceTransform.WrapAngle(a1 - a0) / (2f * dt) - w));
+                float numericalW = SpaceTransform.RelativeAngle(new SpacePose(p1, a1), new SpacePose(p0, a0)) / (2f * dt);
+                maxOmegaError = Mathf.Max(maxOmegaError, Mathf.Abs(numericalW - w));
                 derivatives &= (numericalV - v).magnitude < .04f
-                    && Mathf.Abs(SpaceTransform.WrapAngle(a1 - a0) / (2f * dt) - w) < .003f;
+                    && Mathf.Abs(numericalW - w) < .003f;
             }
             trajectory.Sample(4f, out _, out var endVelocity, out _, out _);
             terminalMoving &= endVelocity.magnitude > 1f;

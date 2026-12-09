@@ -119,7 +119,8 @@ namespace DeltaV
                             MessageTypeDefOf.RejectInput, false);
                         return;
                     }
-                    Vector2 offset = SpaceTransform.UniverseToShipLocal(host, startUniverse);
+                    if (!new SpaceTransform.PairTransform(host.pose, frozenFrame).TryInverse(
+                        SpaceTransform.MapToShipLocal(map, startMap), out Vector2 offset)) return;
                     var movingGoal = new PlayerNavigationTarget(startUniverse, angle, id, offset);
                     universe.Controls.SelectPlayerAutoTask(currentShip,
                         PlayerAutoTaskKind.Navigate, movingGoal);
@@ -141,13 +142,15 @@ namespace DeltaV
                 Map other = candidate.map;
                 if (other == null || other.Disposed || candidate.IsTransient || candidate.IsScattered
                     || universe.Generation?.IsGenerating(other) == true) continue;
+                var pair = new SpaceTransform.PairTransform(candidate.pose, frame.pose);
+                if (!pair.Valid) continue;
                 float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
                 float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
                 foreach (Vector2 corner in new[] { Vector2.zero, new Vector2(other.Size.x, 0f),
                     new Vector2(other.Size.x, other.Size.z), new Vector2(0f, other.Size.z) })
                 {
-                    Vector3 world = SpaceTransform.MapPointToUniverse(candidate, other, corner);
-                    Vector2 projected = SpaceTransform.UniverseToMapPoint(frame, map, world);
+                    Vector2 projected = pair.Apply(SpaceTransform.MapToShipLocal(other, corner))
+                        + SpaceTransform.ShipLocalOrigin(map);
                     minX = Mathf.Min(minX, projected.x); maxX = Mathf.Max(maxX, projected.x);
                     minY = Mathf.Min(minY, projected.y); maxY = Mathf.Max(maxY, projected.y);
                 }

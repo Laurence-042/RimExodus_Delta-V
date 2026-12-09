@@ -620,7 +620,7 @@ namespace DeltaV
             if (!request.started)
             {
                 request.local = SpaceTransform.UniverseToShipLocal(receiver.pose, target.pose.direction);
-                request.angle = SpaceTransform.WrapAngle(target.pose.angle - receiver.pose.angle);
+                request.angle = SpaceTransform.RelativeAngle(target.pose, receiver.pose);
                 request.started = true;
             }
             request.tick = now;

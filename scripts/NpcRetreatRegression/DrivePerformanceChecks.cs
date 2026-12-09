@@ -224,7 +224,7 @@ internal static partial class Program
         Current.Game.GetComponent<UniverseManager>().ShipStructure.InvalidateAll();
         ShipRegistry.ShipByIdentity(ship.Identity); universe.Controls.For(ship);
         var fire = new ShipFireControl(universe, ship.Identity);
-        counting.Patch(AccessTools.Method(typeof(ShipFireControl), "FindPdTarget"),
+        counting.Patch(AccessTools.Method(typeof(ShipFireControl), "FindPdTargetWithAim"),
             prefix: new HarmonyMethod(typeof(Program), nameof(CountPdSearch)));
         counting.Patch(AccessTools.Method(typeof(SpaceWeaponService), "TargetingMuzzle"),
             prefix: new HarmonyMethod(typeof(Program), nameof(CountPdAim)));

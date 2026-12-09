@@ -124,7 +124,10 @@ internal static partial class Program
                 Check(OrbitSphere.ArcCells(before, after) < .03f, "four-way map relocation preserves actual cell-center positions");
                 Vector2 vBefore = SpaceTransform.VelocityAtLocalPoint(pose, oldLocal, before);
                 Vector2 vAfter = SpaceTransform.VelocityAtLocalPoint(moved, newLocal, before);
-                Check((vBefore - vAfter).magnitude < .01f && moved.angularVelocity == pose.angularVelocity,
+                SpacePose oldPoint = SpaceTransform.RigidPointPose(pose, oldLocal, 0f);
+                SpacePose newPoint = SpaceTransform.RigidPointPose(moved, newLocal, 0f);
+                Check((vBefore - vAfter).magnitude < .01f
+                    && Mathf.Abs(newPoint.angularVelocity - oldPoint.angularVelocity) < .00001f,
                     "relocation preserves rigid-point velocity and spin");
                 Vector2 expected = origin + SpaceTransform.RotatePlacementOffset(oldLocal, rotation);
                 Check((expected - new Vector2(destination.x + .5f, destination.z + .5f)).sqrMagnitude < .00001f,

@@ -153,6 +153,7 @@ namespace DeltaV
                         && TryEntityFootprint(entity, from, direction.normalized, length, radius, out contact);
                 if (!found) return false;
                 contact = LocalContact(contact);
+                if (entityBacked && query.PassBody?.Invoke(contact.cell, contact.building) == true) return false;
                 return true;
             }
 
@@ -201,6 +202,7 @@ namespace DeltaV
                 localDirection = default;
                 if (!HasRigidStructure) return false;
                 Vector2 local = FromUniverse(universePoint);
+                if (!float.IsFinite(local.x) || !float.IsFinite(local.y)) return false;
                 Vector2 backend = ToBackend(local);
                 IntVec3 cell = new IntVec3(Mathf.FloorToInt(backend.x), 0,
                     Mathf.FloorToInt(backend.y));

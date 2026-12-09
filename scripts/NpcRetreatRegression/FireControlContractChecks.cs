@@ -12,6 +12,42 @@ internal static partial class Program
 {
     static int accelerationResolveCalls;
     static int projectileTargetReviews;
+    static int trackingSolveCalls;
+    static void CountTrackingSolve() => trackingSolveCalls++;
+
+    static void CheckTrackingReuse(UniverseManager universe, CompSpaceWeapon weapon, SpaceObject source, SpaceObject target)
+    {
+        var handle = CombatTarget.ForContainer(target);
+        Check(handle.TryResolve(universe, out var resolved), "tracking reuse fixture resolves target");
+        var patch = new Harmony("DeltaV.Regression.TrackingReuse");
+        patch.Patch(AccessTools.Method(typeof(SpaceWeaponBallistics), "TryAim"),
+            prefix: new HarmonyMethod(typeof(Program), nameof(CountTrackingSolve)));
+        try
+        {
+            trackingSolveCalls = 0;
+            universe.Weapons.ApplyControl(weapon, source,
+                new WeaponControlCommand(handle, resolved, true, WeaponControlSource.PointDefense));
+            Check(trackingSolveCalls == 1, "ordinary PD execution solves one intercept during cooldown");
+            var info = SpaceWeaponService.AimInfo(weapon, source);
+            Check(SpaceWeaponBallistics.TryAim(info, source.pose, resolved.Pose, out var point), "tracking reuse has a reachable intercept");
+            var prepared = new WeaponTrackingAim(info, point);
+            trackingSolveCalls = 0;
+            Check(!universe.Weapons.ApplyControl(weapon, source, new WeaponControlCommand(handle, resolved, prepared))
+                && trackingSolveCalls == 0, "PD reuses selected lead but preserves cooldown gate");
+            info = SpaceWeaponService.AimInfo(weapon, source);
+            var changed = new WeaponAimInfo(info.Muzzle, info.MuzzleMap, info.Projectile, info.Speed + 1, info.MinRange, info.Range);
+            trackingSolveCalls = 0;
+            universe.Weapons.ApplyControl(weapon, source,
+                new WeaponControlCommand(handle, resolved, new WeaponTrackingAim(changed, point)));
+            Check(trackingSolveCalls == 1, "changed firing parameters fall back to real intercept solve");
+            int tick = Find.TickManager.TicksGame;
+            prepared = new WeaponTrackingAim(info, point);
+            Set(Find.TickManager, "ticksGameInt", tick + 1);
+            Check(!prepared.Matches(info), "tracking result cannot be reused on another tick");
+            Set(Find.TickManager, "ticksGameInt", tick);
+        }
+        finally { patch.UnpatchAll(patch.Id); }
+    }
     static void CountProjectileTargetReview() => projectileTargetReviews++;
     static bool TestHullMaxHitPoints(ref int __result)
     { __result = 100; return false; }
@@ -335,6 +371,7 @@ internal static partial class Program
             .GetField("target", Private).GetValue(locks[weapon.Identity]);
         Check(locks.Count == 1 && Locked().ObjectId == near.objectId && traverse.CurrentAngle > 0f,
             "point defense owns a per-weapon lock and turns the weapon during cooldown");
+        CheckTrackingReuse(universe, weapon, own, near);
         far.pose.velocity = new Vector2(0f, -30f);
         Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 29);
         fire.TickPointDefense(hull.Vessel, own, false);
@@ -474,6 +511,15 @@ internal static partial class Program
             }
             Check(FirstImpact(true) == rear.parent && FirstImpact(false) == escort.parent,
                 "mixed map resolves the enemy behind the escort for top mounts and the escort for low mounts");
+            MoveCombatFixture(rear.parent, escort.parent.Position);
+            Set(typeof(Thing), rear.parent, "factionInt", player);
+            remnant.faction = enemy;
+            ShipStructureChanges.Notify(escortMap);
+            Check(!Clear(true), "same-cell friendly member still blocks after its fleet escort is passed");
+            Set(typeof(Thing), rear.parent, "factionInt", enemy);
+            Check(Clear(true), "same-cell hostile member is resolved after passing its fleet escort");
+            MoveCombatFixture(rear.parent, new IntVec3(1, 0, 3));
+            ShipStructureChanges.Notify(escortMap);
             Check(universe.Fleets.Detach(player, escort.Vessel.Identity).Accepted && FirstImpact(true) == escort.parent,
                 "a shot with the same launch root now hits the former escort");
             universe.UnregisterObject(escortFrame);

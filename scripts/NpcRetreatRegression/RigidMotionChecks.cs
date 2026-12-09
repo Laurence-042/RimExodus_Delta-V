@@ -7,8 +7,7 @@ internal static partial class Program
 {
     static SpacePose AdvanceAnchor(SpacePose pose, float seconds)
     {
-        pose.direction = OrbitSphere.Move(pose.direction, pose.velocity * seconds);
-        pose.angle = SpaceTransform.WrapAngle(pose.angle + pose.angularVelocity * seconds);
+        pose.Advance(seconds);
         return pose;
     }
 

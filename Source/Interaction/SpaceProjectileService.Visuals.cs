@@ -150,6 +150,14 @@ namespace DeltaV
                 : OrbitSphere.Move(anchor.position, anchor.velocity * ((Find.TickManager.TicksGame - anchor.bornTick) / 60f));
         }
 
+        private Vector3 DrawAnchor(VisualAnchor anchor, SpaceObject frame, Map map, float altitude)
+        {
+            SpaceObject obj = universe.ObjectById(anchor.objectId);
+            return obj != null && obj.RepresentationVersion == anchor.representationVersion
+                ? SpaceTransform.FocusedDrawPosition(frame, map, obj.pose, anchor.local, altitude)
+                : SpaceTransform.FocusedDrawPosition(frame, map, AnchorPosition(anchor), altitude);
+        }
+
         private void BeamEndpoints(Beam beam, out Vector3 from, out Vector3 to)
         {
             from = beam.followsMuzzle && beam.continuousWeapon?.Container != null
@@ -596,10 +604,10 @@ namespace DeltaV
             {
                 int age = now - f.bornTick - f.delayTicks;
                 if (age < 0 || age >= f.Lifetime) continue;
-                Vector3 point = AnchorPosition(f.anchor);
                 SpacePose pose = AnchorPose(f.anchor);
-                Quaternion heading = SpaceTransform.FocusedMeshRotation(frame, pose.angle + f.angle);
-                Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, point, altitude);
+                pose.RotateHeading(f.angle);
+                Quaternion heading = SpaceTransform.FocusedMeshRotation(frame, pose);
+                Vector3 pos = DrawAnchor(f.anchor, frame, map, altitude);
                 if (f.style == CombatVisualStyle.Rail)
                 {
                     DrawRailMuzzle(f, pos, heading, age, frame);
@@ -618,7 +626,7 @@ namespace DeltaV
             {
                 int age = now - f.bornTick;
                 if (age < 0 || age >= ImpactLifetimeTicks) continue;
-                Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, AnchorPosition(f.anchor), altitude);
+                Vector3 pos = DrawAnchor(f.anchor, frame, map, altitude);
                 if (f.shieldMode.HasValue)
                 {
                     DrawShieldImpact(f, frame, map, altitude, age);
@@ -628,8 +636,9 @@ namespace DeltaV
                 if (f.railStop && age < RailHeatLifetime)
                 {
                     float heatFade = age / (float)RailHeatLifetime;
-                    float normalAngle = Mathf.Atan2(f.normal.y, f.normal.x) + AnchorPose(f.anchor).angle;
-                    Quaternion surface = SpaceTransform.FocusedMeshRotation(frame, normalAngle + Mathf.PI * 0.5f);
+                    SpacePose surfacePose = AnchorPose(f.anchor);
+                    surfacePose.RotateHeading(Mathf.Atan2(f.normal.y, f.normal.x) + Mathf.PI * .5f);
+                    Quaternion surface = SpaceTransform.FocusedMeshRotation(frame, surfacePose);
                     FxQuad(Fade(impactFlashMaterials, heatFade), pos, surface, f.size * 1.4f, f.size * 0.65f);
                     if (age < 7)
                         FxQuad(Fade(coreMaterials, age / 7f), pos, surface, f.size * 1.25f, f.size * 0.55f);
@@ -691,9 +700,10 @@ namespace DeltaV
             float age = (now - p.bornTick) / (float)p.lifetime;
             if (age < 0f || age >= 1f) return;
             float seconds = (now - p.bornTick) / 60f;
-            Vector3 point = OrbitSphere.Move(p.origin, p.velocity * seconds);
-            Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, point, altitude);
-            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, p.angle + p.spin * seconds);
+            var pose = new SpacePose(p.origin, p.angle) { velocity = p.velocity, angularVelocity = p.spin };
+            pose.Advance(seconds);
+            Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, pose, Vector2.zero, altitude);
+            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, pose);
             if (p.kind == ParticleKind.Smoke)
             {
                 float size = p.size * (0.5f + age * 2f);
@@ -728,9 +738,10 @@ namespace DeltaV
             Material[] color = f.shieldMode == SpaceShieldMode.Electromagnetic
                 ? electromagneticMaterials : f.shieldMode == SpaceShieldMode.Kinetic
                 ? kineticShieldMaterials : f.shieldEmergency ? emergencyShieldMaterials : coreMaterials;
-            Vector3 pos = SpaceTransform.FocusedDrawPosition(frame, map, AnchorPosition(f.anchor), altitude);
-            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, pose.angle
-                + Mathf.Atan2(f.normal.y, f.normal.x) + Mathf.PI * 0.5f);
+            Vector3 pos = DrawAnchor(f.anchor, frame, map, altitude);
+            SpacePose facing = pose;
+            facing.RotateHeading(Mathf.Atan2(f.normal.y, f.normal.x) + Mathf.PI * .5f);
+            Quaternion rotation = SpaceTransform.FocusedMeshRotation(frame, facing);
             if (f.shieldRadius > 0f)
                 FxQuad(Fade(color, fade), pos, rotation, 1.5f, 0.7f * (1f - fade));
             else
@@ -741,8 +752,8 @@ namespace DeltaV
                 Vector2 a = f.lineStart + axis * Mathf.Max(0f, along - reach);
                 Vector2 b = f.lineStart + axis * Mathf.Min((f.lineEnd - f.lineStart).magnitude, along + reach);
                 FxLine(Fade(color, fade),
-                    SpaceTransform.FocusedDrawPosition(frame, map, SpaceTransform.ShipLocalToUniverse(pose, a), altitude),
-                    SpaceTransform.FocusedDrawPosition(frame, map, SpaceTransform.ShipLocalToUniverse(pose, b), altitude),
+                    SpaceTransform.FocusedDrawPosition(frame, map, pose, a, altitude),
+                    SpaceTransform.FocusedDrawPosition(frame, map, pose, b, altitude),
                     0.7f * (1f - fade), frame);
             }
             if (age < 4) FxQuad(Fade(coreMaterials, age / 4f), pos, rotation, 1.5f, 0.6f);

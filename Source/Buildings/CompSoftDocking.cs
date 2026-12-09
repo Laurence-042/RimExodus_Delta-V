@@ -193,14 +193,20 @@ namespace DeltaV
                 OrbitSphere.ArcCells(Point(universe, Port, GuideReach, -.5f), Point(universe, other, GuideReach, .5f)));
 
         internal float AngleError(UniverseManager universe, Building_DockingPort other)
-            => SpaceTransform.WrapAngle(universe.FrameOf(other.Map).pose.angle + ShipOrientation.AngleFromRot4(other.Rotation)
-                + Mathf.PI - universe.FrameOf(Port.Map).pose.angle - ShipOrientation.AngleFromRot4(Port.Rotation));
+            => SpaceTransform.WrapAngle(SpaceTransform.RelativeAngle(universe.FrameOf(other.Map).pose,
+                universe.FrameOf(Port.Map).pose) + ShipOrientation.AngleFromRot4(other.Rotation)
+                + Mathf.PI - ShipOrientation.AngleFromRot4(Port.Rotation));
 
         internal void DrawGuide(UniverseManager universe, SpaceObject focus, Map frameMap)
         {
+            var pair = new SpaceTransform.PairTransform(universe.FrameOf(Port.Map).pose, focus.pose);
+            if (!pair.Valid) return;
             Vector3 DrawPoint(float forward, float side = 0f)
-                => SpaceTransform.FocusedDrawPosition(focus, frameMap, Point(universe, Port, forward, side),
-                    AltitudeLayer.MetaOverlays.AltitudeFor());
+            {
+                Vector2 point = pair.Apply(SpaceTransform.MapToShipLocal(Port.Map, MapPoint(Port, forward, side)))
+                    + SpaceTransform.ShipLocalOrigin(frameMap);
+                return new Vector3(point.x, AltitudeLayer.MetaOverlays.AltitudeFor(), point.y);
+            }
             foreach (float side in new[] { -.5f, .5f })
             {
                 Vector3 tip = DrawPoint(GuideReach, side);
@@ -214,13 +220,17 @@ namespace DeltaV
         internal void DrawPassage(UniverseManager universe, SpaceObject focus, Map frameMap)
         {
             if (!active || !universe.SoftDock.Live(Port) || !universe.SoftDock.Live(peer)) return;
+            SpacePose pose = universe.FrameOf(Port.Map).pose;
+            if (!new SpaceTransform.PairTransform(pose, focus.pose).Valid) return;
             Vector3 DrawPoint(float forward)
-                => SpaceTransform.FocusedDrawPosition(focus, frameMap, Point(universe, Port, forward),
+                => SpaceTransform.FocusedDrawPosition(focus, frameMap, pose,
+                    SpaceTransform.MapToShipLocal(Port.Map, MapPoint(Port, forward)),
                     AltitudeLayer.MetaOverlays.AltitudeFor());
             float length = Mathf.Max(0f, OrbitSphere.ArcCells(Point(universe, Port, 0f),
                 Point(universe, peer, 0f)) - 1f) * progress;
-            Quaternion rotation = SpaceTransform.FocusedSpriteRotation(focus,
-                universe.FrameOf(Port.Map).pose.angle + ShipOrientation.AngleFromRot4(Port.Rotation));
+            SpacePose facing = pose;
+            facing.RotateHeading(ShipOrientation.AngleFromRot4(Port.Rotation));
+            Quaternion rotation = SpaceTransform.FocusedSpriteRotation(focus, facing);
             for (float offset = 0f; offset < length; offset += 1f)
             {
                 float segment = Mathf.Min(1f, length - offset);

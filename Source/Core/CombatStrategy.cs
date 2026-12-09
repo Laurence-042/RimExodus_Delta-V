@@ -161,6 +161,11 @@ namespace DeltaV
         // The editor reads copies of the exact fallback used by selection.
         internal CombatStrategyRule BuiltInManeuver => DefaultManeuver.Copy();
         internal CombatStrategyRule BuiltInFire => DefaultFire.Copy();
+        internal bool UsesThreatManeuver(CombatStrategyRule rule) => ReferenceEquals(rule, DefaultManeuver);
+        internal bool UsesThreatTarget => targetRules.Count == 0;
+        internal bool UsesCenterFire => fireRules.Count == 0 && targetRules.Count == 0;
+        internal CombatStrategyRule DefaultTargetRule => DefaultFire;
+        internal CombatStrategyRule DefaultManeuverRule => DefaultManeuver;
 
         public CombatStrategyRule Maneuver(CombatStrategyContext context, CombatStrategyRule previous = null,
             CombatSelectionTrace trace = null) =>

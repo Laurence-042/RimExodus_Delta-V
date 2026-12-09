@@ -27,6 +27,8 @@ namespace DeltaV
             SpacePose target, DriveInfo drive, CombatStrategyRule rule, CombatTacticSettings settings,
             float? alliedPhase)
         {
+            if (UsesThreatManeuver(ship, universe.Controls.ExistingFor(ship)?.FireControl.Strategy(ship) ?? ship.Combat.strategy, rule))
+                return ThreatCandidates(ship, enemy, self, target, drive, settings, alliedPhase);
             bool coordinated = fleetAttack != null;
             universe.Performance.engagementStarted++;
             var ownFrame = universe.FrameForShip(ship);
@@ -133,12 +135,19 @@ namespace DeltaV
                 pose.overlapScore = 0;
                 return pose.distanceScore + pose.outgoingScore + pose.alignmentScore + pose.incomingScore + pose.timeScore + pose.overlapScore;
             }
+            var orderedWeapons = weapons.OrderByDescending(w => w.damageRate).ToArray();
+            var leadHeadings = new float?[orderedWeapons.Length];
+            float selfAngle = self.angle, targetAngle = target.angle, targetSpin = target.angularVelocity;
+            float? reversalBraking = null;
+            Vector2 currentTangent = new Vector2(-Mathf.Sin(current), Mathf.Cos(current));
             foreach (float phase in phases)
             {
                 float delta = SpaceTransform.WrapAngle(phase - current);
                 if (freeReposition && (settings.direction == CombatTurn.Clockwise && delta > .001f
                     || settings.direction == CombatTurn.Counterclockwise && delta < -.001f)) continue;
-                var position = OrbitSphere.Move(target.position, new Vector2(Mathf.Cos(phase), Mathf.Sin(phase)) * radius);
+                Vector2 radial = new Vector2(Mathf.Cos(phase), Mathf.Sin(phase));
+                Vector2 phaseTangent = new Vector2(-Mathf.Sin(phase), Mathf.Cos(phase));
+                var position = OrbitSphere.Move(target.position, radial * radius);
                 var line = OrbitSphere.Offset(position, target.position);
                 float lineAngle = Mathf.Atan2(line.y, line.x);
                 var headings = new List<float>();
@@ -146,10 +155,11 @@ namespace DeltaV
                     headings.Add((settings.facing == CombatFacing.Target ? 0 : settings.facingDegrees * Mathf.Deg2Rad) - ship.FrameAngle);
                 else
                 {
-                    headings.Add(SpaceTransform.WrapAngle(self.angle - lineAngle));
-                    foreach (var gun in weapons.OrderByDescending(w => w.damageRate))
+                    headings.Add(SpaceTransform.WrapAngle(selfAngle - lineAngle));
+                    for (int gunIndex = 0; gunIndex < orderedWeapons.Length; gunIndex++)
                     {
-                        float heading = gun.LeadHeading(radius, Vector2.zero);
+                        float heading = (leadHeadings[gunIndex] ??=
+                            orderedWeapons[gunIndex].LeadHeading(radius, Vector2.zero));
                         if (headings.All(h => Mathf.Abs(SpaceTransform.WrapAngle(h - heading)) > .1f)) headings.Add(heading);
                         if (headings.Count >= 3) break;
                     }
@@ -157,43 +167,46 @@ namespace DeltaV
                         headings.Add(strongestAngle);
                 }
                 foreach (float distance in distances)
-                foreach (float heading in headings.Take(4))
                 {
-                    position = OrbitSphere.Move(target.position, new Vector2(Mathf.Cos(phase), Mathf.Sin(phase)) * distance);
+                    // Position and transported velocity do not depend on the attitude variant.
+                    position = OrbitSphere.Move(target.position, radial * distance);
                     line = OrbitSphere.Offset(position, target.position); lineAngle = Mathf.Atan2(line.y, line.x);
-                    float angle = SpaceTransform.WrapAngle(lineAngle + heading);
-                    var state = new SpacePose(position, angle)
-                    {
-                        velocity = SpaceTransform.TransportVelocity(target, position)
-                            + SpaceTransform.TransportTangent(new Vector2(-Mathf.Sin(phase), Mathf.Cos(phase))
-                                * (target.angularVelocity * distance), target.position, position),
-                        angularVelocity = target.angularVelocity
-                    };
-                    var pose = new CombatAttackPose { behavior = settings.behavior, distance = distance, heading = heading,
-                        freeThrustFacing = settings.facing == CombatFacing.Automatic };
-                    var value = evaluator.Evaluate(state, ref pose, rule.maneuverCurves);
+                    Vector2 velocity = SpaceTransform.TransportVelocity(target, position)
+                        + SpaceTransform.TransportTangent(phaseTangent * (targetSpin * distance), target.position, position);
                     float travel = Mathf.Abs(delta) * distance + Mathf.Abs(distance - radius);
-                    float turn = Mathf.Abs(SpaceTransform.WrapAngle(angle - self.angle));
-                    value.travel = (travel < 1 ? 0 : Mathf.Sqrt(4 * travel / Mathf.Max(.001f, strongest * settings.movement)))
-                        + Mathf.Sqrt(4 * turn / Mathf.Max(.001f, alpha));
-                    float required = target.angularVelocity * distance;
-                    if (Mathf.Abs(delta) * distance > 1)
-                        required += Mathf.Sign(delta) * CombatFlightPlanner.CruiseSpeed(drive, heading, distance,
-                            delta >= 0 ? 1 : -1, settings.movement, pose.freeThrustFacing);
-                    Vector2 requestedVelocity = new Vector2(-Mathf.Sin(current), Mathf.Cos(current)) * required;
-                    value.velocity = (requestedVelocity - relative).magnitude / Mathf.Max(.001f, strongest);
-                    value.reverse = required * tangent < 0 ? Mathf.Abs(tangent) / Mathf.Max(.001f,
-                        drive.PreviewBraking(SpaceTransform.RotateInverse(SpaceTransform.TransportTangent(
-                            new Vector2(-Mathf.Sin(current), Mathf.Cos(current)) * Mathf.Sign(tangent), target.position, self.position), self.angle))) : 0;
-                    value.flank = alliedPhase.HasValue ? 1 - Mathf.Abs(SpaceTransform.WrapAngle(phase - alliedPhase.Value)) / Mathf.PI : 0;
-                    float extra = LegacyScore(ref pose, state);
+                    float translationTime = travel < 1 ? 0 : Mathf.Sqrt(4 * travel / Mathf.Max(.001f, strongest * settings.movement));
                     float guardPenalty = preferredRange is { radius: > 0f } range
                         ? Mathf.Max(0f, OrbitSphere.ArcCells(range.center, position) - range.radius) : 0f;
-                    extra -= guardPenalty;
-                    candidates.Add(new EngagementCandidate { phase = phase, pose = pose, state = state,
-                        value = value, score = value.Score(rule.engagement) + extra, legacyScore = extra,
-                        attack = coordinated && (value.outgoing > 0 || pose.fireHeading) && distance < escapeDistance - 1,
-                        localBearing = SpaceTransform.WrapAngle(phase - target.angle) });
+                    foreach (float heading in headings.Take(4))
+                    {
+                        float angle = SpaceTransform.WrapAngle(lineAngle + heading);
+                        var state = new SpacePose(position, angle)
+                        {
+                            velocity = velocity,
+                            angularVelocity = targetSpin
+                        };
+                        var pose = new CombatAttackPose { behavior = settings.behavior, distance = distance, heading = heading,
+                            freeThrustFacing = settings.facing == CombatFacing.Automatic };
+                        var value = evaluator.Evaluate(state, ref pose, rule.maneuverCurves);
+                        float turn = Mathf.Abs(SpaceTransform.WrapAngle(angle - selfAngle));
+                        value.travel = translationTime + Mathf.Sqrt(4 * turn / Mathf.Max(.001f, alpha));
+                        float required = targetSpin * distance;
+                        if (Mathf.Abs(delta) * distance > 1)
+                            required += Mathf.Sign(delta) * CombatFlightPlanner.CruiseSpeed(drive, heading, distance,
+                                delta >= 0 ? 1 : -1, settings.movement, pose.freeThrustFacing);
+                        Vector2 requestedVelocity = currentTangent * required;
+                        value.velocity = (requestedVelocity - relative).magnitude / Mathf.Max(.001f, strongest);
+                        value.reverse = required * tangent < 0 ? Mathf.Abs(tangent) / (reversalBraking ??=
+                            Mathf.Max(.001f, drive.PreviewBraking(SpaceTransform.RotateInverse(SpaceTransform.TransportTangent(
+                                currentTangent * Mathf.Sign(tangent), target.position, self.position), selfAngle)))) : 0;
+                        value.flank = alliedPhase.HasValue ? 1 - Mathf.Abs(SpaceTransform.WrapAngle(phase - alliedPhase.Value)) / Mathf.PI : 0;
+                        float extra = LegacyScore(ref pose, state);
+                        extra -= guardPenalty;
+                        candidates.Add(new EngagementCandidate { phase = phase, pose = pose, state = state,
+                            value = value, score = value.Score(rule.engagement) + extra, legacyScore = extra,
+                            attack = coordinated && (value.outgoing > 0 || pose.fireHeading) && distance < escapeDistance - 1,
+                            localBearing = SpaceTransform.WrapAngle(phase - targetAngle) });
+                    }
                 }
             }
             // Check routes for leading attitude variants and both continuation candidates.

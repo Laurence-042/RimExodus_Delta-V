@@ -114,19 +114,17 @@ namespace DeltaV
                 if (!SpaceCollision.CollectDebugSurface(obj, Cells,
                     out Vector2 boundsCenter, out float boundsRadius)) continue;
 
-                Quaternion rotation = SpaceTransform.FocusedMeshRotation(focused, obj.pose.angle);
-                Vector3 drawPos = SpaceTransform.FocusedDrawPosition(focused, focusedMap,
-                    obj.pose.position, altitude);
-                Vector2 sourceOrigin = SpaceTransform.ShipLocalOrigin(obj.map);
-                Vector3 translation = drawPos
-                    - rotation * new Vector3(sourceOrigin.x, 0f, sourceOrigin.y);
-                Matrix4x4 matrix = Matrix4x4.TRS(translation, rotation, Vector3.one);
+                var pair = new SpaceTransform.PairTransform(obj.pose, focused.pose);
+                if (!pair.Valid) continue;
+                Vector2 translation = pair.Apply(-SpaceTransform.ShipLocalOrigin(obj.map))
+                    + SpaceTransform.ShipLocalOrigin(focusedMap);
+                Matrix4x4 matrix = pair.Matrix(new Vector3(translation.x, altitude, translation.y));
 
                 foreach (IntVec3 cell in Cells)
                 {
-                    Vector3 center = matrix.MultiplyPoint3x4(
+                    Matrix4x4 cellMatrix = matrix * Matrix4x4.Translate(
                         new Vector3(cell.x + 0.5f, 0f, cell.z + 0.5f));
-                    Graphics.DrawMesh(MeshPool.plane10, center, rotation, CellMaterial, 0);
+                    Graphics.DrawMesh(MeshPool.plane10, cellMatrix, CellMaterial, 0);
                 }
 
                 Vector3 circleCenter = matrix.MultiplyPoint3x4(

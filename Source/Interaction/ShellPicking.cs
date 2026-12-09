@@ -48,23 +48,22 @@ namespace DeltaV
             {
                 return null;
             }
-            Vector3 universeDir = SpaceTransform.MapPointToUniverse(frame, frameMap,
+            Vector2 framePoint = SpaceTransform.MapToShipLocal(frameMap,
                 new Vector2(frameMapPoint.x, frameMapPoint.z));
             // 与 ShellRenderer 绘制同一排序倒序遍历：整壳分层后 ID 大者在视觉最上，
             // 重叠处优先命中玩家看得见的壳；任务状态不改变拾取顺序。
             for (int idx = objects.Count - 1; idx >= first; idx--)
             {
                 SpaceObject obj = objects[idx];
+                if (!new SpaceTransform.PairTransform(obj.pose, frame.pose).TryInverse(framePoint, out Vector2 local)) continue;
                 // 每容器一壳（解耦重构：容器图即整壳；多船图不再按船分壳）。
                 if (obj.Payload?.Recoverable == true)
                 {
-                    Vector2 local = SpaceTransform.UniverseToShipLocal(obj.pose, universeDir);
                     if (Mathf.Abs(local.x) <= .5f && Mathf.Abs(local.y) <= .5f) return obj;
                     continue;
                 }
                 if (obj is MapSpaceObject { PersonnelPawn: Pawn })
                 {
-                    Vector2 local = SpaceTransform.UniverseToShipLocal(obj.pose, universeDir);
                     if (Mathf.Abs(local.x) <= .5f && Mathf.Abs(local.y) <= .5f) return obj;
                     continue;
                 }
@@ -74,7 +73,8 @@ namespace DeltaV
                 // 直接拿 UniverseToShipLocal 的中心系输出当地图坐标是已记录三次的反模式。
                 SpaceObject objectFrame = universe.FrameOf(objectMap);
                 if (objectFrame == null) continue;
-                Vector2 mapPoint = SpaceTransform.UniverseToMapPoint(objectFrame, objectMap, universeDir);
+                if (!new SpaceTransform.PairTransform(objectFrame.pose, frame.pose).TryInverse(framePoint, out local)) continue;
+                Vector2 mapPoint = SpaceTransform.ShipLocalToMap(objectMap, local);
                 var cell = new IntVec3(Mathf.FloorToInt(mapPoint.x), 0, Mathf.FloorToInt(mapPoint.y));
                 if (!cell.InBounds(objectMap))
                 {

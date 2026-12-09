@@ -41,8 +41,7 @@ namespace DeltaV
                     return new SpacePose(p, a) { velocity = v, angularVelocity = w };
                 }
             var pose = frame.pose;
-            pose.position = OrbitSphere.Move(pose.position, pose.velocity * seconds);
-            pose.angle += pose.angularVelocity * seconds;
+            pose.Advance(seconds);
             return pose;
         }
 

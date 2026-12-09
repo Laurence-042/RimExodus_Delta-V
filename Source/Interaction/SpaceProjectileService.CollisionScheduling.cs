@@ -23,6 +23,7 @@ namespace DeltaV
         private readonly Dictionary<int, CollisionTargetState> collisionTargets =
             new Dictionary<int, CollisionTargetState>();
         private readonly List<int> staleCollisionTargets = new List<int>();
+        private readonly SchedulingBuckets collisionBuckets = new SchedulingBuckets();
         private int collisionTargetEpoch = 1;
         private int collisionTargetScan;
         private float collisionTargetMotionThisTick;
@@ -34,6 +35,7 @@ namespace DeltaV
         /// </summary>
         private int RefreshCollisionSchedulingTargets(out bool targetSetChanged)
         {
+            collisionBuckets.Begin();
             collisionTargetScan++;
             if (collisionTargetScan == int.MaxValue)
             {
@@ -50,6 +52,7 @@ namespace DeltaV
                     || !SpaceCollision.TryGetSchedulingBounds(obj, out float radius)) continue;
                 count++;
                 bool active = obj.IsActiveCollider;
+                collisionBuckets.Add(obj, active);
                 if (!collisionTargets.TryGetValue(obj.objectId, out CollisionTargetState state)
                     || state.owner != obj || state.representation != obj.RepresentationVersion
                     || state.faction != obj.faction || state.activeCollider != active)
@@ -131,6 +134,7 @@ namespace DeltaV
 
         private void ResetCollisionScheduling()
         {
+            collisionBuckets.Reset();
             collisionTargets.Clear();
             staleCollisionTargets.Clear();
             collisionTargetEpoch = 1;
