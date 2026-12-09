@@ -1,5 +1,7 @@
 # 开发脚本索引
 
+1.7 原版进程启动／定义门使用 [RigidGeometryExperiment 原版启动入口](RigidGeometryExperiment/README.md#原版启动门17)：专用标准用户、冻结安装副本、原版 Headless 启动链及普通测试 Mod。它与既有微基准 EXE 分离；实际完成状态与覆盖边界见 [CombatRuntimeResults.md](RigidGeometryExperiment/CombatRuntimeResults.md)。
+
 [Codex 对话导出工具](../tools/export_codex_thread.py) 从本机活动或归档缓存读取指定聊天，按从旧到新的顺序输出完整问答。每轮保留用户原文、Agent 的可见进度和最终答复，跳过中断和进行中的轮次。`-n` 或 `--turns` 指定最近几轮，取正整数，默认为 6。可用轮数不足时全部输出。默认在终端显示 Markdown，`-o` 或 `--output` 可指定 UTF-8 输出文件。输入支持聊天链接和 UUID；缓存目录取自 `--codex-home`、`CODEX_HOME` 或用户目录下的 `.codex`（按优先级排列）。
 
 在仓库根目录用 Windows 批处理入口或直接用 Python 3.8 及以上版本运行：

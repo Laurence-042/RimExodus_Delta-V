@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <RimWorldVersion>1.7</RimWorldVersion>
+    <BaseIntermediateOutputPath>../../../Source/obj/RigidGeometryExperiment/CombatRuntimeMod/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="../../../build/RimWorldReferences.props" />
+  <PropertyGroup>
+    <AssemblyName>DeltaV.CombatRuntime.Tests</AssemblyName>
+    <OutputType>Library</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <NuGetAudit>false</NuGetAudit>
+    <OutputPath>../../../Source/obj/RigidGeometryExperiment/CombatRuntimeMod/bin/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="CombatRuntimeMod.cs" />
+    <Compile Include="../CombatRuntimeChecks.cs" Link="CombatRuntimeChecks.cs" />
+    <Compile Include="../CombatRuntimeManifest.cs" Link="CombatRuntimeManifest.cs" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

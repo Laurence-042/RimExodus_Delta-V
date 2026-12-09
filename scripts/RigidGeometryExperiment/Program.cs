@@ -120,7 +120,7 @@ internal static class Program
             production, gameRoot, hashes, elapsedSeconds = watch.Elapsed.TotalSeconds, result
         }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"{args[1]} completed: {output}");
-        if (args[1] == "threat-checks" && result.GetType().GetProperty("passed")?.GetValue(result) is false)
+        if (result.GetType().GetProperty("passed")?.GetValue(result) is false)
             return 1;
         return 0;
     }

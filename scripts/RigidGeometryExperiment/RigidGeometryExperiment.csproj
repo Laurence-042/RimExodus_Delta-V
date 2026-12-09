@@ -16,6 +16,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <NuGetAudit>false</NuGetAudit>
     <ProductionDll Condition="'$(ProductionDll)' == ''">../../1.7/Assemblies/DeltaV.dll</ProductionDll>
+    <FrameworkDll Condition="'$(FrameworkDll)' == ''">../../References/REF/1.7/RimExodus.Maps.dll</FrameworkDll>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="DeltaV">
@@ -23,9 +24,12 @@
       <Private>true</Private>
     </Reference>
     <Reference Include="RimExodus.Maps">
-      <HintPath>../../References/REF/1.7/RimExodus.Maps.dll</HintPath>
+      <HintPath>$(FrameworkDll)</HintPath>
       <Private>true</Private>
     </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="CombatRuntime*.cs;CombatRuntimeMod/**/*.cs" />
   </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>
