@@ -1,0 +1,70 @@
+name: RimWorld bridge benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: 'Comma-separated: smoke,baseline-3600,baseline-10800'
+        required: true
+        default: smoke
+        type: string
+      keep_open:
+        description: Keep a successfully tested game open for inspection
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+# One interactive Windows runner/game endpoint; do not cancel a live predecessor.
+concurrency:
+  group: rimworld-development-game
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: [self-hosted, Windows, X64, rimworld]
+    env:
+      WORKSPACE: ${{ vars.RIMWORLD_WORKSPACE }}
+      ENDPOINT: ${{ vars.RIMWORLD_MCP_ENDPOINT }}
+      GAME_ID: ${{ vars.RIMWORLD_GAME_ID }}
+      PLAYER_LOG: ${{ vars.RIMWORLD_PLAYER_LOG }}
+      LAUNCH_LOG: ${{ vars.RIMWORLD_LAUNCH_LOG }}
+      GABS_API_KEY: ${{ secrets.GABS_API_KEY }}
+      SELECTED_TESTS: ${{ inputs.tests }}
+      KEEP_OPEN: ${{ inputs.keep_open }}
+    steps:
+      # Use the configured development checkout actually loaded by the game.
+      # No checkout/clean/build/deploy while a retained game may still be alive.
+      - name: Check scripts without starting a game
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:WORKSPACE
+          & ./scripts/RimBridge/check.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run selected tests in one game session
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:WORKSPACE
+          $output = Join-Path $env:WORKSPACE "Source/obj/RimBridge/logs/ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          "RIMWORLD_EVIDENCE=$output" >> $env:GITHUB_ENV
+          $arguments = @{
+            Endpoint = $env:ENDPOINT
+            GameId = $env:GAME_ID
+            Tests = $env:SELECTED_TESTS -split ','
+            OutputDirectory = $output
+            PlayerLog = $env:PLAYER_LOG
+            LaunchLog = $env:LAUNCH_LOG
+            KeepOpen = ($env:KEEP_OPEN -eq 'true')
+          }
+          & ./scripts/RimBridge/run.ps1 @arguments
+          exit $LASTEXITCODE
+      - name: Retain evidence (including human-review failures)
+        if: always() && env.RIMWORLD_EVIDENCE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: rimworld-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.RIMWORLD_EVIDENCE }}
+          if-no-files-found: warn
+          retention-days: 7
+      # Deliberately no always()/failure() stop, taskkill or runner cleanup of the game.

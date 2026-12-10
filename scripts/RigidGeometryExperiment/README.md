@@ -1,34 +1,10 @@
 # 刚体几何离线实验
 
-## 原版启动门（1.7）
+## 官方 MCP 桥接测试（1.7）
 
-`run-combat.ps1` 是独立的原版进程集成入口：冻结安装文件与所选 Mod，用专用标准用户 `DeltaVBench` 的真实 Windows profile 启动副本中的 `RimWorld.exe -Headless`。原版 apphost、CLR、deps、runtimeconfig 保持逐字节一致；测试 DLL 作为普通 Mod 加载，只订阅 `BootCompleted`、观察错误及检查完成状态。旧微基准 EXE 不承担集成启动，不再支持手工宿主的 `combat-runtime-*` 分派。
+操作与配置统一见 [官方桥接测试与 CI](../RimBridge/README.md)，实际覆盖见 [结果报告](CombatRuntimeResults.md)。项目 `.codex/config.toml` 保留聊天 STDIO 接入；CI 使用独立官方 HTTP 服务，同一批次启动一次游戏、按需执行多个测试。测试项和异常收尾不关闭游戏，已知无关告警按官方诊断／确认流程恢复，未知问题保留现场。自定义宿主、账户控制器、测试 Mod 和转储分析器不恢复。
 
-首次准备专用账户需管理员权限；凭据随机生成，以当前控制账户的 Windows DPAPI 加密存入忽略目录，不写入源码或命令行。已存在但不属于台架记录的同名账户会拒绝采用，不重置其密码。
-
-```powershell
-# 在管理员 PowerShell 中，仅首次准备账户。
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/RigidGeometryExperiment/CombatRuntimeProcess.ps1 -Action Prepare
-# 仅向真实游戏目录内每个对象添加 DeltaVBench 的写入/删除拒绝项。
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/RigidGeometryExperiment/CombatRuntimeProcess.ps1 -Action Protect
-# 使用正常控制账户准备专用执行目录；run-combat 也会核对此目录。
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/RigidGeometryExperiment/CombatRuntimeProcess.ps1 -Action PrepareDirectory
-# 先验证 Core + Odyssey + Harmony + 测试 Mod；通过后再运行完整依赖组。
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/RigidGeometryExperiment/run-combat.ps1 -Group Core
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/RigidGeometryExperiment/run-combat.ps1 -Group Full
-```
-
-完整组额外加载 ASF、REF、LaunchEmpty、Delta-V，并先执行标准 1.7 开发构建。测试 Mod 仅放入冻结副本，不部署到实际开发 Mod。每次使用全新执行目录 `C:\ProgramData\RimExodusDeltaVBench\runs\<run>\`，正常结束或失败后将根目录清单、控制脚本、状态、`output/` 和 `userdata/` 回收至 `Source/obj/RigidGeometryExperiment/CombatRuntime/<run>/`；冻结 `game/` 保留在执行目录，manifest 中的绝对路径指向该副本。当前启动门串行运行，历史结果不覆盖。账户准备状态和真实安装权限撤销日志仍位于仓库输出根的 `isolation/`，不要提交或分享其中的凭据文件。
-
-专用执行根由控制账户持有，仅控制账户、SYSTEM 和管理员具有完全控制，DeltaVBench 继承读取／执行权限；只对本次运行的 `output/`、`userdata/` 增加修改权限。根目录禁止继承宽泛写权限，已有目录必须与控制身份和预期 ACL 一致，否则停止，不擅自重置。创建及运行前拒绝执行路径中的链接，测试用户须能逐级识别并枚举冻结副本的全部父目录。Laure 私人目录权限不作调整。
-
-真实安装目录权限处理使用不跟随 reparse point 的对象句柄，不递归进入符号链接或目录联接目标；逐个加入专用 SID 的拒绝项，不改其他账户的 ACE。每次变更前保存 DACL，写入后逐字节核对 ACE 列表及继承保护状态。Windows 的自动继承记账标记不作为权限相等的判断依据。运行前以测试用户实际令牌检查写入／删除被拒绝、冻结输入可读不可写、输出可读写、SID 与 profile 独立；任何一项失败均不启动游戏。
-
-撤销权限使用同一控制账户执行 `CombatRuntimeProcess.ps1 -Action Restore`。只恢复日志记录且未被其他操作者改变的 DACL；遇到并发修改立即停止，不覆盖别人后续修改。撤销保留账户、凭据和历史报告，不自动删除 profile。游戏更新增加文件后需重新执行 Protect 并重新通过有效权限检查。
-
-外部控制器使用 Windows Job Object 管理子进程，超时关闭整个任务；游戏正常退出由原版 `-QuitAfterBoot` 完成。零退出码不代表通过：必须同时具备匹配 run ID 的启动报告、原版完成信号、完整原生日志、零错误、正确 Mod 顺序、定义／资源检查及冻结输入哈希一致。成功和失败分支均在收尾核对已经冻结的输入及源码清单，写入 `output/input-integrity.json`；收尾异常或玩家配置／日志变化同样判失败。`-Fault` 提供加载错误、缺失依赖／资源、输入变更、超时和缺失报告的反例；反例必须失败，不能计作正常启动成功。
-
-当前实施与实测状态集中在 [CombatRuntimeResults.md](CombatRuntimeResults.md)。启动门不覆盖真实交火、拆图、归档、存读档及测量；这些阶段必须等启动门通过后才推进。
+生产版本为 1.7，构建入口仍为 `just build`；以下独立实验与性能结果保留。
 
 授权、背景、目的和续作纪律见 [实验计划](../../doc/刚体几何离线实验计划.md)。**上下文压缩后，先完整重读计划、根目录 AGENTS.md 和 README.md，再运行离线验证。**
 

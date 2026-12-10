@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "1.7",
+  "tests": {
+    "smoke": { "mode": "play", "durationMs": 15000, "warmupTicks": 0 },
+    "baseline-3600": { "mode": "step", "ticks": 3600, "warmupTicks": 600 },
+    "baseline-10800": { "mode": "step", "ticks": 10800, "warmupTicks": 600 }
+  },
+  "actions": {
+    "scene": "Create two-ship test scene",
+    "dump": "Dump universe state",
+    "arm": "Player ship: arm weapons"
+  },
+  "coverage": "Current configured two-ship prefabs, real combat. Step mode executes one tick per render frame. No fixed seed replay, fixed six-tick frames, D1-D6 matrix, allocation/GC or per-tick percentile claim."
+}

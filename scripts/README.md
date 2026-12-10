@@ -1,6 +1,6 @@
 # 开发脚本索引
 
-1.7 原版进程启动／定义门使用 [RigidGeometryExperiment 原版启动入口](RigidGeometryExperiment/README.md#原版启动门17)：专用标准用户、冻结安装副本、原版 Headless 启动链及普通测试 Mod。它与既有微基准 EXE 分离；实际完成状态与覆盖边界见 [CombatRuntimeResults.md](RigidGeometryExperiment/CombatRuntimeResults.md)。
+1.7 游戏集成验证使用 [官方 GABS MCP 测试与 CI 配置](RimBridge/README.md)。同一批次复用一个游戏实例，测试项不关游戏，外层仅在整批成功后关闭自己启动的实例；异常保留现场。无游戏检查为 `pwsh -NoProfile -File scripts/RimBridge/check.ps1`。自建宿主与测试 Mod 已删除；实际交火和性能覆盖见 [CombatRuntimeResults.md](RigidGeometryExperiment/CombatRuntimeResults.md)。
 
 [Codex 对话导出工具](../tools/export_codex_thread.py) 从本机活动或归档缓存读取指定聊天，按从旧到新的顺序输出完整问答。每轮保留用户原文、Agent 的可见进度和最终答复，跳过中断和进行中的轮次。`-n` 或 `--turns` 指定最近几轮，取正整数，默认为 6。可用轮数不足时全部输出。默认在终端显示 Markdown，`-o` 或 `--output` 可指定 UTF-8 输出文件。输入支持聊天链接和 UUID；缓存目录取自 `--codex-home`、`CODEX_HOME` 或用户目录下的 `.codex`（按优先级排列）。
 

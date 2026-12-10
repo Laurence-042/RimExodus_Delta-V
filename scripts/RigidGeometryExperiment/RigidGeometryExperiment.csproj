@@ -28,8 +28,5 @@
       <Private>true</Private>
     </Reference>
   </ItemGroup>
-  <ItemGroup>
-    <Compile Remove="CombatRuntime*.cs;CombatRuntimeMod/**/*.cs" />
-  </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>

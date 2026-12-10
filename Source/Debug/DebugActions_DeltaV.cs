@@ -65,6 +65,18 @@ namespace DeltaV
             ShipTestScene.Create();
         }
 
+        [DebugAction("Delta-V", "Player ship: arm weapons", actionType = DebugActionType.Action, allowedGameStates = AllowedGameStates.PlayingOnMap)]
+        private static void ArmPlayerShipWeapons()
+        {
+            UniverseManager um = Um();
+            if (um == null || um.IsResettingScene)
+                throw new System.InvalidOperationException("The universe is unavailable or the scene is still resetting.");
+            ShipBase ship = PlayerShip();
+            if (!ship.IsValid)
+                throw new System.InvalidOperationException("No valid player ship is available.");
+            um.Controls.ArmWeapons(ship);
+        }
+
         [DebugAction("Delta-V", "Fill cargo container with item...", allowedGameStates = AllowedGameStates.PlayingOnMap)]
         private static List<DebugActionNode> FillCargoContainerWithItem()
         {
