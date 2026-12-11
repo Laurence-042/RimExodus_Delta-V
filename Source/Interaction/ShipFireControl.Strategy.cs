@@ -107,6 +107,17 @@ namespace DeltaV
             return TargetAllowed(ship, enemy, rule);
         }
 
+        /// <summary>自主执行器与火控共用的目标资格：真实策略规则、武装过滤与友军关系。</summary>
+        internal bool CanSelectTarget(ShipBase ship, SpaceObject own, ShipBase enemy)
+        {
+            if (ship?.IsValid != true || enemy?.IsValid != true) return false;
+            CombatStrategyFacts facts = Facts(ship, own);
+            CombatStrategyContext context = facts.Context(enemy);
+            targetRules.TryGetValue(enemy.Identity, out var previous);
+            CombatStrategyRule rule = Strategy(ship).Target(context, previous);
+            return TargetAllowed(ship, enemy, rule);
+        }
+
         private void DecideStrategyTarget(ShipBase ship, SpaceObject own)
         {
             var commandedTarget = ship.Combat.orderedTarget?.Target ?? default;

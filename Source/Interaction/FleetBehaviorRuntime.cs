@@ -1,4 +1,5 @@
 using System;
+using RimWorld;
 using Verse;
 
 namespace DeltaV
@@ -11,6 +12,7 @@ namespace DeltaV
         private readonly System.Collections.Generic.List<IDisposable> contextSubscriptions = new();
         private FleetCommandState command;
         private CompPawnFleetCommand personnel;
+        private bool npcOwned;
         private int boundRevision = -1;
         private DriveSubject boundLeader;
         private DriveSubject? ownThreat, leaderThreat;
@@ -26,14 +28,15 @@ namespace DeltaV
                 CurrentFact, Transitioned, OnLeaderAction);
         }
 
-        internal bool Eligible => command?.behavior != null && (boundLeader.key > 0
-            || personnel?.Responding == true && personnel.Vessel.HasActiveRepresentation);
+        internal bool Eligible => command?.behavior != null && (boundLeader.key > 0 || npcOwned);
         internal bool Automatic => active && Eligible;
         internal string ActiveState => command?.activeStateId;
 
         internal void Bind(ShipBase ship)
         {
             personnel = (ship as PawnSpaceflightShip)?.holder;
+            npcOwned = ship?.Faction != null && ship.Faction != Faction.OfPlayer
+                && !ship.PlayerMayOperate;
             FleetCommandState next = ship?.FleetCommand;
             if (!ReferenceEquals(next, command))
             {
@@ -113,12 +116,19 @@ namespace DeltaV
             ScheduleCurrent();
         }
 
-        private void NotifyAttacker()
+        private DriveSubject announcedThreat;
+        private void NotifyAttacker() =>
+            NotifyThreat(personnel?.boarding != null ? personnel.boarding.Target : default);
+
+        /// <summary>目标变化时发布一次发现／解除事件；同一目标重复调用不重复发布。</summary>
+        internal void NotifyThreat(DriveSubject target)
         {
-            if (personnel?.Responding != true || !personnel.Vessel.HasActiveRepresentation
-                || personnel.boarding.threatAnnounced) return;
-            personnel.boarding.threatAnnounced = true;
-            universe.FleetEvents.Publish(FleetEventKind.HostileDetected, subject, personnel.boarding.Target);
+            if (announcedThreat == target) return;
+            if (announcedThreat.key > 0)
+                universe.FleetEvents.Publish(FleetEventKind.DangerCleared, subject);
+            announcedThreat = target;
+            if (target.key > 0)
+                universe.FleetEvents.Publish(FleetEventKind.HostileDetected, subject, target);
         }
 
         private void Deactivate(ShipBase ship)
@@ -237,7 +247,7 @@ namespace DeltaV
                 if (state.config.hostileResponse != FleetHostileResponse.CoordinateWithLeader)
                     universe.FleetPlanner.Clear(subject);
             }
-            DriveSubject? threat = personnel?.Responding == true ? personnel.boarding.Target
+            DriveSubject? threat = personnel?.boarding != null ? personnel.boarding.Target
                 : ownThreat is { key: > 0 } ? ownThreat : leaderThreat ?? ownThreat;
             universe.Controls.ForFleetCommand(ship)?.ApplyFleetState(state, threat.HasValue,
                 threat.GetValueOrDefault(), cause);
@@ -245,8 +255,9 @@ namespace DeltaV
 
         private void OnLeaderAction(FleetEventEnvelope evt)
         {
-            if (personnel?.Responding == true || evt.kind == FleetEventKind.LaunchRequested
-                && ShipRegistry.ShipByIdentity(evt.subject) is PawnSpaceflightShip leader && leader.holder.Responding) return;
+            if (evt.kind == FleetEventKind.LaunchRequested
+                && ShipRegistry.ShipByIdentity(evt.subject) is PawnSpaceflightShip leader
+                && leader.holder.boarding != null) return;
             ShipBase ship = ShipRegistry.ShipByIdentity(subject);
             ShipController controller = universe.Controls.ForFleetCommand(ship);
             if (evt.kind == FleetEventKind.LaunchRequested) controller?.RequestFleetLaunch(evt);

@@ -1,3 +1,4 @@
+using RimWorld;
 using UnityEngine;
 using Verse;
 
@@ -13,45 +14,39 @@ namespace DeltaV
             if (!ShipControlService.FleetSelected(ship)) return;
             FleetBehaviorConfig config = state.config;
             SpaceObject own = universe.FrameForShip(ship);
-            if (ship is PawnSpaceflightShip responder && responder.holder.Responding)
+            DriveSubject leader = universe.Fleets.TryGetParent(ship.Identity, out DriveSubject parent)
+                ? parent : default;
+            if (config.hostileResponse == FleetHostileResponse.Flee)
             {
-                if (!ship.HasActiveRepresentation) return;
-                var order = responder.holder.boarding;
-                if (config.docking != FleetDockingMode.DockImmediately
-                    && config.hostileResponse == FleetHostileResponse.CoordinateWithLeader)
-                {
-                    order.phase = BoardingPhase.Approach;
-                    universe.Boarders.Decide(controller, responder, false);
-                    return;
-                }
-                if (order.phase != BoardingPhase.Maneuver)
-                {
-                    if (order.cell.IsValid) universe.HardDocking.Cancel(own);
-                    order.cell = IntVec3.Invalid;
-                    order.phase = BoardingPhase.Maneuver;
-                    if (ship.Combat.orderedTarget?.Target.Ship == order.Target)
-                        ship.Combat.orderedTarget = null;
-                    if (controller is NpcShipController npcResponder) npcResponder.SetCombatReady(false);
-                }
+                hostile = TryDetectThreat(universe, ship, own, config, out DriveSubject detected);
+                threat = hostile ? detected : default;
+                universe.Fleets.NotifyThreat(ship.Identity, threat);
             }
-            else if (ship is PawnSpaceflightShip mech && mech.holder.CanBoard)
-            {
-                bool withdrawing = config.docking == FleetDockingMode.DockImmediately
-                    || hostile && config.hostileResponse == FleetHostileResponse.Flee;
-                if (withdrawing && mech.holder.boarding != null) universe.Boarders.Cancel(mech.holder);
-                else if (!withdrawing && ship.HasActiveRepresentation)
-                {
-                    var assigned = threat;
-                    if (universe.FleetPlanner.TryGetFireCommand(ship.Identity, out var fire)
-                        && fire.Target.Kind == CombatTargetKind.Ship) assigned = fire.Target.Ship;
-                    bool engage = hostile && config.hostileResponse == FleetHostileResponse.CoordinateWithLeader
-                        && assigned.key > 0 && !assigned.personnel;
-                    if (universe.Boarders.Decide(controller, mech, engage, assigned)) return;
-                }
-            }
+            bool withdrawing = config.docking == FleetDockingMode.DockImmediately
+                || hostile && config.hostileResponse == FleetHostileResponse.Flee;
+            bool boarder = ship is PawnSpaceflightShip { holder.CanBoard: true };
+            PawnSpaceflightShip boardingMech = boarder ? (PawnSpaceflightShip)ship : null;
+            if (withdrawing && boardingMech?.holder.boarding != null)
+                universe.Boarders.Cancel(boardingMech.holder);
             if (!ship.HasActiveRepresentation || !ship.CanDriveIn(own))
             {
                 if (config.launch == FleetLaunchMode.LaunchImmediately) controller.RequestFleetLaunch(cause);
+                return;
+            }
+            // 同步火力由主舰的瞄准会话执行；这里只保持武装，不覆盖其目标。
+            if (universe.FleetPlanner.TryGetFireCommand(ship.Identity, out var manual) && manual.Synchronized)
+            {
+                if (controller is NpcShipController manualNpc) SetArmed(ship, manualNpc, true);
+                return;
+            }
+            // 机械体登舰必须早于硬对接/停靠早退运行：接近本身就是一次硬对接。
+            // 已有登舰单继续执行；Ignore 只阻止新目标采集，不取消显式任务。
+            bool keepBoarding = boardingMech?.holder.boarding != null;
+            if (boarder && !withdrawing
+                && (keepBoarding || config.hostileResponse == FleetHostileResponse.CoordinateWithLeader)
+                && TryPursue(universe, controller, ship, own, leader, config, allowBoarding: true))
+            {
+                LogIntent(ship, state, "hostile", cause);
                 return;
             }
             if (config.docking == FleetDockingMode.DockImmediately && ship.TakeImmediateDockOrder(universe, controller))
@@ -78,8 +73,6 @@ namespace DeltaV
                 if (controller is NpcShipController docked) docked.SetCombatReady(false);
                 return;
             }
-            DriveSubject leader = universe.Fleets.TryGetParent(ship.Identity, out DriveSubject parent)
-                ? parent : default;
             SpaceObject collectionTarget = config.collection == FleetCollectionMode.CollectMatchingCargo
                 ? config.collectionTarget.ResolveObject(universe, ship.Identity, leader) : null;
             if (config.collection == FleetCollectionMode.CollectMatchingCargo)
@@ -98,17 +91,15 @@ namespace DeltaV
                 LogIntent(ship, state, "docking", cause);
                 return;
             }
-            if (config.hostileResponse == FleetHostileResponse.CoordinateWithLeader
-                && TryPursue(universe, controller, ship, own, leader, config))
+            if (!boarder && config.hostileResponse == FleetHostileResponse.CoordinateWithLeader
+                && TryPursue(universe, controller, ship, own, leader, config, allowBoarding: false))
             {
                 LogIntent(ship, state, "hostile", cause);
                 return;
             }
-            if (universe.Autopilot.IsCombatOrbit(ship.Identity))
-            {
-                if (controller is NpcShipController npc) npc.SetCombatReady(false);
-                else controller.AutoManeuver.Clear(ship);
-            }
+            // 到达这里说明本节点没有在 pursue（Ignore／Flee／停靠或没有合法目标），
+            // 释放上一节点的火控与机动，避免切换策略后仍保留旧目标。
+            ClearCombat(controller, ship);
             if (hostile && config.hostileResponse is not (FleetHostileResponse.Ignore
                 or FleetHostileResponse.CoordinateWithLeader))
             {
@@ -134,8 +125,12 @@ namespace DeltaV
             LogIntent(ship, state, winner, cause);
         }
 
+        /// <summary>
+        /// 追击节点的执行器分派：主舰有火力指派时用指派，否则由本船执行器自主采集
+        /// （无主舰的 CoordinateWithLeader 退化为自主追击）。
+        /// </summary>
         private static bool TryPursue(UniverseManager universe, ShipController controller, ShipBase ship,
-            SpaceObject own, DriveSubject leader, FleetBehaviorConfig config)
+            SpaceObject own, DriveSubject leader, FleetBehaviorConfig config, bool allowBoarding)
         {
             if (own == null || controller is not NpcShipController npc) return false;
             (Vector3 center, float radius)? range = null;
@@ -147,40 +142,94 @@ namespace DeltaV
                     range = (specified.pose.position, config.hostileTargetDistance);
                 else
                 {
+                    // 无主舰时没有距离锚点：不设偏好距离，仍按本船执行器自主追击。
                     ShipBase anchor = selector.kind == FleetTargetSelectorKind.Self
                         ? ship : ShipRegistry.ShipByIdentity(leader);
-                    if (anchor?.IsValid != true) return false;
-                    range = (ShipRegistry.ShipPose(anchor).position, config.hostileTargetDistance);
+                    if (anchor?.IsValid == true)
+                        range = (ShipRegistry.ShipPose(anchor).position, config.hostileTargetDistance);
                 }
             }
-            CombatTarget target;
+            CombatTarget assigned = default;
             FleetPlanner.AttackMember attack = null;
-            if (FleetPlanner.LeaderControlsFire(ShipRegistry.ShipByIdentity(leader)))
+            // 已在登舰中的机械体继续执行自己的登舰单，不被主舰火力指挥饿死。
+            bool keepBoarding = ship is PawnSpaceflightShip { holder.boarding: not null };
+            if (!keepBoarding && FleetPlanner.LeaderControlsFire(ShipRegistry.ShipByIdentity(leader)))
             {
                 bool issued = universe.FleetPlanner.TryGetFireCommand(ship.Identity, out var command);
-                if (issued && command.Synchronized) return false;
+                if (issued && command.Synchronized)
+                {
+                    universe.Fleets.NotifyThreat(ship.Identity, default);
+                    return false;
+                }
                 if (!issued
                     || !command.Target.TryResolve(universe, out var enemy)
                     || !ShipFireControl.CandidateValid(ship, own, enemy.Container, enemy.Ship))
                 {
                     universe.FleetPlanner.Clear(ship.Identity);
+                    universe.Fleets.NotifyThreat(ship.Identity, default);
                     return false;
                 }
-                target = command.Target;
+                assigned = command.Target;
                 attack = universe.FleetPlanner.AttackFor(ship.Identity);
-                controller.FireControl.AdoptFleetTarget(target);
             }
+            else if (!keepBoarding) universe.FleetPlanner.Clear(ship.Identity);
+            if (!ship.TryEngage(universe, controller, own, pursue: true,
+                new ShipBase.EngageRequest(assigned, allowBoarding: allowBoarding, playerInitiated: false,
+                    preferredRange: range, fleetAttack: attack, ordered: assigned.HasLock)))
+            {
+                universe.Fleets.NotifyThreat(ship.Identity, default);
+                return false;
+            }
+            DriveSubject hostile = ship is PawnSpaceflightShip mech && mech.holder.boarding != null
+                ? mech.holder.boarding.Target
+                : controller.FireControl.Target.Kind == CombatTargetKind.Ship ? controller.FireControl.Target.Ship
+                : controller.FireControl.Target.TryResolve(universe, out var resolved)
+                    ? resolved.Container?.PrimaryDriver ?? default : default;
+            universe.Fleets.NotifyThreat(ship.Identity, hostile);
+            SetArmed(ship, npc, true);
+            return true;
+        }
+
+        /// <summary>Flee 节点按配置距离探测最近敌舰；不依赖受击或追击事件。</summary>
+        private static bool TryDetectThreat(UniverseManager universe, ShipBase ship, SpaceObject own,
+            FleetBehaviorConfig config, out DriveSubject threat)
+        {
+            threat = default;
+            if (own == null || ship?.Faction == null) return false;
+            float best = config.fleeTriggerDistance > 0f ? config.fleeTriggerDistance
+                : DeltaVMod.CurrentSettings.poiActiveRadius + 100f;
+            foreach (SpaceObject container in universe.objects)
+                foreach (ShipBase candidate in ShipFireControl.Candidates(ship, own, container))
+                {
+                    SpaceObject frame = universe.FrameForShip(candidate);
+                    if (frame == null) continue;
+                    float distance = OrbitSphere.ArcCells(own.pose.position, frame.pose.position);
+                    if (distance > best) continue;
+                    best = distance;
+                    threat = candidate.Identity;
+                }
+            return threat.key > 0;
+        }
+
+        private static void SetArmed(ShipBase ship, NpcShipController npc, bool armed)
+        {
+            if (ship.Faction != null && ship.Faction != Faction.OfPlayer)
+            {
+                // 武装状态只在首次追击时打开；空闲时只释放火控与机动，避免反复断供。
+                if (armed) npc.SetNpcCombatReady(true);
+                else npc.SetCombatReady(false);
+            }
+            else npc.SetCombatReady(armed);
+        }
+
+        private static void ClearCombat(ShipController controller, ShipBase ship)
+        {
+            if (controller is NpcShipController npc) SetArmed(ship, npc, false);
             else
             {
-                universe.FleetPlanner.Clear(ship.Identity);
-                controller.FireControl.Decide(ship, own);
-                target = controller.FireControl.Target;
-                if (!target.HasLock) return false;
+                controller.FireControl.Clear();
+                controller.AutoManeuver.Clear(ship);
             }
-            controller.AutoManeuver.Decide(ship, own, target, allowBoarding: false,
-                playerInitiated: false, preferredRange: range, fleetAttack: attack);
-            npc.SetCombatReady(true);
-            return true;
         }
 
         private static bool ApplyHostile(UniverseManager universe, ShipBase ship, SpaceObject own,

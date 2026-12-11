@@ -116,13 +116,17 @@ namespace DeltaV
         internal FleetBehaviorRuntime BehaviorFor(DriveSubject subject) =>
             behaviors.TryGetValue(subject, out var behavior) ? behavior : null;
 
+        internal void NotifyThreat(DriveSubject subject, DriveSubject target) =>
+            BehaviorFor(subject)?.NotifyThreat(target);
+
         private void RefreshBehaviors()
         {
             bool Live(DriveSubject id) => facts.TryGetValue(id, out var node) && node.Editable;
-            var subjects = new HashSet<DriveSubject>(parents.Keys.Where(Live));
-            foreach (var frame in universe.objects.OfType<MapSpaceObject>())
-                if (frame.PersonnelShip is { } pawn && pawn.FleetCommand.behavior != null && Live(pawn.Identity))
-                    subjects.Add(pawn.Identity);
+            // 每艘有行为图的活体船都运行状态机；不再只为舰队关系和人员建立 runtime。
+            var subjects = new HashSet<DriveSubject>(facts.Values
+                .Where(node => node.Editable && node.Command?.behavior != null)
+                .Select(node => node.Subject));
+            foreach (DriveSubject id in parents.Keys.Where(Live)) subjects.Add(id);
             foreach (DriveSubject id in behaviors.Keys.Where(id => !subjects.Contains(id)).ToList())
             {
                 if (!parents.ContainsKey(id) && Live(id)
@@ -257,8 +261,61 @@ namespace DeltaV
         internal FleetCommandState StateFor(DriveSubject subject) =>
             facts.TryGetValue(subject, out var node) && node.Editable ? node.Command : ResolveLive(subject).Command;
 
-        internal static void InstallPolicy(FleetCommandState command, FleetBehaviorGraph graph) =>
+        internal static void InstallPolicy(FleetCommandState command, FleetBehaviorGraph graph)
+        {
+            command.behaviorInstalled = true;
             command.behavior = graph;
+        }
+
+        /// <summary>
+        /// 非玩家船缺少作者行为时安装默认追击图（prefab、事件生成与运行时表示都走这里）；
+        /// 作者行为图里缺少 hostileResponse 的节点补为追击。只补缺失，不覆盖作者明确的 Ignore。
+        /// </summary>
+        internal void NormalizeBehavior(SpaceObject container)
+        {
+            if (container?.map == null || container.map.Disposed) return;
+            bool changed = false;
+            foreach (ShipBase ship in ShipRegistry.AllShipsOnMap(container.map))
+                changed |= NormalizeBehavior(ship);
+            if (changed) RebuildAndValidate();
+        }
+
+        internal bool NormalizeBehavior(ShipBase ship)
+        {
+            if (ship?.IsValid != true || ship.Faction == null || ship.Faction == Faction.OfPlayer
+                || ship.PlayerMayOperate) return false;
+            FleetCommandState command = ship.FleetCommand;
+            if (command == null || command.ExternalPolicy) return false;
+            bool changed = false;
+            if (!command.authoredBehavior && !command.behaviorInstalled)
+            {
+                FleetBehaviorGraph pursuit = ShipPursuitPreset.CreateGraph();
+                if (pursuit != null) { InstallPolicy(command, pursuit); changed = true; }
+            }
+            changed |= command.behavior == null;
+            command.EnsureBehavior();
+            changed |= NormalizeHostileResponse(command.behavior);
+            // NPC 船的默认控制任务就是自动舰队行为；图决定行为，撤退/守厂另行覆盖。
+            if (ship.Control.task != PlayerAutoTaskKind.Fleet)
+            {
+                ship.Control.Select(PlayerAutoTaskKind.Fleet);
+                changed = true;
+            }
+            return changed;
+        }
+
+        private static bool NormalizeHostileResponse(FleetBehaviorGraph graph)
+        {
+            bool changed = false;
+            foreach (FleetBehaviorState state in graph?.states ?? Enumerable.Empty<FleetBehaviorState>())
+                if (state?.config != null && !state.config.authoredHostileResponse
+                    && state.config.hostileResponse == FleetHostileResponse.Ignore)
+                {
+                    state.config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
+                    changed = true;
+                }
+            return changed;
+        }
 
         /// <summary>Fleet target semantics use the subject's real current container even while it is parked.</summary>
         internal SpaceObject ContainerFor(DriveSubject subject)
@@ -715,6 +772,32 @@ namespace DeltaV
                 return new FleetSubjectFacts(subject, FleetSubjectRepresentation.Live,
                     ship.Faction, ship.Label, ship.FleetCommand);
             return new FleetSubjectFacts(subject, FleetSubjectRepresentation.Missing, null, subject.ToString());
+        }
+    }
+
+    /// <summary>非玩家船未提供行为图时的默认追击策略；缺少内容包或文件时只报错并保持无策略。</summary>
+    internal static class ShipPursuitPreset
+    {
+        private static FleetBehaviorGraph template;
+        private static bool failed;
+
+        internal static FleetBehaviorGraph CreateGraph()
+        {
+            if (template == null && !failed)
+            {
+                try
+                {
+                    template = FleetBehaviorGraphFile.Load(System.IO.Path.Combine(
+                        DeltaVResourceCatalog.ModRootDirectory, "Common", "FleetBehaviors", "Basic",
+                        "Pursuit.xml")).graph;
+                }
+                catch (Exception ex)
+                {
+                    failed = true;
+                    Log.Warning("[DeltaV] Default pursuit behavior is unavailable: " + ex.Message);
+                }
+            }
+            return template?.Clone();
         }
     }
 }

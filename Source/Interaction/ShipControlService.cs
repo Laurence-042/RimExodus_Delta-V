@@ -92,21 +92,17 @@ namespace DeltaV
 
         internal static bool FleetSelected(ShipBase ship) =>
             ship?.IsValid == true && ship.Control.controlMode == ShipControlMode.Automatic
-            && (ship.Control.task == PlayerAutoTaskKind.Fleet || ship is PawnSpaceflightShip personnel
-                && personnel.holder.Responding && personnel.HasActiveRepresentation);
+            && (ship.Control.task == PlayerAutoTaskKind.Fleet
+                || ship.Faction != null && ship.Faction != Faction.OfPlayer && !ship.PlayerMayOperate);
 
         internal void DecideFleetFollower(NpcShipController controller, ShipBase ship)
         {
             if (ship?.IsValid != true || controller == null
                 || !controlSlots.TryGetValue(ship.Identity, out ShipControlSlot slot)) return;
             SpaceObject own = universe.FrameForShip(ship);
-            if (ship is PawnSpaceflightShip responder && responder.holder.Responding)
-            {
-                slot.FleetBehavior?.Decide(ship);
-                return;
-            }
-            if (ship is PawnSpaceflightShip mech && mech.holder.boarding != null
-                && universe.Boarders.Decide(controller, mech, false)) return;
+            slot.FleetBehavior?.Decide(ship);
+            // 登舰执行器已在节点执行中处理接近与射击；其余面板／采集分支不参与。
+            if (ship is PawnSpaceflightShip { holder.boarding: not null }) return;
             if (universe.HardDocking.IsActive(own))
             {
                 universe.FleetMining.Release(ship.Identity);
@@ -210,8 +206,9 @@ namespace DeltaV
 
         internal void RegisterMap(Map map)
         {
-            if (map == null || map.Disposed || universe.FrameOf(map)?.HasTag(SpaceObjectTag.Ship) != true)
-                return;
+            SpaceObject frame = map == null || map.Disposed ? null : universe.FrameOf(map);
+            if (frame?.HasTag(SpaceObjectTag.Ship) != true) return;
+            universe.Fleets.NormalizeBehavior(frame);
             foreach (ShipBase ship in ShipRegistry.AllShipsOnMap(map)) For(ship);
             NotifyGunnerAvailabilityChanged(map);
         }
@@ -236,6 +233,7 @@ namespace DeltaV
         internal void NotifyRepresentationReady(SpaceObject obj)
         {
             if (obj == null || obj.map == null || obj.map?.Disposed == true || !obj.HasTag(SpaceObjectTag.Ship)) return;
+            universe.Fleets.NormalizeBehavior(obj);
             foreach (ShipBase ship in obj.Ships)
             {
                 ShipController controller = For(ship);

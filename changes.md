@@ -87,12 +87,18 @@ Boarding test platform (pending playtest): an uncrewed orbital relay is availabl
 机械体出舱适配：按重量等级默认启用轻型、中型，重型和超重型默认关闭。新增「机械体适配」设置页，可按重量、Mod 来源或逐机型配置出舱攻击与登顶钻孔能力，修改需重启游戏。
 Mechanoid sortie adaptation: light and medium classes are enabled by default; heavy and ultraheavy classes are disabled. A new Mech adaptation tab lets players configure sortie attacks and roof drilling by weight class, source mod or individual type. Changes require a restart.
 
-- 机械体袭击者可编队登顶，钻穿船壳进入舱内。舰炮击伤守卫时，听到警报的同阵营机械体各自出舱，按本机预设追击实际开火者。舰队可指定第一艘直属子舰在主舰被毁后接任。
+- 机械体袭击者可编队登顶，钻穿船壳进入舱内。舰炮击伤守卫时，听到警报的同阵营机械体各自出舱，起飞后按本机预设追击最近的合法目标。舰队可指定第一艘直属子舰在主舰被毁后接任。
   Raiding mechs can board in formation and drill through the roof. When ship fire wounds a guard, allied mechs that hear the alarm launch independently and respond to the firing vessel according to their own orders. A fleet can promote its first direct subordinate when its leader is destroyed.
 
 - 机械体钻出的裂口会缓慢扩大，可派建筑人员上舰顶修补，也可在舰内拆除该格屋顶后重建。
   Hull fractures continue to spread after drilling stops. Send a builder onto the roof to repair one, or replace the damaged roof tile from inside.
 
+#### 用户反馈解决 / User feedback resolved
+
+本次反馈：「人员精确打击敌方机械体后，机械体起飞反击，但打掉人员后不再索敌附近的飞船，与敌对基架飞船的行为差异很大」。
+
+- 受击现在只触发出舱；起飞后进入状态机的追击策略，由本船执行器自动攻击最近的合法目标（人员与穿梭机用个人火控，可钻孔的机械体对基架舰登舰），不再依赖受击事件或锁死单一攻击者。所有非玩家船都由状态机执行追击并默认使用自动舰队任务；没有作者行为图的船在实例化时获得默认追击策略并建立运行时，作者明确设置的忽略仍生效，Flee 节点按设定距离自主撤离；NPC 撤退与守厂仍是独立覆盖节点图的生存逻辑（待游戏内验收）。
+  Being hit now only triggers a sortie. After launch the ship follows its state machine's pursuit policy and attacks the nearest legal target with its own executor: personal fire control for personnel and shuttles, and roof boarding for drilling mechs against foundation ships. It no longer depends on the damage event or a single attacker. Non-player ships without an authored behavior graph receive a default pursuit policy when instantiated, while explicit Ignore or Flee settings are preserved. NPC retreat and shipyard guard remain independent survival logic that overrides the node graph.
 #### 用户反馈解决 / User feedback resolved
 
 @Scary Terry：Issues getting into the training ship right at the start. There is no soft dock area or exit into space. I do not understand how to get on the training ship due to no actual air lock. The guide says get your suit on and go through the air lock into the training ship. Any help would be great
@@ -160,6 +166,9 @@ Mechanoid sortie adaptation: light and medium classes are enabled by default; he
 
 - 「手动集火」的“常规／精确打击”现在也提供给 shuttle、EVA 和舱外人员；人员精确打击按真实武器炮口到瞄点的距离设置定时引信。
   Manual fire’s Standard and Precision Strike modes are now available to shuttles, EVA and personnel as well; personnel precision strike uses the real weapon muzzle-to-aim distance for its timed fuse.
+
+- 舰队行为图的 Flee 节点新增独立的“撤离触发距离”（0 = 自动：POI 加载距离 + 100），悬停标签或输入框可看到当前自动值；不再复用“建议交战距离”。
+  Flee nodes in fleet behavior graphs now have a separate flee trigger distance (0 = auto: POI load distance + 100), with a hover tooltip showing the current automatic value; the suggested engagement distance is no longer reused.
 
 ### 0.2.0 — 2026-12-05
 

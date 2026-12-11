@@ -366,6 +366,8 @@ namespace DeltaV
                     marker.snapshot.ApplyTo(map, marker.objectId);
                 else
                     PlaceMaterializingPrefab(container, prefabPath, prefab, children);
+                // prefab 没有提供行为图的非玩家船在此获得默认追击策略，避免行为随硬编码移除而失效。
+                universe.Fleets.NormalizeBehavior(container);
             };
             request.onComplete = map =>
             {

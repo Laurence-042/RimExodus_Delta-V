@@ -20,7 +20,8 @@ namespace DeltaV
         internal MechBoardingOrder boarding;
         internal bool CanBoard => Pawn?.def?.GetModExtension<DefModExtension_PawnSpaceflight>()?.canDrill == true;
 
-        internal bool Responding => boarding?.retaliation == true && boarding.phase != BoardingPhase.Roof;
+        /// <summary>受击后尚未完成的出舱意图；只表示“要起飞”，不携带目标或攻击者。</summary>
+        internal int sortieDeadline;
 
         public override void PostPostMake()
         {
@@ -34,7 +35,8 @@ namespace DeltaV
             base.PostExposeData();
             Vessel.ExposeShipData();
             Scribe_Deep.Look(ref boarding, "mechBoarding");
-            if (Scribe.mode == LoadSaveMode.PostLoadInit && boarding != null)
+            Scribe_Values.Look(ref sortieDeadline, "sortieDeadline");
+            if (Scribe.mode == LoadSaveMode.PostLoadInit && (boarding != null || sortieDeadline > 0))
                 Current.Game?.GetComponent<UniverseManager>()?.Boarders.Track(this);
         }
 

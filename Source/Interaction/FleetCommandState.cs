@@ -93,6 +93,11 @@ namespace DeltaV
         public int revision = 1;
         private FleetPolicy policy;
         private bool externalPolicy;
+        /// <summary>读档时 XML 是否作者提供了行为图；用于区分“未设置”与作者明确的 Ignore。</summary>
+        [Unsaved] internal bool authoredBehavior;
+        /// <summary>运行时由代码安装过策略（人员预设、无人机、玩家编辑），归一化不得覆盖。</summary>
+        [Unsaved] internal bool behaviorInstalled;
+        internal bool ExternalPolicy => externalPolicy;
         internal FleetPolicy Policy => policy;
         internal event Action PolicyChanged;
         public FleetBehaviorGraph behavior
@@ -163,6 +168,8 @@ namespace DeltaV
 
         public void ExposeData()
         {
+            if (Scribe.mode == LoadSaveMode.LoadingVars && Scribe.loader?.curXmlParent != null)
+                authoredBehavior = Scribe.loader.curXmlParent["behavior"] != null;
             Scribe_Values.Look(ref revision, "revision", 1);
             Scribe_Values.Look(ref externalPolicy, "externalPolicy");
             if (!externalPolicy)

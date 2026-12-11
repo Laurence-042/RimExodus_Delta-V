@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DeltaVFleetBehavior>
+  <document>
+    <version>1</version>
+    <displayName>DeltaV_FleetPresetPursuit</displayName>
+    <graph>
+      <initialStateId>pursue</initialStateId>
+      <states><li><id>pursue</id><label>DeltaV_FleetPresetPursuit</label><config><movement>FollowTarget</movement><hostileResponse>CoordinateWithLeader</hostileResponse></config></li></states>
+    </graph>
+  </document>
+</DeltaVFleetBehavior>

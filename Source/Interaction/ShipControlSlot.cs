@@ -117,8 +117,6 @@ namespace DeltaV
         internal void BindShip(ShipBase ship)
         {
             Runtime.BindShip(ship);
-            if (ship is PawnSpaceflightShip mech && mech.holder.CanBoard && Npc.Ai is not MechBoardingAi)
-                Npc.Ai = new MechBoardingAi(universe, OwnerId);
             Player.BindShip(ship);
             Npc.BindShip(ship);
         }

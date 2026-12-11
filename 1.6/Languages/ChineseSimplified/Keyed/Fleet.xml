@@ -54,6 +54,8 @@
   <DeltaV_FleetTargetDistance>相对目标最大距离</DeltaV_FleetTargetDistance>
   <DeltaV_FleetMovementDistance>寻找目标最大距离</DeltaV_FleetMovementDistance>
   <DeltaV_FleetCollectionDistance>收集目标最大距离</DeltaV_FleetCollectionDistance>
+  <DeltaV_FleetFleeDistance>撤离触发距离</DeltaV_FleetFleeDistance>
+  <DeltaV_FleetFleeDistanceTip>0 = 自动：POI 加载距离 + 100（当前 {0}）</DeltaV_FleetFleeDistanceTip>
   <DeltaV_FleetHostileDistance>距参考目标的建议交战距离</DeltaV_FleetHostileDistance>
   <DeltaV_FleetTransitions>有序转移边</DeltaV_FleetTransitions>
   <DeltaV_FleetAddTransition>添加转移边</DeltaV_FleetAddTransition>
@@ -143,6 +145,8 @@
   <DeltaV_FleetPresetDocked>停靠</DeltaV_FleetPresetDocked>
   <DeltaV_FleetPresetEngage>接战</DeltaV_FleetPresetEngage>
   <DeltaV_FleetPresetMining>采矿</DeltaV_FleetPresetMining>
+  <DeltaV_FleetPresetPursuit>自主追击</DeltaV_FleetPresetPursuit>
+  <DeltaV_FleetPresetPersonnelPursue>跟随主舰并自动追击</DeltaV_FleetPresetPersonnelPursue>
   <DeltaV_FleetPresetPersonnelFollow>跟随主舰并随主舰停靠</DeltaV_FleetPresetPersonnelFollow>
   <DeltaV_FleetPresetParked>停放待命</DeltaV_FleetPresetParked>
   <DeltaV_FleetGraphNumberInvalid>状态 {0} 含有负数或非有限数值。</DeltaV_FleetGraphNumberInvalid>

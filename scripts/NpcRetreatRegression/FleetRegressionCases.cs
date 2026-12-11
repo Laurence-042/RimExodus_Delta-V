@@ -43,6 +43,8 @@ internal static partial class Program
         ["fleet-succession"] = () => CheckFleetSuccession(CreateMapWorld()),
         ["mech-retaliation"] = () => CheckBoarderRetaliation(CreateMapWorld()),
         ["mech-roof-breach"] = () => CheckBoarderBreach(CreateMapWorld()),
+        ["pursuit-default"] = CheckPursuitNormalization,
+        ["npc-pursuit"] = CheckNpcPursuit,
         ["tree-widget"] = CheckDraggableTree,
         ["player-recovery"] = () => CheckPlayerFleetRecovery(CreateMapWorld()),
         ["npc-recovery"] = () => CheckNpcFleetRecovery(CreateMapWorld())

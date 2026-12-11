@@ -127,6 +127,18 @@ namespace DeltaV
         internal ShipFireControl(UniverseManager universe, DriveSubject ownerId)
         { this.universe = universe; this.ownerId = ownerId; }
 
+        /// <summary>自主执行器选定的目标：不进入主舰火力聚焦，也不写玩家命令。</summary>
+        internal void SetAutonomousTarget(CombatTarget value)
+        {
+            if (!value.HasLock) return;
+            fleetFocus = false;
+            target = value;
+            targetObserved = true;
+            ClearLocks();
+            automaticRetryAt.Clear();
+            nextAutomaticAssignmentTick = 0;
+        }
+
         internal void Clear()
         {
             fleetFocus = false;

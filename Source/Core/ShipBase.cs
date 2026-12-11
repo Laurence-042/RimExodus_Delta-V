@@ -72,6 +72,56 @@ namespace DeltaV
         internal virtual bool CanTargetInCombat(ShipBase target, SpaceObject container) =>
             SpaceObject.IsVesselRole(target.RolesIn(container)) || target.IsPersonnel && target.CanDriveIn(container);
 
+        /// <summary>
+        /// 一次交战请求：目标由调用方（主舰指派／自主采集）给出，执行器只负责获得目标并执行。
+        /// allowBoarding 只对人员执行器生效；allowManeuver=false 时保留调用方已有的机动。
+        /// </summary>
+        internal readonly struct EngageRequest
+        {
+            internal readonly CombatTarget assigned;
+            internal readonly bool allowBoarding, allowManeuver, playerInitiated, ordered;
+            internal readonly (Vector3 center, float radius)? preferredRange;
+            internal readonly FleetPlanner.AttackMember fleetAttack;
+
+            internal EngageRequest(CombatTarget assigned = default, bool allowBoarding = true,
+                bool allowManeuver = true, bool playerInitiated = false,
+                (Vector3 center, float radius)? preferredRange = null,
+                FleetPlanner.AttackMember fleetAttack = null, bool ordered = false)
+            {
+                this.assigned = assigned; this.allowBoarding = allowBoarding;
+                this.allowManeuver = allowManeuver; this.playerInitiated = playerInitiated;
+                this.preferredRange = preferredRange; this.fleetAttack = fleetAttack;
+                this.ordered = ordered;
+            }
+        }
+
+        /// <summary>
+        /// 统一交战入口：追击语义由状态机节点或 NPC 基线提供，目标按调用方指派或自主采集，
+        /// 动作按船型执行（基架/穿梭机火控，人员覆写为登舰优先）。
+        /// </summary>
+        internal virtual bool TryEngage(UniverseManager universe, ShipController controller,
+            SpaceObject own, bool pursue, in EngageRequest request)
+        {
+            if (!pursue || !IsValid || universe == null || controller == null || own == null) return false;
+            CombatTarget target;
+            if (request.assigned.HasLock && request.assigned.Ship != Identity)
+            {
+                if (request.ordered) controller.FireControl.AdoptFleetTarget(request.assigned);
+                else controller.FireControl.SetAutonomousTarget(request.assigned);
+                target = request.assigned;
+            }
+            else
+            {
+                controller.FireControl.Decide(this, own);
+                target = controller.FireControl.Target;
+            }
+            if (!target.HasLock) return false;
+            if (request.allowManeuver)
+                controller.AutoManeuver.Decide(this, own, target, request.allowBoarding,
+                    request.playerInitiated, request.preferredRange, request.fleetAttack);
+            return true;
+        }
+
         public abstract bool CanDriveIn(SpaceObject container);
         public abstract bool Contains(Thing thing);
         /// <summary>数值布局使用容器 Map 的局部坐标；物理报告重建与出力前能力复核共用。</summary>

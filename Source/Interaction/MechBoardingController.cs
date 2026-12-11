@@ -8,21 +8,7 @@ using Verse.AI.Group;
 
 namespace DeltaV
 {
-    internal sealed class MechBoardingAi : NpcCombatAi
-    {
-        private readonly UniverseManager universe;
-        internal MechBoardingAi(UniverseManager universe, DriveSubject owner) : base(universe, owner)
-            => this.universe = universe;
-
-        public override void Tick(NpcShipController controller)
-        {
-            if (controller.Runtime.Vessel is PawnSpaceflightShip mech && !mech.holder.Responding
-                && universe.Boarders.Decide(controller, mech, mech.Control.task == PlayerAutoTaskKind.Combat)) return;
-            base.Tick(controller);
-        }
-    }
-
-    internal enum BoardingPhase : byte { Rally, Launch, Approach, Roof, Maneuver }
+    internal enum BoardingPhase : byte { Rally, Launch, Approach, Roof }
 
     internal sealed class MechBoardingOrder : IExposable
     {
@@ -31,8 +17,6 @@ namespace DeltaV
         internal BoardingPhase phase;
         internal int deadline;
         internal IntVec3 cell = IntVec3.Invalid;
-        internal bool retaliation;
-        internal bool threatAnnounced;
         internal DriveSubject Target => new DriveSubject(0, shipKey, shipKind);
 
         public void ExposeData()
@@ -42,11 +26,13 @@ namespace DeltaV
             Scribe_Values.Look(ref phase, "phase");
             Scribe_Values.Look(ref deadline, "deadline");
             Scribe_Values.Look(ref cell, "roofCell", IntVec3.Invalid);
-            Scribe_Values.Look(ref retaliation, "retaliation");
-            Scribe_Values.Look(ref threatAnnounced, "threatAnnounced");
         }
     }
 
+    /// <summary>
+    /// 机械体登舰执行器：受击只安排一次出舱，起飞后的目标由统一追击入口按“最近合法目标”采集，
+    /// 登舰本身（工位、接近、破顶）仍由本类负责。反击不再是一种独立的登舰单类型。
+    /// </summary>
     internal sealed class MechBoardingController
     {
         private readonly UniverseManager universe;
@@ -77,24 +63,29 @@ namespace DeltaV
                 && OrbitSphere.ArcCells(own.pose.position, other.pose.position) <= DeltaVMod.CurrentSettings.poiActiveRadius;
         }
 
+        /// <summary>
+        /// 受击只产生一次出舱意图，不记录攻击者、不预建登舰单。起飞后由追击执行器
+        /// 按最近合法目标重新采集；重复受击沿用已有意图。
+        /// </summary>
         internal void React(CompPawnFleetCommand member, DriveSubject attacker)
         {
-            if (member.boarding != null || !member.CanBoard || !member.Pawn.Spawned
-                || member.Pawn.Faction == null || member.Pawn.Faction == Faction.OfPlayer) return;
-            var target = ShipRegistry.ShipByIdentity(attacker);
-            if (!PawnSpaceflightSnapshot.CanAct(member.Pawn) || !ValidAttacker(member, target) || !InRange(member, target)
-                || ShipRegistry.IsPhysicallyAboard(target, member.Pawn)
+            if (member == null || !member.CanBoard || !member.Pawn.Spawned
+                || member.Pawn.Faction == null || member.Pawn.Faction == Faction.OfPlayer
+                || member.Vessel.HasActiveRepresentation || member.sortieDeadline > 0) return;
+            var source = ShipRegistry.ShipByIdentity(attacker);
+            if (!PawnSpaceflightSnapshot.CanAct(member.Pawn) || !ValidAttacker(member, source)
+                || !InRange(member, source) || ShipRegistry.IsPhysicallyAboard(source, member.Pawn)
                 || member.Pawn.CurJob?.playerForced == true || member.Vessel.Combat.retreating) return;
-            Assign(member, attacker, member.Vessel.HasActiveRepresentation ? BoardingPhase.Approach : BoardingPhase.Launch);
-            member.boarding.retaliation = true;
+            member.sortieDeadline = Find.TickManager.TicksGame + 1800;
+            Track(member);
         }
 
         private static bool ValidAttacker(CompPawnFleetCommand member, ShipBase target) =>
             target?.IsValid == true && target.HasActiveRepresentation && target.Map?.Disposed == false
             && member.Pawn.Faction.HostileTo(target.Faction);
 
-        internal IEnumerable<ShipBase> PossibleTargets(CompPawnFleetCommand member) => universe.objects
-            .Where(o => o.map != null).OrderBy(o => OrbitSphere.ArcCells(universe.FrameOf(member.Pawn.Map).pose.position, o.pose.position))
+        internal IEnumerable<ShipBase> PossibleTargets(CompPawnFleetCommand member, SpaceObject own) => universe.objects
+            .Where(o => o.map != null).OrderBy(o => OrbitSphere.ArcCells(own.pose.position, o.pose.position))
             .SelectMany(o => o.Ships).Where(s => HostileTarget(member, s) && InRange(member, s)
                 && s.HullCells.Any(c => PersonnelAccess.Drillable(s.Map, c)));
 
@@ -112,14 +103,13 @@ namespace DeltaV
         {
             member.boarding = new MechBoardingOrder { shipKey = target.key, shipKind = target.kind,
                 phase = phase, deadline = Find.TickManager.TicksGame + 1800 };
+            member.sortieDeadline = 0;
             Track(member);
         }
 
         internal void Cancel(CompPawnFleetCommand member)
         {
             if (member?.boarding == null) return;
-            if (member.Responding && member.Vessel.Combat.orderedTarget?.Target.Ship == member.boarding.Target)
-                member.Vessel.Combat.orderedTarget = null;
             bool flying = member.boarding.phase == BoardingPhase.Approach;
             member.boarding = null;
             assigned.Remove(member);
@@ -130,34 +120,62 @@ namespace DeltaV
                 member.Pawn.jobs.EndCurrentJob(JobCondition.InterruptForced);
         }
 
+        /// <summary>取消受击出舱意图（玩家接管、失效或超时），不触碰已存在的登舰单。</summary>
+        internal void CancelSortie(CompPawnFleetCommand member)
+        {
+            if (member == null || member.sortieDeadline <= 0) return;
+            member.sortieDeadline = 0;
+            if (member.boarding == null)
+            {
+                member.Vessel.CancelFleetLaunch(universe);
+                assigned.Remove(member);
+            }
+        }
+
         internal void Tick()
         {
             if (assigned.Count == 0 || Find.TickManager.TicksGame < nextReview) return;
             nextReview = Find.TickManager.TicksGame + 30;
-            foreach (var member in assigned.OrderBy(m => m.boarding?.deadline).ThenBy(m => m.Pawn.thingIDNumber).ToList())
+            foreach (var member in assigned.OrderBy(m => m.sortieDeadline > 0 ? m.sortieDeadline
+                    : m.boarding?.deadline ?? int.MaxValue).ThenBy(m => m.Pawn.thingIDNumber).ToList())
             {
                 var order = member.boarding;
                 Pawn pawn = member.Pawn;
-                if (order == null || !member.Vessel.IsValid) { member.boarding = null; assigned.Remove(member); continue; }
+                int deadline = order?.deadline ?? member.sortieDeadline;
+                if (!member.Vessel.IsValid || order == null && member.sortieDeadline <= 0)
+                { member.boarding = null; member.sortieDeadline = 0; assigned.Remove(member); continue; }
                 if (!pawn.Spawned)
                 {
-                    if (Find.TickManager.TicksGame > order.deadline) Cancel(member);
+                    if (Find.TickManager.TicksGame > deadline) Clear(member);
                     continue;
                 }
                 if (universe.MapStates.IsFrozen(pawn.Map)) continue;
                 if (!PawnSpaceflightSnapshot.CanAct(pawn) || pawn.IsColonyMech && !MechanitorUtility.CanDraftMech(pawn).Accepted)
-                { Cancel(member); continue; }
+                { Clear(member); continue; }
                 if (pawn.stances?.stunner?.Stunned == true) continue;
-                if (order.phase == BoardingPhase.Roof)
+                if (order?.phase == BoardingPhase.Roof)
                 {
                     if (universe.FrameOf(pawn.Map) is MapSpaceObject host && host.RoofMap == pawn.Map)
                         ResumeDrill(member, host);
                     else Cancel(member);
                     continue;
                 }
+                if (member.sortieDeadline > 0)
+                {
+                    if (member.Vessel.HasActiveRepresentation) member.sortieDeadline = 0;
+                    else if (Find.TickManager.TicksGame >= member.sortieDeadline || pawn.CurJob?.playerForced == true)
+                    {
+                        member.sortieDeadline = 0;
+                        if (member.boarding == null) { assigned.Remove(member); continue; }
+                    }
+                    else if (pawn.CurJobDef != DeltaVDefOf.DeltaV_FleetPersonnelExit)
+                        member.Vessel.RequestFleetLaunch(universe, default);
+                    if (member.sortieDeadline > 0) continue;
+                }
+                if (order == null) { assigned.Remove(member); continue; }
                 var target = ShipRegistry.ShipByIdentity(order.Target);
-                if (!(order.retaliation ? ValidAttacker(member, target) : HostileTarget(member, target)) || !InRange(member, target)
-                    || member.Vessel.Combat.retreating) { Cancel(member); continue; }
+                if (!HostileTarget(member, target) || !InRange(member, target) || member.Vessel.Combat.retreating)
+                { Cancel(member); continue; }
                 if (order.phase == BoardingPhase.Rally) Rally(member, target);
                 else if (order.phase == BoardingPhase.Launch)
                 {
@@ -168,6 +186,14 @@ namespace DeltaV
                         member.Vessel.RequestFleetLaunch(universe, default);
                 }
             }
+        }
+
+        private void Clear(CompPawnFleetCommand member)
+        {
+            member.sortieDeadline = 0;
+            if (member.boarding != null) { Cancel(member); return; }
+            member.Vessel.CancelFleetLaunch(universe);
+            assigned.Remove(member);
         }
 
         private void Rally(CompPawnFleetCommand hit, ShipBase target)
@@ -220,30 +246,23 @@ namespace DeltaV
             return true;
         }
 
-        internal bool Decide(ShipController controller, PawnSpaceflightShip ship, bool acquire, DriveSubject requested = default)
+        /// <summary>
+        /// 登舰执行器入口：追击中优先登舰（主舰指派优先，否则最近合法基架舰）；
+        /// 没有可登舰目标时返回 false，由人员执行器回落到个人火控。
+        /// </summary>
+        internal bool Decide(ShipController controller, PawnSpaceflightShip ship, SpaceObject own, DriveSubject assignedTarget)
         {
             var member = ship.holder;
-            if (!member.CanBoard || ship.ActiveFrame is not MapSpaceObject own || ship.Combat.retreating) return false;
-            if (member.boarding == null && acquire)
+            if (!member.CanBoard || own == null || ship.Combat.retreating || assignedTarget.key <= 0) return false;
+            if (member.boarding == null)
             {
-                var target = requested.key > 0 ? ShipRegistry.ShipByIdentity(requested) : PossibleTargets(member).FirstOrDefault();
-                if (HostileTarget(member, target) && InRange(member, target)) Assign(member, target.Identity, BoardingPhase.Approach);
+                ShipBase ordered = ShipRegistry.ShipByIdentity(assignedTarget);
+                if (!HostileTarget(member, ordered) || !InRange(member, ordered)) return false;
+                Assign(member, ordered.Identity, BoardingPhase.Approach);
             }
-            if (member.boarding == null) return false;
             if (member.boarding.phase == BoardingPhase.Launch) member.boarding.phase = BoardingPhase.Approach;
             if (!Approaching(ship)) return false;
             var destination = ShipRegistry.ShipByIdentity(member.boarding.Target);
-            if (member.Responding && destination is not FoundationShip)
-            {
-                if (!ValidAttacker(member, destination) || !InRange(member, destination))
-                { Cancel(member); return false; }
-                var attacker = CombatTarget.ForShip(destination.Identity);
-                if (ship.Combat.orderedTarget?.Target != attacker) controller.FireControl.CommandTarget(attacker);
-                controller.FireControl.Decide(ship, own);
-                controller.AutoManeuver.Decide(ship, own, attacker, allowBoarding: false, playerInitiated: false);
-                if (controller is NpcShipController defender) defender.SetNpcCombatReady(true);
-                return true;
-            }
             if (!HostileTarget(member, destination) || !InRange(member, destination)) { Cancel(member); return false; }
             controller.FireControl.Decide(ship, own);
             if (controller is NpcShipController npc)
@@ -254,7 +273,7 @@ namespace DeltaV
             if (!universe.HardDocking.IsActive(own))
             {
                 // Break formation near the hull so each arrival tracks its own rotating roof cell.
-                if (!member.Responding && universe.Fleets.TryGetParent(ship.Identity, out var parent)
+                if (universe.Fleets.TryGetParent(ship.Identity, out var parent)
                     && ShipRegistry.ShipByIdentity(parent) is PawnSpaceflightShip lead
                     && lead.ActiveFrame is MapSpaceObject leadFrame && lead.holder.boarding?.Target == destination.Identity
                     && OrbitSphere.ArcCells(leadFrame.pose.position, ShipRegistry.ShipPose(destination).position)
@@ -274,7 +293,8 @@ namespace DeltaV
                     .Select(c => (IntVec3?)c).FirstOrDefault();
                 if (cell.HasValue && universe.HardDocking.EngageRoof(ship, destination, cell.Value))
                     member.boarding.cell = cell.Value;
-                else if (!cell.HasValue && (reserved.Count == 0 || Find.TickManager.TicksGame >= member.boarding.deadline))
+                // 暂时没有可钻格（工位被占、舰顶尚未成形）时保持登舰单，直到超时或目标失效。
+                else if (!cell.HasValue && Find.TickManager.TicksGame >= member.boarding.deadline)
                     Cancel(member);
                 else member.boarding.cell = IntVec3.Invalid;
             }

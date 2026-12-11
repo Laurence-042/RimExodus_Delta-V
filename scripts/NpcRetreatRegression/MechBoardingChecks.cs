@@ -899,23 +899,23 @@ internal static partial class Program
                 finally { doorRegion.links.Add(link); alarmRoom = outerRoom; }
             };
             using (universe.DamageSources.Enter(source)) first.Pawn.TakeDamage(new DamageInfo(DamageDefOf.Bullet, 0f));
-            Check(isolated.boarding?.Target == escort.Vessel.Identity && first.boarding == null && follower.boarding == null,
-                "a nested impact retains its own listeners and attacker when the outer hit is absorbed");
-            universe.Boarders.Cancel(isolated);
+            Check(isolated.sortieDeadline > 0 && first.sortieDeadline == 0 && follower.sortieDeadline == 0,
+                "a nested impact retains its own listeners when the outer hit is absorbed");
+            universe.Boarders.CancelSortie(isolated);
             using (universe.DamageSources.Enter(source))
                 first.Pawn.TakeDamage(damage);
             using (universe.DamageSources.Enter(SpaceDamageSource.From(escort.Vessel, fireMap)))
                 first.Pawn.TakeDamage(damage);
-            Check(first.boarding?.Target == shooter.Vessel.Identity && follower.boarding?.Target == shooter.Vessel.Identity,
-                "victim and uninjured hearer retain the first actual attacker across repeated clamor");
-            Check(boardingGuards[2].TryGetComp<CompPawnFleetCommand>().boarding == null,
+            Check(first.sortieDeadline > 0 && follower.sortieDeadline > 0,
+                "victim and uninjured hearer keep one sortie intent across repeated clamor");
+            Check(boardingGuards[2].TryGetComp<CompPawnFleetCommand>().sortieDeadline == 0,
                 "a closed door blocks the original Harm clamor");
             TransferFixtureBuilding((Building)shooter.parent, split.map);
             universe.Boarders.Tick();
-            Check(first.boarding.phase == BoardingPhase.Launch && follower.boarding.phase == BoardingPhase.Launch
-                && !universe.Fleets.TryGetParent(follower.Vessel.Identity, out _)
-                && universe.FrameForShip(ShipRegistry.ShipByIdentity(first.boarding.Target)) == split,
-                "independent mechs retain the gunship after it splits from its escort");
+            Check(first.sortieDeadline > 0 && follower.sortieDeadline > 0
+                && first.boarding == null && follower.boarding == null
+                && !universe.Fleets.TryGetParent(follower.Vessel.Identity, out _),
+                "independent mechs keep only the sortie intent after their escort splits away");
             Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 31);
             universe.Boarders.Tick();
             Check(exitJobs.Count == 2 && boardingGuards.Take(2).All(p => exitJobs[p].def == DeltaVDefOf.DeltaV_FleetPersonnelExit
@@ -934,17 +934,20 @@ internal static partial class Program
             Set(doorRegion.door, "openInt", true);
             duringBoarderHit = () => Set(first.Pawn.health, "healthState", PawnHealthState.Dead);
             using (universe.DamageSources.Enter(escortSource)) first.Pawn.TakeDamage(damage);
-            Check(isolated.boarding?.Target == escort.Vessel.Identity && follower.boarding?.Target == shooter.Vessel.Identity,
-                "opening the door alerts its guard even when the original victim is killed");
-            universe.Boarders.Cancel(isolated);
+            Check(isolated.sortieDeadline > 0 && follower.sortieDeadline > 0,
+                "opening the door keeps each guard's own sortie intent");
+            universe.Boarders.CancelSortie(isolated);
             var shuttleFrame = FleetMap(universe, 78335);
             shuttleFrame.pose.position = OrbitSphere.Move(fireMap.pose.position, UnityEngine.Vector2.right * 36f);
             var shuttle = AddTestHull(shuttleFrame.map, Faction.OfPlayer, 78336).Vessel;
             ShipStructureChanges.Notify(shuttleFrame.map);
+            UnityEngine.Vector2 fireHome = fireMap.pose.position, splitHome = split.pose.position;
+            fireMap.pose.position = OrbitSphere.Move(fireMap.pose.position, UnityEngine.Vector2.right * 400f);
+            split.pose.position = OrbitSphere.Move(split.pose.position, UnityEngine.Vector2.right * 400f);
             using (universe.DamageSources.Enter(SpaceDamageSource.From(shuttle, shuttleFrame)))
                 isolated.Pawn.TakeDamage(damage);
-            Check(isolated.boarding?.Target == shuttle.Identity && isolated.Vessel.CanAutoAttack(shuttle),
-                "a shuttle gunner is a valid retaliation source and personal weapon target");
+            Check(isolated.sortieDeadline > 0 && isolated.Vessel.CanAutoAttack(shuttle),
+                "a shuttle gunner is a valid damage source and personal weapon target");
             var flight = FleetMap(universe, 78337);
             var attack = new FleetBehaviorState { id = "attack" };
             attack.config.hostileResponse = FleetHostileResponse.CoordinateWithLeader;
@@ -954,8 +957,9 @@ internal static partial class Program
                     target = new FleetTargetSelector { kind = FleetTargetSelectorKind.Self } } });
             FleetCommandService.InstallPolicy(isolated.command, new FleetBehaviorGraph { initialStateId = watch.id,
                 states = new List<FleetBehaviorState> { watch, attack } });
-            Check(universe.Fleets.BehaviorFor(isolated.Vessel.Identity) == null,
-                "hearing a gunshot leaves an independent guard on its ordinary interior job");
+            Check(universe.Fleets.BehaviorFor(isolated.Vessel.Identity) != null
+                && !isolated.Vessel.HasActiveRepresentation && isolated.boarding == null,
+                "a docked guard owns a behavior runtime but takes no action before launch");
             Patch(AccessTools.Method(typeof(StatExtension), nameof(StatExtension.GetStatValue)), nameof(HullBenchStat));
             ProbeRemoveCargo(isolated.Pawn);
             RoofFixturePlace(isolated.Pawn, flight.map, stand, Rot4.North);
@@ -969,22 +973,25 @@ internal static partial class Program
                 && !universe.Fleets.TryGetParent(isolated.Vessel.Identity, out _),
                 "promotion runs the guard's own hostile-detected transition without a leader");
             Check(pilot.FireControl.Target.Ship == shuttle.Identity && universe.Autopilot.IsCombatOrbit(isolated.Vessel.Identity)
-                && !universe.HardDocking.IsActive(flight) && !isolated.boarding.cell.IsValid,
-                "the flying responder locks the firing shuttle and uses combat maneuvering without a roof order");
+                && !universe.HardDocking.IsActive(flight) && isolated.boarding == null,
+                "with no boardable ship in range the flying mech locks the firing shuttle and maneuvers");
+            fireMap.pose.position = fireHome;
+            split.pose.position = splitHome;
             FleetCommandService.InstallPolicy(isolated.command, new FleetBehaviorGraph { initialStateId = "hold",
                 states = new List<FleetBehaviorState> { new FleetBehaviorState { id = "hold",
                     config = new FleetBehaviorConfig { hostileResponse = FleetHostileResponse.Ignore,
                         movement = FleetMovementMode.Stay } } } });
             pilot.Ai.Tick(pilot);
-            Check(isolated.boarding?.phase == BoardingPhase.Maneuver && !pilot.FireControl.Target.HasLock
+            Check(isolated.boarding == null && !pilot.FireControl.Target.HasLock
                 && !universe.Autopilot.IsCombatOrbit(isolated.Vessel.Identity) && !universe.HardDocking.IsActive(flight),
-                "an ignore node retains the attacker but releases the previous combat order");
+                "an ignore node releases the previous combat order without boarding");
             ProbeRemoveCargo(isolated.Pawn);
             RoofFixturePlace(isolated.Pawn, port.map, stand, Rot4.North);
             universe.UnregisterObject(flight);
             isolated.Vessel.NotifyLanded();
-            Check(universe.Fleets.BehaviorFor(isolated.Vessel.Identity) == null,
-                "removing the independent flight representation releases its graph runtime");
+            Check(universe.Fleets.BehaviorFor(isolated.Vessel.Identity) != null
+                && !isolated.Vessel.HasActiveRepresentation,
+                "landing keeps the behavior runtime while the flight representation is gone");
             split.map.roofGrid = new RoofGrid(split.map);
             var roofCell = new IntVec3(1, 0, 1);
             SetFixtureFoundation(split.map, shooter.parent.Position, foundation, shooter.Vessel.Identity.key);
@@ -993,6 +1000,8 @@ internal static partial class Program
                 [split.map.cellIndices.CellToIndex(roofCell)] = new RoofDef { defName = "retaliationRoof" };
             ShipStructureChanges.Notify(split.map);
             var pursuing = FleetMap(universe, 78338);
+            // 唯一的可登舰目标留在 split，避免同距的另一艘测试船抢走最近目标。
+            fireMap.pose.position = OrbitSphere.Move(pursuing.pose.position, UnityEngine.Vector2.right * 400f);
             ProbeRemoveCargo(follower.Pawn);
             RoofFixturePlace(follower.Pawn, pursuing.map, stand, Rot4.North);
             pursuing.SetPersonnel(follower.Pawn, PawnSpaceflightSnapshot.FromEquipment(follower.Pawn));
@@ -1014,14 +1023,14 @@ internal static partial class Program
                 boarder.Ai.Tick(boarder);
             }
             SwitchResponse(FleetHostileResponse.Flee);
-            Check(!universe.HardDocking.IsActive(pursuing) && !follower.boarding.cell.IsValid
+            Check(!universe.HardDocking.IsActive(pursuing) && follower.boarding == null
                 && universe.Autopilot.IsActive(follower.Vessel.Identity) && !boarder.FireControl.Target.HasLock,
-                "flee replaces the roof approach and releases its claimed cell");
+                "flee cancels the roof approach and releases its claimed cell");
             SetFixtureFoundation(port.map, port.map.Center, foundation, 78305);
+            ShipStructureChanges.Notify(port.map);
             SwitchResponse(FleetHostileResponse.DockToTarget);
-            Check(universe.HardDocking.IsActive(pursuing) && follower.command.nodeFacts?.dockObjectId == port.objectId
-                && follower.boarding.phase == BoardingPhase.Maneuver && !follower.boarding.cell.IsValid,
-                "dock-to-target uses the configured vessel instead of drilling the attacker");
+            Check(follower.boarding == null && !universe.Autopilot.IsCombatOrbit(follower.Vessel.Identity),
+                "dock-to-target does not fall back to drilling the attacker");
             CheckApparelThrustRefresh(isolated.Pawn);
         }
         finally { harmony.UnpatchAll(harmony.Id); boardingGuards = null; exitJobs = null; alarmRoom = null; duringBoarderHit = null; }

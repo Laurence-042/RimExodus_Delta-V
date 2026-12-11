@@ -133,7 +133,9 @@ namespace DeltaV
                     action = () =>
                     {
                         if (mech.boarding != null) { universe.Boarders.Cancel(mech); return; }
-                        var options = universe.Boarders.PossibleTargets(mech).Select(target =>
+                        SpaceObject own = universe.FrameOf(pawn.Map);
+                        if (own == null) return;
+                        var options = universe.Boarders.PossibleTargets(mech, own).Select(target =>
                             new FloatMenuOption(target.Label, () => universe.Boarders.OrderFromPlayer(mech, target))).ToList();
                         if (options.Count == 0) options.Add(new FloatMenuOption("DeltaV_MechBoardNoTarget".Translate(), null));
                         Find.WindowStack.Add(new FloatMenu(options));

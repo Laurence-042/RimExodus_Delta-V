@@ -408,7 +408,6 @@ namespace DeltaV
         private bool noThrustObserved;
         private bool lastNoThrust;
         private int retreatHomeId;
-        private bool fleetHostilePublished;
         // AI 持有已下达的防守目标；决定何时改令，不修改导航任务内部状态。
         private Vector2 guardOffset;
         private float guardAngle;
@@ -431,23 +430,17 @@ namespace DeltaV
         {
             ShipBase ship = ShipRegistry.ShipByIdentity(ownerId);
             if (!HasAuthority(ship)) return;
-            if (universe.Controls.IsFleetAutomatic(ship))
-            {
-                universe.Controls.DecideFleetFollower(controller, ship);
-                return;
-            }
             SpaceObject own = universe.FrameOf(ship.Map);
             if (own == null) return;
             int now = Find.TickManager.TicksGame;
             var performance = universe.Performance;
-            using (performance.Measure(PerformanceStage.NpcTarget))
-                controller.FireControl.Decide(ship, own);
-            CombatTarget target = controller.FireControl.Target;
             bool wasRetreating = ship.Combat?.retreating == true;
-            bool retreat;
-            string retreatReason;
-            using (performance.Measure(PerformanceStage.NpcRetreat))
-                retreat = universe.NpcShips.EvaluateRetreat(ship, own, out retreatReason);
+            bool retreat = false;
+            string retreatReason = null;
+            // NPC 撤退/守厂是独立的生存底线，覆盖状态机节点；玩家舰队成员仍完全交给节点图。
+            if (!ship.PlayerMayOperate)
+                using (performance.Measure(PerformanceStage.NpcRetreat))
+                    retreat = universe.NpcShips.EvaluateRetreat(ship, own, out retreatReason);
             if (retreat)
             {
                 RecordDecision(ship, CombatDecisionText.Retreat(retreatReason));
@@ -463,7 +456,8 @@ namespace DeltaV
                 }
                 LogThrustEdge(ship);
                 using (performance.Measure(PerformanceStage.NpcTactics))
-                    TickRetreat(controller, ship, own, target.TryResolve(universe, out var threat) ? threat.Pose : (SpacePose?)null);
+                    TickRetreat(controller, ship, own,
+                        controller.FireControl.Target.TryResolve(universe, out var threat) ? threat.Pose : (SpacePose?)null);
                 return;
             }
             if (wasRetreating)
@@ -473,40 +467,19 @@ namespace DeltaV
                 guardOffset = Vector2.zero;
             }
             LogThrustEdge(ship);
-            if (!target.HasLock)
-            {
-                if (fleetHostilePublished)
-                {
-                    fleetHostilePublished = false;
-                    universe.FleetPlanner.ClearLeader(ownerId);
-                    universe.FleetEvents.Publish(FleetEventKind.DangerCleared, ownerId);
-                }
-                RecordDecision(ship, "DeltaV_CombatDecisionNoTarget".Translate());
-                controller.SetNpcCombatReady(false);
-                universe.Autopilot.Detach(DriveSubject.Of(ship), "NPC target lost");
-                return;
-            }
-            if (!fleetHostilePublished)
-            {
-                fleetHostilePublished = true;
-                DriveSubject hostile = target.Kind == CombatTargetKind.Ship ? target.Ship
-                    : target.TryResolve(universe, out var fleetTarget)
-                        ? fleetTarget.Container?.PrimaryDriver ?? default : default;
-                universe.FleetEvents.Publish(FleetEventKind.HostileDetected, ownerId, hostile);
-            }
-            universe.FleetPlanner.PlanStrategy(ship, target);
-            controller.SetNpcCombatReady(true);
-            RecordDecision(ship, "DeltaV_CombatDecisionEngage".Translate());
-            using var measure = performance.Measure(PerformanceStage.NpcTactics);
-            controller.AutoManeuver.Decide(ship, own, target,
-                allowBoarding: true, playerInitiated: false);
-            if (controller.AutoManeuver.Boarding && now >= nextBoardTick)
+            // 状态机是唯一决策者：节点执行内部完成追击、忽略、逃离、停靠、移动与收集。
+            universe.Controls.DecideFleetFollower(controller, ship);
+            CombatTarget target = controller.FireControl.Target;
+            bool boarding = ship is PawnSpaceflightShip { holder.boarding: not null };
+            if (controller.AutoManeuver.Boarding && now >= nextBoardTick && target.TryResolve(universe, out _))
             {
                 nextBoardTick = now + 600;
                 TryBoard(ship, own, target);
             }
+            RecordDecision(ship, target.HasLock || boarding
+                ? "DeltaV_CombatDecisionEngage".Translate()
+                : "DeltaV_CombatDecisionNoTarget".Translate());
         }
-
         internal static int CountEligibleTargets(UniverseManager universe, ShipBase ship, SpaceObject own)
         {
             int count = 0;

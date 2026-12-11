@@ -54,6 +54,8 @@
   <DeltaV_FleetTargetDistance>Maximum distance from target</DeltaV_FleetTargetDistance>
   <DeltaV_FleetMovementDistance>Maximum target-search distance</DeltaV_FleetMovementDistance>
   <DeltaV_FleetCollectionDistance>Maximum cargo-collection distance</DeltaV_FleetCollectionDistance>
+  <DeltaV_FleetFleeDistance>Flee trigger distance</DeltaV_FleetFleeDistance>
+  <DeltaV_FleetFleeDistanceTip>0 = auto: POI load distance + 100 (currently {0})</DeltaV_FleetFleeDistanceTip>
   <DeltaV_FleetHostileDistance>Suggested engagement distance from reference</DeltaV_FleetHostileDistance>
   <DeltaV_FleetTransitions>Ordered transitions</DeltaV_FleetTransitions>
   <DeltaV_FleetAddTransition>Add transition</DeltaV_FleetAddTransition>
@@ -143,6 +145,8 @@
   <DeltaV_FleetPresetDocked>Docked</DeltaV_FleetPresetDocked>
   <DeltaV_FleetPresetEngage>Engage</DeltaV_FleetPresetEngage>
   <DeltaV_FleetPresetMining>Mining</DeltaV_FleetPresetMining>
+  <DeltaV_FleetPresetPursuit>Autonomous pursuit</DeltaV_FleetPresetPursuit>
+  <DeltaV_FleetPresetPersonnelPursue>Follow leader and pursue</DeltaV_FleetPresetPersonnelPursue>
   <DeltaV_FleetPresetPersonnelFollow>Follow and board with leader</DeltaV_FleetPresetPersonnelFollow>
   <DeltaV_FleetPresetParked>Parked</DeltaV_FleetPresetParked>
   <DeltaV_FleetGraphNumberInvalid>State {0} contains a negative or non-finite numeric value.</DeltaV_FleetGraphNumberInvalid>

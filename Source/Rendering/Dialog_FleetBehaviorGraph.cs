@@ -136,7 +136,13 @@ namespace DeltaV
                     is FleetHostileResponse.CoordinateWithLeader or FleetHostileResponse.DockToTarget);
             if (state.config.hostileResponse == FleetHostileResponse.CoordinateWithLeader)
                 DrawDistance(ref y, view.width, "DeltaV_FleetHostileDistance".Translate(),
-                    ref state.config.hostileTargetDistance);
+                    ref state.config.hostileTargetDistance);            if (state.config.hostileResponse == FleetHostileResponse.Flee)
+            {
+                float autoFlee = (DeltaVMod.CurrentSettings?.poiActiveRadius ?? 300f) + 100f;
+                DrawDistance(ref y, view.width, "DeltaV_FleetFleeDistance".Translate(),
+                    ref state.config.fleeTriggerDistance,
+                    "DeltaV_FleetFleeDistanceTip".Translate(autoFlee.ToString("0.##")));
+            }
             DrawBehaviorEnum(ref y, view.width, "DeltaV_FleetDocking".Translate(),
                 state.config.docking, value => state.config.docking = value,
                 state.config.dockingTarget,
@@ -407,12 +413,19 @@ namespace DeltaV
             y += 34f;
         }
 
-        private static void DrawDistance(ref float y, float width, string label, ref float value)
+        private static void DrawDistance(ref float y, float width, string label, ref float value,
+            string tip = null)
         {
-            Widgets.Label(new Rect(0f, y, 220f, 28f), label);
+            Rect labelRect = new Rect(0f, y, 220f, 28f);
+            Widgets.Label(labelRect, label);
             string buffer = value.ToString("0.##");
-            Widgets.TextFieldNumeric(new Rect(226f, y, 120f, 28f), ref value,
-                ref buffer, 0f, float.MaxValue);
+            Rect fieldRect = new Rect(226f, y, 120f, 28f);
+            Widgets.TextFieldNumeric(fieldRect, ref value, ref buffer, 0f, float.MaxValue);
+            if (!tip.NullOrEmpty())
+            {
+                TooltipHandler.TipRegion(labelRect, tip);
+                TooltipHandler.TipRegion(fieldRect, tip);
+            }
             y += 34f;
         }
 

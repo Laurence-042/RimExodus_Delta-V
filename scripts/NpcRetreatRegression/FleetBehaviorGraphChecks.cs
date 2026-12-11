@@ -65,7 +65,7 @@ internal static partial class Program
     {
         string[] bundledGraphs = Directory.GetFiles("Common/FleetBehaviors", "*.xml",
             SearchOption.AllDirectories);
-        Check(bundledGraphs.Length == 7
+        Check(bundledGraphs.Length == 8
             && !File.Exists("1.6/Defs/Misc/DeltaV_FleetBehaviorPresets.xml")
             && !File.Exists("1.6/Languages/ChineseSimplified/DefInjected/DeltaV.FleetBehaviorPresetDef/DeltaV_FleetBehaviorPresets.xml"),
             "built-in fleet graphs live only in the shared recursive Common catalog");
@@ -688,5 +688,81 @@ internal static partial class Program
         hub.Publish(FleetEventKind.RecallRequested, leader);
         Check(untouchedRootCommand.activeStateId == "work",
             "an event evaluates only roots whose leaves consumed that signal");
+    }
+
+    static void CheckPursuitNormalization()
+    {
+        var fixture = new Harmony("DeltaV.Regression.PursuitNormalization");
+        fixture.Patch(AccessTools.PropertyGetter(typeof(DeltaVResourceCatalog),
+            nameof(DeltaVResourceCatalog.ModRootDirectory)),
+            prefix: new HarmonyMethod(typeof(Program), nameof(UseOfflineModRoot)));
+        var universe = CreateMapWorld();
+        var host = FleetMap(universe, 78400);
+        var console = AddTestConsole(host.map, FleetEnemy, 78401);
+        ShipStructureChanges.Notify(host.map);
+        ShipBase ship = console.Vessel;
+        Check(ship.IsValid && !ship.PlayerMayOperate, "pursuit fixture is a live non-player ship");
+        universe.Fleets.NormalizeBehavior(host);
+        FleetCommandState command = ship.FleetCommand;
+        FleetBehaviorConfig config = command.behavior?.State(command.activeStateId)?.config;
+        Check(config?.hostileResponse == FleetHostileResponse.CoordinateWithLeader,
+            "a prefab ship without an authored behavior gets the default pursuit policy");
+        Check(universe.Fleets.BehaviorFor(ship.Identity) != null && universe.Controls.IsFleetAutomatic(ship),
+            "the normalized graph is installed and runs through the fleet behavior runtime");
+
+        var authored = new FleetBehaviorGraph
+        {
+            initialStateId = "hold",
+            states = new List<FleetBehaviorState>
+            {
+                new FleetBehaviorState { id = "hold", config = new FleetBehaviorConfig
+                    { hostileResponse = FleetHostileResponse.Ignore } }
+            }
+        };
+        authored.states[0].config.authoredHostileResponse = true;
+        FleetCommandService.InstallPolicy(command, authored);
+        command.authoredBehavior = true;
+        command.behaviorInstalled = false;
+        universe.Fleets.NormalizeBehavior(ship);
+        Check(command.behavior.State("hold").config.hostileResponse == FleetHostileResponse.Ignore,
+            "an authored Ignore node is preserved by normalization");
+
+        var missing = new FleetBehaviorGraph
+        {
+            initialStateId = "follow",
+            states = new List<FleetBehaviorState> { new FleetBehaviorState { id = "follow" } }
+        };
+        FleetCommandService.InstallPolicy(command, missing);
+        command.authoredBehavior = true;
+        command.behaviorInstalled = false;
+        universe.Fleets.NormalizeBehavior(ship);
+        Check(command.behavior.State("follow").config.hostileResponse == FleetHostileResponse.CoordinateWithLeader,
+            "an authored graph without hostileResponse is normalized to pursuit");
+    }
+    static void CheckNpcPursuit()
+    {
+        var universe = CreateMapWorld();
+        var host = FleetMap(universe, 78500);
+        var console = AddTestConsole(host.map, FleetEnemy, 78501);
+        ShipStructureChanges.Notify(host.map);
+        ShipBase ship = console.Vessel;
+        universe.Fleets.NormalizeBehavior(host);
+        Check(universe.Fleets.BehaviorFor(ship.Identity) != null,
+            "a normalized NPC ship owns a fleet behavior runtime without a fleet leader");
+
+        var watch = new FleetBehaviorState { id = "watch" };
+        watch.transitions.Add(new FleetBehaviorTransition { targetStateId = "pursue",
+            condition = new FleetBehaviorCondition { kind = FleetConditionKind.TargetHostileDetected,
+                target = new FleetTargetSelector { kind = FleetTargetSelectorKind.Self } } });
+        var pursue = new FleetBehaviorState { id = "pursue", config = new FleetBehaviorConfig
+            { hostileResponse = FleetHostileResponse.CoordinateWithLeader, movement = FleetMovementMode.Stay } };
+        FleetCommandService.InstallPolicy(ship.FleetCommand, new FleetBehaviorGraph
+            { initialStateId = "watch", states = new List<FleetBehaviorState> { watch, pursue } });
+        universe.Fleets.NotifySubjectChanged(ship.Identity);
+        Check(universe.Fleets.BehaviorFor(ship.Identity)?.ActiveState == "watch",
+            "an NPC ship starts in its authored behavior state without a leader");
+        universe.FleetEvents.Publish(FleetEventKind.HostileDetected, ship.Identity, default);
+        Check(universe.Fleets.BehaviorFor(ship.Identity)?.ActiveState == "pursue",
+            "the normalized NPC ship executes its behavior graph and transitions on a threat");
     }
 }

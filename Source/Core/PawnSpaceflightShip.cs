@@ -255,9 +255,73 @@ namespace DeltaV
         public override SpaceObjectTag RolesIn(SpaceObject container) => SpaceObjectTag.Ship | SpaceObjectTag.Personnel;
         internal override bool HasCombatWeapon =>
             PawnSpaceWeaponBridge.SupportsCapturedProjectile(PawnSpaceWeaponBridge.PersonalVerb(pawn));
-        private const SpaceObjectTag PersonalTargets = SpaceObjectTag.Personnel | SpaceObjectTag.Projectile;
-        internal override bool CanAutoAttack(ShipBase target) => (PersonalTargets & target.AutoTargetRole) != 0
-            || target is ShuttleShip && holder.Responding && holder.boarding.Target == target.Identity;
+        private const SpaceObjectTag PersonalTargets =
+            SpaceObjectTag.Personnel | SpaceObjectTag.Projectile | SpaceObjectTag.Shuttle;
+        internal override bool CanAutoAttack(ShipBase target) => (PersonalTargets & target.AutoTargetRole) != 0;
+
+        /// <summary>
+        /// 人员执行器：声明可登舰的机械体优先对敌对基架舰登舰，否则回到个人火控
+        /// （人员、弹体与穿梭机）。普通人员没有登舰能力，只走个人火控。
+        /// </summary>
+        internal override bool TryEngage(UniverseManager universe, ShipController controller,
+            SpaceObject own, bool pursue, in EngageRequest request)
+        {
+            if (!pursue || !IsValid || universe == null || controller == null || own == null) return false;
+            EngageRequest search = request;
+            if (request.assigned.HasLock)
+            {
+                if (request.assigned.Ship.kind != DriveSubjectKind.Foundation)
+                    return base.TryEngage(universe, controller, own, pursue, request);
+                // 指派的是基架舰：能登舰就登舰，否则改按最近合法目标重选。
+                if (request.allowBoarding && holder.CanBoard
+                    && universe.Boarders.Decide(controller, this, own, request.assigned.Ship))
+                    return true;
+                search = new EngageRequest(allowBoarding: request.allowBoarding,
+                    allowManeuver: request.allowManeuver, playerInitiated: request.playerInitiated,
+                    preferredRange: request.preferredRange, fleetAttack: request.fleetAttack);
+            }
+            ShipBase nearestShip = null, nearestFire = null;
+            float shipDistance = float.PositiveInfinity, fireDistance = float.PositiveInfinity;
+            void ConsiderShip(ShipBase candidate)
+            {
+                if (candidate?.IsValid != true || candidate.Identity == Identity) return;
+                SpaceObject frame = universe.FrameForShip(candidate);
+                if (frame == null) return;
+                float distance = OrbitSphere.ArcCells(own.pose.position, frame.pose.position);
+                if (distance > shipDistance || distance == shipDistance && !Precedes(candidate, nearestShip)) return;
+                shipDistance = distance; nearestShip = candidate;
+            }
+            void ConsiderFire(ShipBase candidate)
+            {
+                if (candidate?.IsValid != true || candidate.Identity == Identity) return;
+                SpaceObject frame = universe.FrameForShip(candidate);
+                if (frame == null) return;
+                float distance = OrbitSphere.ArcCells(own.pose.position, frame.pose.position);
+                if (distance > fireDistance || distance == fireDistance && !Precedes(candidate, nearestFire)) return;
+                fireDistance = distance; nearestFire = candidate;
+            }
+            if (request.allowBoarding && holder.CanBoard)
+                foreach (ShipBase candidate in universe.Boarders.PossibleTargets(holder, own))
+                    ConsiderShip(candidate);
+            foreach (SpaceObject container in universe.objects)
+                foreach (ShipBase candidate in ShipFireControl.Candidates(this, own, container))
+                    if (CanAutoAttack(candidate) && controller.FireControl.CanSelectTarget(this, own, candidate))
+                        ConsiderFire(candidate);
+            if (nearestShip != null && shipDistance <= fireDistance
+                && request.allowBoarding && holder.CanBoard && nearestShip is FoundationShip
+                && universe.Boarders.Decide(controller, this, own, nearestShip.Identity))
+                return true;
+            if (nearestFire != null)
+                return base.TryEngage(universe, controller, own, pursue,
+                    new EngageRequest(CombatTarget.ForShip(nearestFire.Identity), request.allowBoarding,
+                        request.allowManeuver, request.playerInitiated, request.preferredRange,
+                        request.fleetAttack));
+            return base.TryEngage(universe, controller, own, pursue, search);
+        }
+
+        private static bool Precedes(ShipBase candidate, ShipBase current) => current == null
+            || candidate.Identity.kind < current.Identity.kind
+            || candidate.Identity.kind == current.Identity.kind && candidate.Identity.key < current.Identity.key;
 
         internal bool TryInterceptMissile(UniverseManager universe, SpaceObject own)
         {
@@ -304,7 +368,7 @@ namespace DeltaV
             }
             Job job = JobMaker.MakeJob(DeltaVDefOf.DeltaV_FleetPersonnelExit, exit.cell);
             JobDriver_FleetPersonnelExit.CaptureLaunchRequest(job, pawn, universe, cause);
-            if (holder.boarding?.phase == BoardingPhase.Launch)
+            if (holder.boarding?.phase == BoardingPhase.Launch || holder.sortieDeadline > 0)
             {
                 pawn.jobs.StartJob(job, JobCondition.InterruptForced);
                 return;
@@ -429,7 +493,6 @@ namespace DeltaV
         void IHardDockingExecutor.CompleteHardDocking(UniverseManager universe,
             HardDockingContact contact)
         {
-            if (holder.boarding?.phase == BoardingPhase.Maneuver) universe.Boarders.Cancel(holder);
             universe.Personnel.CompleteHardDocking(contact);
         }
     }

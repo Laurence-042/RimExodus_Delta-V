@@ -56,14 +56,20 @@ namespace DeltaV
         public FleetHostileResponse hostileResponse = FleetHostileResponse.Ignore;
         public FleetTargetSelector hostileTarget = new FleetTargetSelector();
         public float hostileTargetDistance = DefaultHostileTargetDistance;
+        /// <summary>Flee 的撤离触发距离；0 表示自动（POI 加载距离 + 100）。</summary>
+        public float fleeTriggerDistance;
         public FleetDockingMode docking;
         public FleetTargetSelector dockingTarget = new FleetTargetSelector();
         public FleetLaunchMode launch;
         public SpaceObjectFilter objectFilter = new SpaceObjectFilter();
         public SpaceCargoFilter cargoFilter = new SpaceCargoFilter();
+        /// <summary>读档时 XML 是否作者设置了 hostileResponse；缺失时归一化补为追击。</summary>
+        [Unsaved] internal bool authoredHostileResponse;
 
         public void ExposeData()
         {
+            if (Scribe.mode == LoadSaveMode.LoadingVars && Scribe.loader?.curXmlParent != null)
+                authoredHostileResponse = Scribe.loader.curXmlParent["hostileResponse"] != null;
             Scribe_Values.Look(ref movement, "movement", FleetMovementMode.FollowTarget);
             Scribe_Deep.Look(ref movementTarget, "movementTarget");
             Scribe_Values.Look(ref movementTargetDistance, "movementTargetDistance", 20f);
@@ -73,6 +79,7 @@ namespace DeltaV
             Scribe_Values.Look(ref hostileResponse, "hostileResponse", FleetHostileResponse.Ignore);
             Scribe_Deep.Look(ref hostileTarget, "hostileTarget");
             Scribe_Values.Look(ref hostileTargetDistance, "hostileTargetDistance", DefaultHostileTargetDistance);
+            Scribe_Values.Look(ref fleeTriggerDistance, "fleeTriggerDistance", 0f);
             Scribe_Values.Look(ref docking, "docking", FleetDockingMode.None);
             Scribe_Deep.Look(ref dockingTarget, "dockingTarget");
             Scribe_Values.Look(ref launch, "launch", FleetLaunchMode.None);
@@ -87,6 +94,7 @@ namespace DeltaV
             movementTargetDistance = Math.Max(0f, movementTargetDistance);
             collectionTargetDistance = Math.Max(0f, collectionTargetDistance);
             hostileTargetDistance = Math.Max(0f, hostileTargetDistance);
+            fleeTriggerDistance = Math.Max(0f, fleeTriggerDistance);
         }
 
         internal IEnumerable<FleetTargetSelector> Targets()
@@ -159,7 +167,8 @@ namespace DeltaV
                 if (!ids.Add(state.id)) return "DeltaV_FleetGraphDuplicateState".Translate(state.id);
                 if (state.config == null || InvalidDistance(state.config.movementTargetDistance)
                     || InvalidDistance(state.config.collectionTargetDistance)
-                    || InvalidDistance(state.config.hostileTargetDistance))
+                    || InvalidDistance(state.config.hostileTargetDistance)
+                    || InvalidDistance(state.config.fleeTriggerDistance))
                     return "DeltaV_FleetGraphNumberInvalid".Translate(state.id);
             }
             if (initialStateId.NullOrEmpty() || !ids.Contains(initialStateId))
@@ -273,12 +282,14 @@ namespace DeltaV
                 movementTargetDistance = source.movementTargetDistance,
                 collectionTargetDistance = source.collectionTargetDistance,
                 hostileTargetDistance = source.hostileTargetDistance,
+                fleeTriggerDistance = source.fleeTriggerDistance,
                 movementTarget = Selector(source.movementTarget),
                 collectionTarget = Selector(source.collectionTarget),
                 hostileTarget = Selector(source.hostileTarget),
                 dockingTarget = Selector(source.dockingTarget),
                 objectFilter = source.objectFilter?.Clone() ?? new SpaceObjectFilter(),
-                cargoFilter = source.cargoFilter?.Clone() ?? new SpaceCargoFilter()
+                cargoFilter = source.cargoFilter?.Clone() ?? new SpaceCargoFilter(),
+                authoredHostileResponse = source.authoredHostileResponse
             };
         }
 

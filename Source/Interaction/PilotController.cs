@@ -411,17 +411,21 @@ internal readonly struct HeadingPanelAction
         {
             SpaceObject own = universe.FrameOf(ship.Map);
             if (own == null || universe.MapStates.IsFrozen(ship.Map)) return;
-            if (ship is PawnSpaceflightShip mech && !ManualControl
-                && universe.Boarders.Decide(this, mech, AutoTask == PlayerAutoTaskKind.Combat)) return;
-            if (ship.Combat?.weaponsArmed != true)
+            bool pursuing = AutoTask == PlayerAutoTaskKind.Combat && !ManualControl;
+            if (ship.Combat?.weaponsArmed != true && !pursuing)
             {
                 universe.FleetPlanner.ClearLeader(OwnerId);
                 FireControl.Clear();
                 AutoManeuver.Clear(ship);
                 return;
             }
-            if (FireControlMode == ShipFireControlMode.Automatic || AutoTask == PlayerAutoTaskKind.Combat)
-                FireControl.Decide(ship, own);
+            if (FireControlMode == ShipFireControlMode.Automatic || pursuing)
+            {
+                bool canManeuver = pursuing && ship.CanDriveIn(own) && !universe.HardDocking.IsActive(own);
+                ship.TryEngage(universe, this, own, pursue: true,
+                    new ShipBase.EngageRequest(allowBoarding: pursuing, allowManeuver: canManeuver,
+                        playerInitiated: true));
+            }
             if (FireControl.Target.HasLock)
             {
                 if (!fleetHostilePublished)
@@ -442,11 +446,6 @@ internal readonly struct HeadingPanelAction
                 universe.FleetEvents.Publish(FleetEventKind.DangerCleared, OwnerId);
             }
             else FireControl.Clear();
-            bool canManeuver = AutoTask == PlayerAutoTaskKind.Combat && !ManualControl
-                && ship.CanDriveIn(own) && !universe.HardDocking.IsActive(own);
-            if (canManeuver)
-                AutoManeuver.Decide(ship, own, FireControl.Target,
-                    allowBoarding: false, playerInitiated: true);
         }
         internal bool AimActive => aim?.Active == true;
         internal bool AimSessionOnFocusedMap => aim?.SessionOnFocusedMap == true;

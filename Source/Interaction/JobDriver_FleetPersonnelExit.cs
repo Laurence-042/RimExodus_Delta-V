@@ -15,7 +15,9 @@ namespace DeltaV
         internal static void CaptureLaunchRequest(Job job, Pawn pawn, UniverseManager universe, FleetEventEnvelope cause)
         {
             var request = (JobDriver_FleetPersonnelExit)job.GetCachedDriver(pawn);
-            request.launchFocus = pawn.TryGetComp<CompPawnFleetCommand>()?.boarding != null && pawn.Faction != Faction.OfPlayer
+            CompPawnFleetCommand command = pawn.TryGetComp<CompPawnFleetCommand>();
+            request.launchFocus = pawn.Faction != Faction.OfPlayer
+                && (command?.boarding != null || command?.sortieDeadline > 0)
                 ? default : ShipFlightTransitionService.LaunchFocusHandoff.CapturePersonnel(universe, pawn);
             request.launchCause = cause;
         }
