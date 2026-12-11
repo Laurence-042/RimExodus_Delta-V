@@ -18,8 +18,8 @@ This file records player-visible changes in released versions and the near-term 
 战术搜索与火控优化（开发分支，待游戏内验收）：默认 AI 根据附近火力、炮塔转向和冷却选择射位，以船体中心为瞄准目标，并倾向利用机动优势绕侧。玩家指定部位、自定义精细策略和实际命中、开火规则保留；搜索卡顿与战斗体验待新档复测。
 Tactical search and fire-control optimization (development branch, pending playtest): default AI chooses positions using nearby firepower, turret traverse and cooldown, aims at hull centers and favors flanking with a mobility advantage. Explicit part orders, custom detailed strategies, hit rules and firing checks remain; search stalls and combat behavior need a new-game playtest.
 
-弹体性能优化（开发分支，待游戏内验收）：减少密集弹群与激光交火的重复检查和临时内存分配，保留导弹、友舰、混合归属与护盾的命中规则。实际战斗流畅度仍需对照测试。
-Projectile performance optimization (development branch, pending playtest): reduces repeated checks and temporary allocations in dense projectile and laser combat while preserving missile, friendly-ship, mixed-ownership and shield hit rules. Overall battle performance still needs comparative playtesting.
+弹体性能与三维命中迁移（开发分支，待验证）：采用贡献者的弹体筛选、有厚度目标与球形守卫盾命中规则，清除迁移过程中另加的回退。修正尺度换算导致的短线段误排，实际交火流畅度仍待验证。
+Projectile performance and 3D hit migration (development branch, pending validation): adopts the contributor’s filtering, finite-thickness targets and spherical guard-shield hits, removing fallbacks introduced during migration. Corrects short-segment rejection caused by scale conversion; battle performance still needs validation.
 
 大船碰撞与战损性能优化（开发分支，待游戏内验收）：使用连续世界朝向和球壳平面近似，减少船体接触与局部破损的重复计算，保留选择性命中规则。NPC 撤退守卫与威胁预测已适配；换锚误差、耗时和内存代价单独记录，SIMD 未接入生产。
 Large-ship collision and damage optimization (development branch, pending playtest): uses continuous world-space orientation and a planar shell approximation to reduce repeated hull-contact and damage work while preserving selective-hit rules. NPC retreat, guard orientation and threat prediction use the same pose model. Reanchoring error, runtime cost and memory are documented separately; production SIMD is not enabled.

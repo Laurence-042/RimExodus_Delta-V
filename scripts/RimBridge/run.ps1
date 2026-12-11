@@ -54,7 +54,8 @@ function Read-BridgeLogs([long]$After = 0) {
     $reply = Send-Mcp 'games_call_tool' @{gameId=$script:GameId; tool='rimworld_rimbridge_list_logs'; arguments=@{limit=2000; minimumLevel='info'; afterSequence=$After}} 30
     if ($reply.isError) { throw 'Official bridge log query failed; see calls.jsonl.' }
     $data = Get-ToolData $reply
-    foreach ($entry in $data.logs) { Write-RunRecord 'bridge-logs.jsonl' $entry }
+    $rows = @($data.logs | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 100 -Compress })
+    if ($rows.Count) { Add-Content -LiteralPath (Join-Path $script:OutputDirectory 'bridge-logs.jsonl') -Value $rows -Encoding utf8 }
     if ($data.logs.Count -gt 0) { $script:LogCursor = [long](($data.logs | Measure-Object Sequence -Maximum).Maximum) }
     return $data
 }
@@ -70,7 +71,7 @@ function Test-KnownTextAttention($Attention, $Logs, $State) {
     $grammarFound = $false
     foreach ($entry in $errors) {
         if ($entry.Message -match "^Grammar unresolvable\. Root 'r_deityType'" -and
-            $entry.Message -match 'DeityTypeMaker_RatkinKingdom' -and $entry.Message -match 'memeConcept') {
+            $entry.Message -match 'DeityTypeMaker(?:_RatkinKingdom|Corunan)' -and $entry.Message -match 'memeConcept') {
             $grammarFound = $true
         } elseif ($entry.Message.Trim() -eq 'Failed to resolve text. Trying again with English.' -and
                   $entry.StackTrace -match 'IdeoFoundation_Deity.FillDeity') { }
@@ -169,32 +170,101 @@ function Invoke-TestCase([string]$Name, $Case, $Clock) {
     if ($null -eq $Clock) { $Clock = [Diagnostics.Stopwatch]::StartNew() }
     $entry = [ordered]@{name=$Name; status='running'; mode=$Case.mode; startedUtc=[datetime]::UtcNow.ToString('o'); warmupTicks=$Case.warmupTicks}
     $script:RunResult.tests.Add($entry)
+    if ($Case.clearNativeLog) { Clear-NativeLog }
     if ($Case.warmupTicks -gt 0) {
         Invoke-Scene
         Invoke-Steps $Case.warmupTicks $clock
+        if ($Case.clearNativeLog) { Clear-NativeLog }
     }
     Invoke-Scene
+    if ($Case.performanceLogsOnly) {
+        $settings = Invoke-GameTool 'rimworld_rimworld_get_mod_settings' @{modId='DeltaV.DeltaVMod';maxDepth=1}
+        $script:TestLogSettings = @{}
+        $quiet = @{}
+        foreach ($field in $settings.root.children) {
+            if ($field.name -like 'log*' -and $field.valueKind -eq 'boolean') {
+                $script:TestLogSettings[$field.path] = $field.value
+                $quiet[$field.path] = ($field.name -eq 'logPerformance')
+            }
+        }
+        if (-not $quiet.ContainsKey('logCombat') -or -not $quiet.ContainsKey('logPerformance')) { throw 'Required log settings unavailable.' }
+        $entry.originalLogSettings = $script:TestLogSettings.Clone()
+        $proofSettings = $quiet.Clone(); $proofSettings.logCombat = $true
+        $null = Invoke-GameTool 'rimworld_rimworld_update_mod_settings' @{modId='DeltaV.DeltaVMod';values=$proofSettings;write=$false;maxDepth=1}
+        Clear-NativeLog
+        $proofStart = [datetime]::UtcNow
+        $entry.fireVerification = Invoke-GameTool 'rimworld_rimworld_play_for' @{durationMs=2000;speed='Ultrafast';pollIntervalMs=25;forceRequestedSpeed=$true} 12
+        $proof = Read-BridgeLogs $script:LogCursor
+        $launches = @($proof.logs | Where-Object { $_.Message -match 'launched from' -and [datetimeoffset]$_.TimestampUtc -ge $proofStart })
+        $entry.playerLaunchEvidence = @($launches | Where-Object Message -Match "from 'Player ship'").Count
+        $entry.enemyLaunchEvidence = @($launches | Where-Object Message -Match "from 'Enemy ship'").Count
+        if (-not $entry.playerLaunchEvidence -or -not $entry.enemyLaunchEvidence) { throw 'Bilateral firing not confirmed before timed measurement.' }
+        $null = Invoke-GameTool 'rimworld_rimworld_update_mod_settings' @{modId='DeltaV.DeltaVMod';values=$quiet;write=$false;maxDepth=1}
+        $entry.measurementLogSettings = $quiet
+        Clear-NativeLog
+    }
     $entry.measurementStartUtc = [datetime]::UtcNow.ToString('o')
     $before = Invoke-GameTool 'rimworld_rimbridge_get_bridge_status'
     $entry.startTick = $before.state.tick
     if ($Case.mode -eq 'play') {
-        $play = Invoke-GameTool 'rimworld_rimworld_play_for' @{durationMs=$Case.durationMs; speed='Normal'; pollIntervalMs=25; forceRequestedSpeed=$false} ([int][Math]::Ceiling($Case.durationMs / 1000) + 10)
+        $entry.requestedSpeed = if ($Case.speed) { $Case.speed } else { 'Normal' }
+        $entry.forceRequestedSpeed = [bool]$Case.forceRequestedSpeed
+        $entry.playbacks = [Collections.Generic.List[object]]::new()
+        $entry.playCallSeconds = 0.0
+        $playClock = [Diagnostics.Stopwatch]::StartNew()
+        $started = [datetime]::UtcNow.ToString('o')
+        $play = Invoke-GameTool 'rimworld_rimworld_play_for' @{durationMs=$Case.durationMs; speed=$entry.requestedSpeed; pollIntervalMs=25; forceRequestedSpeed=$entry.forceRequestedSpeed} ([int][Math]::Ceiling($Case.durationMs / 1000) + 10)
+        $playClock.Stop()
+        $entry.playCallSeconds = $playClock.Elapsed.TotalSeconds
+        $entry.playbacks.Add(@{startedUtc=$started; finishedUtc=[datetime]::UtcNow.ToString('o'); result=$play})
         $entry.playback = $play
+        $entry.playedTicks = ($entry.playbacks.result | Measure-Object advancedTicks -Sum).Sum
+        $entry.playedMilliseconds = ($entry.playbacks.result | Measure-Object elapsedMs -Sum).Sum
+        if ($entry.playedMilliseconds -gt 0) { $entry.actualTicksPerSecond = 1000.0 * $entry.playedTicks / $entry.playedMilliseconds }
     } else { Invoke-Steps $Case.ticks $clock }
     $after = Invoke-GameTool 'rimworld_rimbridge_get_bridge_status'
     $entry.endTick = $after.state.tick
+    if ($Case.mode -eq 'play') {
+        $entry.observedTicksPerCallSecond = ($entry.endTick - $entry.startTick) / $entry.playCallSeconds
+    }
     $entry.measurementEndUtc = [datetime]::UtcNow.ToString('o')
     $entry.elapsedSeconds = $clock.Elapsed.TotalSeconds
     if ($clock.Elapsed.TotalSeconds -gt $script:TestSeconds) { throw 'Test budget expired; game retained.' }
     if ($Case.mode -eq 'step' -and ($entry.endTick - $entry.startTick) -ne $Case.ticks) { throw 'Official tick range differs from requested measurement; game retained.' }
     $null = Read-BridgeLogs $script:LogCursor
-    $logs = Get-Content -LiteralPath (Join-Path $script:OutputDirectory 'bridge-logs.jsonl') | ForEach-Object { $_ | ConvertFrom-Json -AsHashtable }
-    $launches = @($logs | Where-Object { $_.Message -match 'launched from' -and [datetimeoffset]$_.TimestampUtc -ge [datetimeoffset]$entry.measurementStartUtc })
-    $entry.playerLaunchEvidence = @($launches | Where-Object Message -Match "from 'Player ship'").Count
-    $entry.enemyLaunchEvidence = @($launches | Where-Object Message -Match "from 'Enemy ship'").Count
+    if (-not $Case.performanceLogsOnly) {
+        $logs = Get-Content -LiteralPath (Join-Path $script:OutputDirectory 'bridge-logs.jsonl') | ForEach-Object { $_ | ConvertFrom-Json -AsHashtable }
+        $launches = @($logs | Where-Object { $_.Message -match 'launched from' -and [datetimeoffset]$_.TimestampUtc -ge [datetimeoffset]$entry.measurementStartUtc })
+        $entry.playerLaunchEvidence = @($launches | Where-Object Message -Match "from 'Player ship'").Count
+        $entry.enemyLaunchEvidence = @($launches | Where-Object Message -Match "from 'Enemy ship'").Count
+    }
     Resolve-Attention
     if (-not $entry.playerLaunchEvidence -or -not $entry.enemyLaunchEvidence) { throw 'Bilateral firing not confirmed in retained journal; review native log. Game retained.' }
+    if (Test-Path -LiteralPath $script:PlayerLog) {
+        $stream = [IO.File]::Open($script:PlayerLog, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        $reader = [IO.StreamReader]::new($stream)
+        try { $native = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        foreach ($match in [regex]::Matches($native, '(?m)^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}).*Reached max messages limit')) {
+            $stamp = [datetime]::ParseExact($match.Groups[1].Value, 'yyyy-MM-dd HH:mm:ss.fff', [Globalization.CultureInfo]::InvariantCulture).ToUniversalTime()
+            if ($stamp -ge ([datetimeoffset]$entry.measurementStartUtc).UtcDateTime -and $stamp -le ([datetimeoffset]$entry.measurementEndUtc).UtcDateTime) {
+                $entry.performanceValidity = 'invalid-native-log-limit'
+                throw 'Native logging stopped during measurement; performance evidence invalid, game retained.'
+            }
+        }
+        $entry.performanceValidity = 'no-native-log-limit-observed'
+    } else { $entry.performanceValidity = 'native-log-unavailable' }
     $entry.status = 'passed'
+}
+
+function Clear-NativeLog {
+    # Clear only the native in-memory message limit while paused; Player.log remains intact.
+    Resolve-Attention
+    $null = Invoke-GameTool 'rimworld_rimworld_open_window_by_type' @{windowType='LudeonTK.EditWindow_Log'}
+    $layout = Invoke-GameTool 'rimworld_rimworld_get_ui_layout'
+    $buttons = @($layout.surfaces | Where-Object type -eq 'LudeonTK.EditWindow_Log' | ForEach-Object { $_.elements } | Where-Object { $_.actionable -and $_.label -eq 'Clear' })
+    if ($buttons.Count -ne 1) { throw 'Cannot identify native log Clear button; game retained.' }
+    $null = Invoke-GameTool 'rimworld_rimworld_click_ui_target' @{targetId=$buttons[0].targetId}
+    $null = Invoke-GameTool 'rimworld_rimworld_close_window' @{windowType='LudeonTK.EditWindow_Log'}
 }
 
 function Save-Evidence {
@@ -208,6 +278,7 @@ function Save-Evidence {
 
 function Invoke-Suite {
     $script:StartedHere = $false
+    $script:TestLogSettings = $null
     $script:StartupClock = [Diagnostics.Stopwatch]::StartNew()
     $script:RunResult = [ordered]@{status='running'; tests=[Collections.Generic.List[object]]::new(); startedUtc=[datetime]::UtcNow.ToString('o'); gameId=$script:GameId; budgetSeconds=@{startup=$script:StartupSeconds; perTest=$script:TestSeconds; exit=$script:ExitSeconds}; definition=$script:Catalog; coverage=$script:Catalog.coverage}
     try {
@@ -217,6 +288,18 @@ function Invoke-Suite {
         foreach ($tool in @('rimworld_rimworld_start_debug_game_ready','rimworld_rimworld_execute_debug_action','rimworld_rimworld_search_debug_actions','rimworld_rimworld_play_for','rimworld_rimworld_step_game_ticks','rimworld_rimbridge_get_bridge_status','rimworld_rimbridge_list_logs','rimworld_rimbridge_wait_for_long_event_idle')) {
             $detail = Send-Mcp 'games_tool_detail' @{gameId=$script:GameId; tool=$tool}
             if ($detail.isError) { throw "Official tool unavailable: $tool" }
+        }
+        if (@($script:Tests | Where-Object { $script:Catalog.tests[$_].clearNativeLog }).Count) {
+            foreach ($tool in @('rimworld_rimworld_open_window_by_type','rimworld_rimworld_get_ui_layout','rimworld_rimworld_click_ui_target','rimworld_rimworld_close_window')) {
+                $detail = Send-Mcp 'games_tool_detail' @{gameId=$script:GameId; tool=$tool}
+                if ($detail.isError) { throw "Official tool unavailable: $tool" }
+            }
+        }
+        if (@($script:Tests | Where-Object { $script:Catalog.tests[$_].performanceLogsOnly }).Count) {
+            foreach ($tool in @('rimworld_rimworld_get_mod_settings','rimworld_rimworld_update_mod_settings')) {
+                $detail = Send-Mcp 'games_tool_detail' @{gameId=$script:GameId;tool=$tool}
+                if ($detail.isError) { throw "Official tool unavailable: $tool" }
+            }
         }
         $firstTestClock = [Diagnostics.Stopwatch]::StartNew()
         $state = Invoke-GameTool 'rimworld_rimbridge_get_bridge_status'
@@ -232,7 +315,13 @@ function Invoke-Suite {
             $script:ActionPaths[$key] = $match[0].path
         }
         foreach ($name in $script:Tests) {
-            Invoke-TestCase $name $script:Catalog.tests[$name] $firstTestClock
+            try { Invoke-TestCase $name $script:Catalog.tests[$name] $firstTestClock }
+            finally {
+                if ($script:TestLogSettings) {
+                    $null = Invoke-GameTool 'rimworld_rimworld_update_mod_settings' @{modId='DeltaV.DeltaVMod';values=$script:TestLogSettings;write=$false;maxDepth=1}
+                    $script:TestLogSettings = $null
+                }
+            }
             $firstTestClock = $null
         }
         $script:RunResult.status = 'passed'
@@ -241,10 +330,16 @@ function Invoke-Suite {
         $script:RunResult.summary = $summary
         if (-not $summary.nativeLogAvailable) { throw 'Native Player.log missing; evidence incomplete, game retained.' }
         foreach ($measured in $summary.tests) {
+            if ($script:Catalog.tests[$measured.name].performanceLogsOnly) {
+                # Invoke-TestCase already requires bilateral firing before disabling Combat.
+                $measured.launchEvidenceScope = 'pre-measurement journal; timed per-ship shot logs intentionally disabled'
+                continue
+            }
             if (-not $measured.playerLaunches -or -not $measured.enemyLaunches) { throw "Native log does not confirm both shooters for $($measured.name); game retained." }
         }
         # Only the successful outer suite owns shutdown. Borrowed games stay open.
         if ($script:StartedHere -and -not $script:KeepOpen) {
+            $script:RunResult.gameDisposition = 'close-requested-unverified';
             $stop = Send-Mcp 'games_stop' @{gameId=$script:GameId} $script:ExitSeconds
             $script:RunResult.stop = Get-ToolData $stop
             if ($stop.isError -or $script:RunResult.stop.code -ne 'terminated') { throw 'Official shutdown was not verified; no kill/retry requested.' }
@@ -253,7 +348,7 @@ function Invoke-Suite {
     } catch {
         $script:RunResult.status = 'needs-review'
         $script:RunResult.error = $_.Exception.Message
-        $script:RunResult.gameDisposition = 'no-close-requested-on-error'
+        if (-not $script:RunResult.gameDisposition) { $script:RunResult.gameDisposition = 'no-close-requested-on-error' }
         foreach ($test in $script:RunResult.tests) { if ($test.status -eq 'running') { $test.status = 'needs-review' } }
         Write-Warning $_.Exception.Message
     } finally {

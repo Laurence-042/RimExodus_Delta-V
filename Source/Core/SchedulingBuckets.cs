@@ -3,62 +3,68 @@ using RimWorld;
 
 namespace DeltaV
 {
-    // One collision round's candidate index, owned by the projectile service. Maps
-    // are never filtered by their faction: their cells may have different owners.
+    /// <summary>
+    /// Per-tick target buckets over the scheduling snapshot. Passive targets (ships,
+    /// structures) are always legal; active colliders (missiles) are only legal when the
+    /// projectile does not skip non-hostile ones, or after a shield redirect. This removes
+    /// the per-pair hostility check and the same-faction missile scan.
+    /// </summary>
     internal sealed class SchedulingBuckets
     {
-        internal sealed class Group
-        {
-            internal Faction faction;
-            internal readonly List<SpaceObject> owners = new List<SpaceObject>();
-        }
+        private readonly List<int> passive = new List<int>();
+        private readonly List<int> active = new List<int>();
+        private readonly List<int> activeNoFaction = new List<int>();
+        private readonly Dictionary<Faction, List<int>> activeByFaction =
+            new Dictionary<Faction, List<int>>();
+        private readonly List<List<int>> pool = new List<List<int>>();
 
-        internal readonly List<SpaceObject> passive = new List<SpaceObject>();
-        internal readonly List<Group> active = new List<Group>();
-        private readonly Dictionary<Faction, Group> byFaction = new Dictionary<Faction, Group>();
-        private readonly List<Group> spare = new List<Group>();
-        private Group unaffiliated;
+        internal List<int> Passive => passive;
+        internal List<int> Active => active;
+        internal List<int> ActiveNoFaction => activeNoFaction;
+        internal Dictionary<Faction, List<int>> ActiveByFaction => activeByFaction;
 
-        internal void Begin()
+        internal void Build(IReadOnlyList<SpaceCollision.SchedulingTarget> targets)
         {
             passive.Clear();
-            foreach (Group group in active)
-            {
-                group.owners.Clear();
-                group.faction = null;
-                spare.Add(group);
-            }
             active.Clear();
-            byFaction.Clear();
-            unaffiliated = null;
-        }
-
-        internal void Add(SpaceObject owner, bool activeCollider)
-        {
-            // A mapped active object can contain mixed ownership too.
-            if (!activeCollider || owner.map != null) { passive.Add(owner); return; }
-            Faction faction = owner.faction;
-            Group group = unaffiliated;
-            if (faction != null) byFaction.TryGetValue(faction, out group);
-            if (group == null)
+            activeNoFaction.Clear();
+            foreach (List<int> list in activeByFaction.Values)
             {
-                int last = spare.Count - 1;
-                group = last >= 0 ? spare[last] : new Group();
-                if (last >= 0) spare.RemoveAt(last);
-                group.faction = faction;
-                active.Add(group);
-                if (faction == null) unaffiliated = group;
-                else byFaction.Add(faction, group);
+                list.Clear();
+                pool.Add(list);
             }
-            group.owners.Add(owner);
+            activeByFaction.Clear();
+            for (int i = 0; i < targets.Count; i++)
+            {
+                SpaceCollision.SchedulingTarget target = targets[i];
+                if (!target.activeCollider)
+                {
+                    passive.Add(i);
+                    continue;
+                }
+                active.Add(i);
+                if (target.faction == null)
+                {
+                    activeNoFaction.Add(i);
+                    continue;
+                }
+                if (!activeByFaction.TryGetValue(target.faction, out List<int> list))
+                {
+                    list = pool.Count > 0 ? pool[pool.Count - 1] : new List<int>(8);
+                    if (pool.Count > 0) pool.RemoveAt(pool.Count - 1);
+                    activeByFaction[target.faction] = list;
+                }
+                list.Add(i);
+            }
         }
 
         internal void Reset()
         {
-            Begin();
-            spare.Clear();
-            passive.TrimExcess();
-            active.TrimExcess();
+            passive.Clear();
+            active.Clear();
+            activeNoFaction.Clear();
+            foreach (List<int> list in activeByFaction.Values) list.Clear();
+            activeByFaction.Clear();
         }
     }
 }

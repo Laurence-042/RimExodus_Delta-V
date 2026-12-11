@@ -122,6 +122,7 @@ namespace DeltaV
             foreach (IntVec3 cell in a.surface.BoundaryCells(window))
             {
                 if (!HullContactCell(a.map, a.surface, cell, out _)) continue;
+                bool sourceEnabled = enabled(a.body, cell);
                 for (int edge = 0; edge < 4; edge++)
                 {
                     IntVec3 adjacent = edge switch
@@ -146,7 +147,7 @@ namespace DeltaV
                         float lead = EdgeInset * 2f;
                         if (!TryHullGridSegment(b.map, b.surface, from - direction * lead,
                             direction, length + lead, out RayContact ray)) continue;
-                        if (!enabled(a.body, cell) && !enabled(b.body, ray.cell)) continue;
+                        if (!sourceEnabled && !enabled(b.body, ray.cell)) continue;
                         float fraction = Vector2.Dot(ray.point - from, direction) / length;
                         float time = Mathf.Lerp(start, end, Mathf.Clamp01(fraction));
                         Vector2 point = ray.point - bOrigin;

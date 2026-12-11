@@ -391,8 +391,17 @@ namespace DeltaV
 
         public static Vector3 ShipLocalToUniverse(SpacePose pose, Vector2 shipPoint)
         {
-            return new Frame(pose).Point(shipPoint).Normalized.Vector;
+            return ShipLocalDirection(pose, shipPoint).Vector;
         }
+
+        internal static OrbitSphere.Direction ShipLocalDirection(SpacePose pose, Vector2 point) =>
+            new Frame(pose).Point(point).Normalized;
+
+        internal static OrbitSphere.Direction MapPointDirection(SpaceObject owner, Map map, Vector2 point) =>
+            ShipLocalDirection(owner.pose, MapToShipLocal(map, point));
+
+        internal static Vector2 UniverseToMapPoint(SpaceObject owner, Map map, OrbitSphere.Direction point) =>
+            ShipLocalToMap(map, UniverseToShipLocal(owner.pose, point));
 
         /// <summary>所属对象内部图的连续地图点 → 唯一球面轨道位置。</summary>
         public static Vector3 MapPointToUniverse(SpaceObject owner, Map map, Vector2 mapPoint)

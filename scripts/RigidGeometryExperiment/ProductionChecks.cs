@@ -149,6 +149,7 @@ internal static class ProductionChecks
         object back = Pair(new SpacePose(Vector3.forward, 0), new SpacePose(Vector3.back, 0));
         Check(!(bool)PairType.GetProperty("Valid", Flags)!.GetValue(back)!, "backside is outside local projection domain");
         CheckSelectiveHits();
+        CheckHullEligibility();
         CheckThreatPrediction();
         var lifetime = CheckMapCacheLifetime();
         var poseArray = new SpacePose[20000];
@@ -194,11 +195,10 @@ internal static class ProductionChecks
         var body = new SpaceCollision.SweptBody { attacker = attacker, projectileDef = projectile,
             from = SpaceTransform.ShipLocalToUniverse(origin, Vector2.zero),
             to = SpaceTransform.ShipLocalToUniverse(origin, new Vector2(40, 0)), sweepRadius = 0 };
-        var find = typeof(SpaceCollision).GetMethod("TryFindFirstContact", Flags)!;
         SpaceObject? Hit()
         {
             object?[] args = { universe, new List<SpaceObject> { second, first }, body, null, null };
-            bool hit = (bool)find.Invoke(null, args)!;
+            bool hit = ProjectileChecks.FindContact(args);
             return hit ? (SpaceObject)args[4]!.GetType().GetField("defender", Flags)!.GetValue(args[4])! : null;
         }
         Check(Hit() == second, "enemy-only uses actual entity faction, skipping the nearer friendly body");
@@ -249,6 +249,52 @@ internal static class ProductionChecks
                 && Math.Abs(time - referenceTime.Value) < .005,
                 "same local threat geometry is invariant under geographic chart changes");
         }
+    }
+
+    private static void CheckHullEligibility()
+    {
+        Program.SetupSphere(100, .0001f);
+        Type viewType = typeof(SpaceCollision).GetNestedType("TargetView", Flags)!;
+        Type motionType = typeof(SpaceCollision).GetNestedType("HullMotion", Flags)!;
+        var constructor = motionType.GetConstructors(Flags).Single();
+        var pair = typeof(SpaceCollision).GetMethod("TryHullPair", Flags)!;
+        var faction = new Faction { def = new FactionDef { defName = "HullEligibility" } };
+        var maps = new[] { MakeMap(700, 32), MakeMap(701, 32) };
+        var owners = new SpaceObject[2];
+        var motions = new object[2];
+        var origin = new SpacePose(Vector3.forward, 0);
+        for (int i = 0; i < 2; i++)
+        {
+            for (int y = 3; y <= 28; y++)
+            {
+                Place(maps[i], 10000 + i * 100 + y * 2, new IntVec3(3, 0, y), faction);
+                Place(maps[i], 10001 + i * 100 + y * 2, new IntVec3(28, 0, y), faction);
+            }
+            var from = SpaceTransform.RigidPointPose(origin, new Vector2(i * 32, 0), 0);
+            var to = SpaceTransform.RigidPointPose(from, new Vector2(i == 0 ? 6 : -6, 0), 0);
+            owners[i] = new MapSpaceObject(700 + i, maps[i], to);
+            var view = viewType.GetMethod("Of", Flags)!.Invoke(null, new object[] { owners[i] });
+            motions[i] = constructor.Invoke(new[] { view, from, (object)to });
+            motionType.GetMethod("RefreshSurface", Flags)!.Invoke(motions[i], null);
+        }
+        var counts = new Dictionary<(SpaceObject, IntVec3), int>();
+        Func<SpaceObject, IntVec3, bool> enabled = (owner, cell) =>
+        {
+            var key = (owner, cell);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+            return true;
+        };
+        object?[] args = { motions[0], motions[1], 0f, enabled, null, null };
+        Check((bool)pair.Invoke(null, args)!, "real hulls contact with enabled source cells");
+        Check(counts.Count > 1 && counts.Values.Max() == 1, "source eligibility read once per cell per nonrotating sweep");
+        object hit = args[4]!;
+        float time = (float)hit.GetType().GetField("time", Flags)!.GetValue(hit)!;
+        args[3] = (Func<SpaceObject, IntVec3, bool>)((owner, _) => owner == owners[1]);
+        Check((bool)pair.Invoke(null, args)! && (float)args[4]!.GetType().GetField("time", Flags)!.GetValue(args[4])! == time,
+            "one enabled side preserves first contact");
+        args[3] = (Func<SpaceObject, IntVec3, bool>)((_, _) => false);
+        Check(!(bool)pair.Invoke(null, args)!, "eligibility is reread on next sweep; both disabled pass through");
+        foreach (Map map in maps) { SpaceCollision.Forget(map); Find.Maps.Remove(map); }
     }
 
     private static Map MakeMap(int id, int width)
@@ -306,7 +352,7 @@ internal static class ProductionChecks
             from = SpaceTransform.MapPointToUniverse(owner, map, new Vector2(1, 16.5f)),
             to = SpaceTransform.MapPointToUniverse(owner, map, new Vector2(30, 16.5f)) };
         object?[] args = { Current.Game.GetComponent<UniverseManager>(), new List<SpaceObject> { owner }, body, null, null };
-        Check((bool)typeof(SpaceCollision).GetMethod("TryFindFirstContact", Flags)!.Invoke(null, args)!, "mixed map has an enemy contact");
+        Check(ProjectileChecks.FindContact(args), "mixed map has an enemy contact");
         object ray = args[4]!.GetType().GetField("ray", Flags)!.GetValue(args[4])!;
         Check(ReferenceEquals(ray.GetType().GetField("building", Flags)!.GetValue(ray), second),
             "mixed map enemy-only uses actual struck building, skipping friendly structure");

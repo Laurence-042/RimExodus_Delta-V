@@ -122,8 +122,9 @@ namespace DeltaV
             public int spawnedAtTick;
             public bool dead;
             public GlobeDisplayEntry globeEntry;
-            public Vector3 prevPosition;
-            public Vector3? launchSweepStart;
+            internal OrbitSphere.Direction prevPositionDirection;
+            public Vector3 prevPosition { get => prevPositionDirection.Vector; set => prevPositionDirection = new OrbitSphere.Direction(value).Normalized; }
+            internal OrbitSphere.Direction? launchSweepStart;
             public bool laser;
             public float cruiseSpeed;
             public int coldLaunchEndsTick;
@@ -132,9 +133,9 @@ namespace DeltaV
             public float motorDeltaVelocityPerTick;
             public bool motorThrusting;
             public float rcsTurnSign;
-            public Vector3 laserFrom;
+            internal OrbitSphere.Direction laserFromDirection;
             public Vector2 continuousFromLocal, continuousToLocal;
-            public Vector3 laserTo;
+            internal OrbitSphere.Direction laserToDirection;
             public VisualAnchor? beamStart;
             public int beamSegment;
             /// <summary>发射伤害倍率和跨 tick 保留的有效动能比例。</summary>
@@ -341,7 +342,7 @@ namespace DeltaV
 
         public bool Launch(ThingDef def, SpaceObject source, Vector3 muzzle, Vector3 directionWorld,
             Faction faction, Thing launcher, CombatTarget missileTarget, SpaceProjectileLaunchSpec launchSpec,
-            Vector3? diagnosticAim = null, float barrelErrorDeg = 0f, float spreadDeg = 0f, CompSpaceWeapon weapon = null)
+            Vector3? diagnosticAim = null, float barrelErrorDeg = 0f, float spreadDeg = 0f, CompSpaceWeapon weapon = null, Vector2? muzzleMap = null)
         {
             var props = def?.GetCompProperties<CompProperties_SpaceProjectile>();
             if (props == null)
@@ -350,6 +351,9 @@ namespace DeltaV
                 return false;
             }
             OrbitSphere.Basis(muzzle, out Vector3 east, out Vector3 north);
+            var muzzleDirection = muzzleMap.HasValue && source != null && launcher?.Map != null
+                ? SpaceTransform.MapPointDirection(source, launcher.Map, muzzleMap.Value)
+                : new OrbitSphere.Direction(muzzle).Normalized;
             var dirTangent = new Vector2(Vector3.Dot(directionWorld, east), Vector3.Dot(directionWorld, north));
             if (dirTangent.sqrMagnitude < 1e-8f) dirTangent = Vector2.right;
             dirTangent.Normalize();
@@ -391,26 +395,26 @@ namespace DeltaV
             {
                 // 激光：即时链——无图、不积分；容器只为「同一注册表结算链」存在，
                 // 速度取发射瞬间双方速度的攻方位（相对速度语义，§4.3）。
-                projectile.laserFrom = muzzle;
-                projectile.laserTo = OrbitSphere.Move(muzzle, dirTangent * props.laserRange);
+                projectile.laserFromDirection = muzzleDirection;
+                projectile.laserToDirection = OrbitSphere.Move(muzzleDirection, dirTangent * props.laserRange);
                 if (props.continuousBeam && source?.map != null)
                 {
-                    projectile.continuousFromLocal = SpaceTransform.UniverseToMapPoint(source, source.map, muzzle);
-                    projectile.continuousToLocal = SpaceTransform.UniverseToMapPoint(source, source.map, projectile.laserTo);
+                    projectile.continuousFromLocal = muzzleMap ?? SpaceTransform.UniverseToMapPoint(source, source.map, muzzleDirection);
+                    projectile.continuousToLocal = SpaceTransform.UniverseToMapPoint(source, source.map, projectile.laserToDirection);
                 }
                 created = new SpaceObject(universe.AllocateOwnerId(),
-                    new SpacePose(muzzle, Mathf.Atan2(dirTangent.y, dirTangent.x)))
+                    new SpacePose(muzzleDirection, Mathf.Atan2(dirTangent.y, dirTangent.x)))
                 {
                     baseTag = SpaceObjectTag.Projectile,
                     faction = faction,
                 };
                 created.pose.velocity = launcherVelocity;
-                projectile.prevPosition = muzzle;
+                projectile.prevPositionDirection = muzzleDirection;
             }
             else if (props.guided && typeof(Building).IsAssignableFrom(def.thingClass))
             {
                 Building missile = (Building)ThingMaker.MakeThing(def);
-                var pose = new SpacePose(muzzle, Mathf.Atan2(dirTangent.y, dirTangent.x))
+                var pose = new SpacePose(muzzleDirection, Mathf.Atan2(dirTangent.y, dirTangent.x))
                 {
                     velocity = dirTangent * launchSpeed + launcherVelocity
                 };
@@ -421,18 +425,18 @@ namespace DeltaV
                     RecycleProjectile(projectile);
                     return false;
                 }
-                projectile.prevPosition = muzzle;
+                projectile.prevPositionDirection = muzzleDirection;
             }
             else
             {
                 created = new SpaceObject(universe.AllocateOwnerId(),
-                    new SpacePose(muzzle, Mathf.Atan2(dirTangent.y, dirTangent.x)))
+                    new SpacePose(muzzleDirection, Mathf.Atan2(dirTangent.y, dirTangent.x)))
                 {
                     baseTag = SpaceObjectTag.Projectile,
                     faction = faction,
                 };
                 created.pose.velocity = dirTangent * launchSpeed + launcherVelocity;
-                projectile.prevPosition = muzzle;
+                projectile.prevPositionDirection = muzzleDirection;
             }
             if (created.Payload == null) universe.RegisterObject(created);
             projectile.container = created;
@@ -564,7 +568,7 @@ namespace DeltaV
             p.spawnedAtTick = Find.TickManager.TicksGame;
             p.dead = false;
             p.laser = false;
-            p.prevPosition = source.pose.position;
+            p.prevPositionDirection = source.pose.direction;
             p.energyFraction = p.damageScale = p.armorPenetrationScale = p.mass = p.beamEnergyScale = 1f;
             p.boardingDriver = default;
             p.boardingReference = null;
@@ -607,7 +611,7 @@ namespace DeltaV
             p.target = target;
             p.targetSampleTick = -1;
             p.hardDockingActive = true;
-            p.prevPosition = source.pose.position;
+            p.prevPositionDirection = source.pose.direction;
             p.body.dead = false;
             executor.NotifyHardDockingActive(true);
             p.boardingDriver = DriveSubject.Of(vessel);
@@ -758,7 +762,7 @@ namespace DeltaV
                         ReleaseHardDocker(p.container);
                         continue;
                     }
-                    p.prevPosition = p.container.pose.position;
+                    p.prevPositionDirection = p.container.pose.direction;
                     if (!p.laser && !IsHardDocker(p) && !passiveProxy) AdvanceFlight(p, hasTarget, now);
                     if (p.props.exhaustTrail && now % 3 == 0
                         && (p.phase != FlightPhase.PoweredFlight || p.motorThrusting))
@@ -962,8 +966,8 @@ namespace DeltaV
                     if (p.launcher?.Spawned != true || p.sourceContainer?.map != p.launcher.Map)
                     { DestroyProjectile(p, "emitter removed"); continue; }
                     // 连续束使用积分后的炮口与安装方向，避免快船拖出一 tick 的旧起点。
-                    p.laserFrom = SpaceTransform.MapPointToUniverse(p.sourceContainer, p.launcher.Map, p.continuousFromLocal);
-                    p.laserTo = SpaceTransform.MapPointToUniverse(p.sourceContainer, p.launcher.Map, p.continuousToLocal);
+                    p.laserFromDirection = SpaceTransform.MapPointDirection(p.sourceContainer, p.launcher.Map, p.continuousFromLocal);
+                    p.laserToDirection = SpaceTransform.MapPointDirection(p.sourceContainer, p.launcher.Map, p.continuousToLocal);
                 }
                 bool hasTarget = ResolveTarget(p);
                 SpaceObject targetContainer = hasTarget ? universe.ObjectById(p.targetContainerId) : null;
@@ -991,7 +995,7 @@ namespace DeltaV
                 {
                     if (p.timedFuseRemaining >= 0f)
                     {
-                        p.timedFuseRemaining -= OrbitSphere.ArcCells(p.body.from, p.body.to);
+                        p.timedFuseRemaining -= OrbitSphere.ArcCells(p.body.fromDirection, p.body.toDirection);
                         p.body.timedFuseRemaining = p.timedFuseRemaining;
                     }
                     p.collisionSkipStreak++;
@@ -1005,7 +1009,8 @@ namespace DeltaV
             universe.Performance.Record(PerformanceStage.CollisionSchedule, schedulingStart);
             if (traceCannons)
                 foreach (Projectile p in sweepScratch) SampleCannonTrace(p);
-            SpaceCollision.SweepAndResolve(universe, bodyScratch, collisionBuckets);
+            SpaceCollision.SweepAndResolve(universe, bodyScratch,
+                SchedulingTargets, SchedulingTargetMotion, SchedulingBuckets);
             foreach (Projectile p in sweepScratch)
                 if (p.collisionCheckedThisTick) StoreCollisionCertificate(p);
             if (traceCannons)
@@ -1019,7 +1024,7 @@ namespace DeltaV
                 if (p.dead || p.laser || !p.body.didRedirect) continue;
                 p.container.pose.velocity = SpaceTransform.TransportTangent(p.container.pose.velocity,
                     p.container.pose.position, p.body.to);
-                p.container.pose.position = p.body.to;
+                p.container.pose.MoveTo(p.body.toDirection);
                 Vector2 direction = p.container.pose.velocity.normalized;
                 p.container.pose.angle = Mathf.Atan2(direction.y, direction.x);
                 p.reflectedByShield |= p.body.reflectedByShield;
@@ -1030,7 +1035,7 @@ namespace DeltaV
                 // 碰撞链已经扣过一次冲击预算；速度与弹药穿甲系数不再重复衰减。
                 p.energyFraction = p.body.energyFraction;
                 p.timedFuseRemaining = p.body.timedFuseActive ? p.body.timedFuseRemaining : -1f;
-                if (p.body.didContinue) p.container.pose.position = p.body.to;
+                if (p.body.didContinue) p.container.pose.MoveTo(p.body.toDirection);
             }
             // 激光当 tick 消费完毕：视觉线段（命中点或全射程）+ 销毁。
             foreach (Projectile p in sweepScratch)
@@ -1058,7 +1063,7 @@ namespace DeltaV
             var body = CollisionBodyOf(owner);
             if (body == null) return null;
             SpacePose start = owner.pose;
-            start.position = body.from;
+            start.MoveTo(body.fromDirection);
             SpacePose contact = SpaceTransform.LerpPose(start, owner.pose, body.sweepStartFraction >= 1f ? 0f
                 : Mathf.Clamp01((fraction - body.sweepStartFraction) / (1f - body.sweepStartFraction)));
             contact.velocity = SpaceTransform.TransportVelocity(owner.pose, contact.position);
@@ -1105,15 +1110,15 @@ namespace DeltaV
             {
                 // 专用点防束在结算 tick 追踪导弹现位，避免一 tick 位移把必中特性变成擦边。
                 if (SpaceImpactEffects.GuaranteedMissileHit(p.def, targetContainer?.InterceptionBody?.def))
-                    p.laserTo = targetContainer.pose.position;
-                body.from = p.laserFrom;
-                body.to = p.laserTo;
+                    p.laserToDirection = targetContainer.pose.direction;
+                body.fromDirection = p.laserFromDirection;
+                body.toDirection = p.laserToDirection;
             }
             else
             {
-                body.from = p.launchSweepStart ?? p.prevPosition;
+                body.fromDirection = p.launchSweepStart ?? p.prevPositionDirection;
                 p.launchSweepStart = null;
-                body.to = p.container.pose.position;
+                body.toDirection = p.container.pose.direction;
             }
             p.beamSegment = 0;
             p.beamStart = p.laser ? BeamAnchor(p.sourceContainer, body.from) : null;
@@ -1168,9 +1173,9 @@ namespace DeltaV
         private static bool FuseCrossesSweep(Projectile projectile)
         {
             if (projectile.timedFuseRemaining < 0f || projectile.container == null) return false;
-            Vector3 from = projectile.laser ? projectile.laserFrom
-                : projectile.launchSweepStart ?? projectile.prevPosition;
-            Vector3 to = projectile.laser ? projectile.laserTo : projectile.container.pose.position;
+            var from = projectile.laser ? projectile.laserFromDirection
+                : projectile.launchSweepStart ?? projectile.prevPositionDirection;
+            var to = projectile.laser ? projectile.laserToDirection : projectile.container.pose.direction;
             return projectile.timedFuseRemaining <= OrbitSphere.ArcCells(from, to) + 1e-4f;
         }
 

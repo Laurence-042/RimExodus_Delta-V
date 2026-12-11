@@ -54,8 +54,10 @@ namespace DeltaV
             /// </summary>
             public bool ignoreNonHostileProjectiles;
             internal bool laser;
-            public Vector3 from;
-            public Vector3 to;
+            internal OrbitSphere.Direction fromDirection;
+            public Vector3 from { get => fromDirection.Vector; set => fromDirection = new OrbitSphere.Direction(value).Normalized; }
+            internal OrbitSphere.Direction toDirection;
+            public Vector3 to { get => toDirection.Vector; set => toDirection = new OrbitSphere.Direction(value).Normalized; }
             /// <summary>弹体脚印等效半径（1×1 ≈ 0.71、2×1 ≈ 1.12）。</summary>
             public float sweepRadius = 0.71f;
             /// <summary>侵入艇只以艇首一排触发破拆；0 表示普通圆形弹体。</summary>
@@ -78,7 +80,8 @@ namespace DeltaV
             public bool dead;
             /// <summary>本 tick 是否产生命中（激光线段视觉取命中点而非全射程）。</summary>
             public bool resolvedHit;
-            public Vector3 resolvedHitUniverse;
+            internal OrbitSphere.Direction resolvedHitUniverseDirection;
+            public Vector3 resolvedHitUniverse { get => resolvedHitUniverseDirection.Vector; set => resolvedHitUniverseDirection = new OrbitSphere.Direction(value).Normalized; }
             /// <summary>命中守方容器（壳上命中特效的归属与聚焦判定）。</summary>
             public SpaceObject resolvedHitDefender;
             /// <summary>命中点守方 Map 连续局部坐标（聚焦图 InMap 音效定位用）。</summary>
@@ -100,14 +103,14 @@ namespace DeltaV
             /// <summary>本段击破后的续飞；只消耗有效动能余量，不重复按速度或穿甲扣预算。</summary>
             public bool continued;
             public bool didContinue;
-            public Vector3 continuePoint;
+            internal OrbitSphere.Direction continuePointDirection;
             public bool redirected;
             public bool didRedirect;
             public bool reflectedByShield;
             // Post-sweep certificate for collision scheduling. This is the conservative
             // endpoint clearance to every defender that was legal for this body.
             internal float schedulingClearance;
-            public Vector3 redirectPoint;
+            internal OrbitSphere.Direction redirectPointDirection;
             public Vector2 redirectDirection;
             public float redirectRemaining;
             public System.Action<Vector3, Vector3, SpaceObject> onShieldRedirect;
@@ -179,6 +182,73 @@ namespace DeltaV
         }
 
         private static readonly ImpactEvent SharedEvent = new ImpactEvent();
+
+        internal readonly struct SchedulingTarget
+        {
+            internal readonly SpaceObject owner;
+            internal readonly OrbitSphere.Direction position;
+            internal readonly float radius;
+            internal readonly Faction faction;
+            internal readonly bool activeCollider;
+            internal readonly int representation;
+
+            internal SchedulingTarget(SpaceObject owner, OrbitSphere.Direction position, float radius,
+                Faction faction, bool activeCollider, int representation)
+            {
+                this.owner = owner;
+                this.position = position;
+                this.radius = radius;
+                this.faction = faction;
+                this.activeCollider = activeCollider;
+                this.representation = representation;
+            }
+        }
+
+        // Contributor default: one-cell-thick target prisms and spherical guard shields.
+        private const float TargetHalfThickness = 0.5f;
+
+        // Normal offset (cells) of a universe point from the target's structure plane.
+        private static float TargetNormalOffset(SpaceObject defender, OrbitSphere.Direction point)
+            => TargetNormalOffset(defender.pose, point);
+
+        private static float TargetNormalOffset(SpacePose plane, OrbitSphere.Direction point)
+        {
+            // For unit directions, 1-dot(u,v) = |u-v|²/2; avoid cancellation near the plane.
+            var delta = point.Normalized - plane.direction.Normalized;
+            return (float)(0.5d * delta.LengthSquared * OrbitSphere.CellsPerRadian);
+        }
+
+        // Clips the swept segment to the target's 1-cell-thick prism. tOrigin/tSpan are fractions
+        // of the original segment; false means the ray never enters the prism.
+        private static bool ClipToTargetPrism(SweptBody body, SpaceObject defender,
+            out float tOrigin, out float tSpan, out OrbitSphere.Direction from, out OrbitSphere.Direction to)
+        {
+            tOrigin = 0f;
+            tSpan = 1f;
+            from = body.fromDirection;
+            to = body.toDirection;
+            float half = TargetHalfThickness + body.sweepRadius;
+            float n0 = TargetNormalOffset(defender, from);
+            float n1 = TargetNormalOffset(defender, to);
+            if (Mathf.Abs(n0) <= half && Mathf.Abs(n1) <= half) return true;
+            float delta = n1 - n0;
+            if (Mathf.Abs(delta) < 1e-6f)
+            {
+                return false;
+            }
+            float a = (-half - n0) / delta;
+            float b = (half - n0) / delta;
+            tOrigin = Mathf.Max(0f, Mathf.Min(a, b));
+            float end = Mathf.Min(1f, Mathf.Max(a, b));
+            tSpan = end - tOrigin;
+            if (tSpan <= 0f)
+            {
+                return false;
+            }
+            from = body.fromDirection + (body.toDirection - body.fromDirection) * tOrigin;
+            to = body.fromDirection + (body.toDirection - body.fromDirection) * (tOrigin + tSpan);
+            return true;
+        }
 
         // ---- 碰撞面缓存 ----
 
@@ -303,10 +373,6 @@ namespace DeltaV
             return TargetView.Of(obj).BoundsRadius;
         }
 
-        /// <summary>以容器原点为圆心的保守包围半径，复用同一碰撞面，供站位留空。</summary>
-        internal static float OriginBoundsRadiusOf(SpaceObject obj)
-            => TargetView.Of(obj).OriginBoundsRadius;
-
         /// <summary>Conservative origin-centred bounds used by the projectile scheduler.</summary>
         internal static bool TryGetSchedulingBounds(SpaceObject obj, out float radius)
         {
@@ -316,6 +382,10 @@ namespace DeltaV
             radius = target.OriginBoundsRadius;
             return radius > 0f && !float.IsNaN(radius) && !float.IsInfinity(radius);
         }
+
+        /// <summary>以容器原点为圆心的保守包围半径，复用同一碰撞面，供站位留空。</summary>
+        internal static float OriginBoundsRadiusOf(SpaceObject obj)
+            => TargetView.Of(obj).OriginBoundsRadius;
 
         /// <summary>
         /// 调试显示读取碰撞系统实际正在使用的缓存，而不是另算一份近似碰撞体。
@@ -452,11 +522,8 @@ namespace DeltaV
         /// 对全部在册弹体扫掠段求交并结算（GameComponentTick 容器积分之后调用——
         /// 先动后撞，消除一拍滞后）。注销/销毁不在本循环内发生（回调经帧边界）。
         /// </summary>
-        public static void SweepAndResolve(UniverseManager universe, List<SweptBody> bodies)
-            => SweepAndResolve(universe, bodies, null);
-
         internal static void SweepAndResolve(UniverseManager universe, List<SweptBody> bodies,
-            SchedulingBuckets buckets)
+            IReadOnlyList<SchedulingTarget> targets, float targetMotion, SchedulingBuckets buckets)
         {
             if (universe == null) return;
             if (bodies.Count == 0) return;
@@ -472,13 +539,13 @@ namespace DeltaV
                 SweepContact? sameCell = null;
                 for (int bounce = 0; bounce < 128 && !body.dead; bounce++)
                 {
-                    Vector3 segmentFrom = body.from;
+                    var segmentFrom = body.fromDirection;
                     SweepContact contact;
                     if (sameCell.HasValue) contact = sameCell.Value;
-                    else if (!FindFirstContact(universe, objects, body, buckets, ref passed, out contact))
+                    else if (!FindFirstContact(universe, objects, targets, targetMotion, buckets, body, ref passed, out contact))
                     {
                         if (body.timedFuseActive)
-                            body.timedFuseRemaining -= OrbitSphere.ArcCells(segmentFrom, body.to);
+                            body.timedFuseRemaining -= OrbitSphere.ArcCells(segmentFrom, body.toDirection);
                         break;
                     }
 
@@ -488,7 +555,7 @@ namespace DeltaV
                         body.timedFuseRemaining = -1f;
                     }
                     else if (body.timedFuseActive)
-                        body.timedFuseRemaining -= OrbitSphere.ArcCells(segmentFrom, contact.universePoint);
+                        body.timedFuseRemaining -= OrbitSphere.ArcCells(segmentFrom, contact.universeDirection);
 
                     body.redirected = false;
                     body.continued = false;
@@ -498,7 +565,7 @@ namespace DeltaV
                     if (body.continued)
                     {
                         // 不向前跳过距离：同心盾、贴合盾面与紧邻建筑必须逐个结算。
-                        body.from = body.continuePoint;
+                        body.fromDirection = body.continuePointDirection;
                         body.didContinue = true;
                     }
                     else if (body.redirected)
@@ -507,18 +574,14 @@ namespace DeltaV
                         passed?.Clear();
                     }
                     else break;
-                    if (bounce == 127) body.to = body.from;
+                    if (bounce == 127) body.toDirection = body.fromDirection;
                 }
             }
         }
 
-        private static bool TryFindFirstContact(UniverseManager universe, List<SpaceObject> objects,
-            SweptBody body, ref Dictionary<SpaceObject, PassedContacts> passed, out SweepContact first)
-            => FindFirstContact(universe, objects, body, null, ref passed, out first);
-
         private static bool FindFirstContact(UniverseManager universe, List<SpaceObject> objects,
-            SweptBody body, SchedulingBuckets buckets,
-            ref Dictionary<SpaceObject, PassedContacts> passed, out SweepContact first)
+            IReadOnlyList<SchedulingTarget> targets, float targetMotion, SchedulingBuckets buckets,
+            SweptBody body, ref Dictionary<SpaceObject, PassedContacts> passed, out SweepContact first)
         {
             if (body.dead) { first = default; return false; }
             DriveSubject firingShip = body.damageSource.Attacker;
@@ -526,37 +589,59 @@ namespace DeltaV
             SpaceObject source = body.weapon != null && firingShip.key > 0
                 ? universe.ObjectById(firingShip.objectId) : null;
             bool hasTimedFuse = TryFindTimedFuseContact(universe, objects, body, out SweepContact timedFuse);
-            var endpoint = new OrbitSphere.Direction(body.to).Normalized;
-            var plane = OrbitSphere.Direction.Cross(new OrbitSphere.Direction(body.from),
-                new OrbitSphere.Direction(body.to));
+            float ownMotion = ChordCells(body.fromDirection, body.toDirection);
+            var bodyTo = body.toDirection.Normalized;
             while (true)
             {
                 first = default;
                 float nearest = float.PositiveInfinity;
                 if (source != null)
-                    ConsiderCandidate(universe, body, source, source, hostileOnly, endpoint, plane,
-                        passed, ref nearest, ref first);
-                if (buckets == null)
+                    ConsiderContact(universe, body, bodyTo, source, true, hostileOnly, default, false,
+                        ownMotion, targetMotion, ref nearest, ref first, passed);
                 {
-                    foreach (SpaceObject defender in objects)
-                        if (defender != source)
-                            ConsiderCandidate(universe, body, defender, source, hostileOnly, endpoint, plane,
-                                passed, ref nearest, ref first);
-                }
-                else
-                {
-                    foreach (SpaceObject defender in buckets.passive)
-                        if (defender != source)
-                            ConsiderCandidate(universe, body, defender, source, hostileOnly, endpoint, plane,
-                                passed, ref nearest, ref first);
                     bool allActive = hostileOnly || !body.ignoreNonHostileProjectiles || body.didRedirect;
-                    foreach (SchedulingBuckets.Group group in buckets.active)
+                    for (int i = 0; i < buckets.Passive.Count; i++)
                     {
-                        if (!allActive && !AreHostile(body.attacker.faction, group.faction)) continue;
-                        foreach (SpaceObject defender in group.owners)
-                            if (defender != source)
-                                ConsiderCandidate(universe, body, defender, source, hostileOnly, endpoint, plane,
-                                    passed, ref nearest, ref first);
+                        SchedulingTarget state = targets[buckets.Passive[i]];
+                        if (state.owner == source) continue;
+                        ConsiderContact(universe, body, bodyTo, state.owner, false, hostileOnly, state, true,
+                            ownMotion, targetMotion, ref nearest, ref first, passed);
+                    }
+                    if (allActive)
+                    {
+                        for (int i = 0; i < buckets.Active.Count; i++)
+                        {
+                            SchedulingTarget state = targets[buckets.Active[i]];
+                            ConsiderContact(universe, body, bodyTo, state.owner, false, hostileOnly, state, true,
+                                ownMotion, targetMotion, ref nearest, ref first, passed);
+                        }
+                    }
+                    else
+                    {
+                        foreach (var pair in buckets.ActiveByFaction)
+                        {
+                            Faction faction = pair.Key;
+                            if (faction == null || faction == body.attacker.faction
+                                || !AreHostile(body.attacker.faction, faction)) continue;
+                            List<int> list = pair.Value;
+                            for (int i = 0; i < list.Count; i++)
+                            {
+                                SchedulingTarget state = targets[list[i]];
+                                ConsiderContact(universe, body, bodyTo, state.owner, false, hostileOnly, state, true,
+                                    ownMotion, targetMotion, ref nearest, ref first, passed);
+                            }
+                        }
+                        // AreHostile(null, non-null) is true; a null-faction active target is
+                        // legal for a non-null attacker, and illegal for a null attacker.
+                        if (body.attacker.faction != null)
+                        {
+                            for (int i = 0; i < buckets.ActiveNoFaction.Count; i++)
+                            {
+                                SchedulingTarget state = targets[buckets.ActiveNoFaction[i]];
+                                ConsiderContact(universe, body, bodyTo, state.owner, false, hostileOnly, state, true,
+                                    ownMotion, targetMotion, ref nearest, ref first, passed);
+                            }
+                        }
                     }
                 }
                 if (first.defender == null)
@@ -617,50 +702,79 @@ namespace DeltaV
             }
         }
 
-        private static void ConsiderCandidate(UniverseManager universe, SweptBody body,
-            SpaceObject defender, SpaceObject source, bool hostileOnly, OrbitSphere.Direction endpoint,
-            OrbitSphere.Direction plane, Dictionary<SpaceObject, PassedContacts> passed,
-            ref float nearest, ref SweepContact first)
+        internal static float ChordCells(OrbitSphere.Direction a, OrbitSphere.Direction b) =>
+            ChordCellsFrom(a.Normalized, b);
+
+        // a is normalized once per query; preserve contributor endpoint reuse in cell geometry.
+        private static float ChordCellsFrom(OrbitSphere.Direction a, OrbitSphere.Direction b) =>
+            (float)System.Math.Sqrt(OrbitSphere.ChordVectorNormalized(a, b.Normalized).LengthSquared);
+
+        private static bool NearSegment(SweptBody body, OrbitSphere.Direction center, float margin)
         {
-            bool sourceStructure = defender == source;
-            if (defender == null || defender.IsScattered || defender == body.attacker
-                || !sourceStructure && defender == body.excludeContainer
-                || body.requiredDefender != null && defender != body.requiredDefender) return;
-            if (!hostileOnly && !sourceStructure && body.ignoreNonHostileProjectiles && !body.didRedirect
-                && defender.IsActiveCollider && !AreHostile(body.attacker.faction, defender.faction)) return;
-            TargetView target = TargetView.Of(defender);
-            if (!target.Valid || universe.Projectiles.CollisionRetired(defender)) return;
-            float radius = target.OriginBoundsRadius + body.sweepRadius + .5f;
-            // Chord is a LOWER bound for arc distance. Certificates still spend ARC
-            // motion, so this can only shorten their lifetime; it is not a new hit model.
-            double chord = System.Math.Sqrt((endpoint - new OrbitSphere.Direction(defender.pose.position).Normalized).LengthSquared)
-                * OrbitSphere.CellsPerRadian;
-            float clearance = (float)chord - radius - .001f;
-            if (clearance < body.schedulingClearance) body.schedulingClearance = clearance;
-            if (body.laser && !LaserMayReach(body, target, plane, radius)) return;
-            PassedContacts missed = null;
-            passed?.TryGetValue(defender, out missed);
-            if (target.map != null && universe.Generation?.IsGenerating(target.map) == true
-                || !target.TrySweep(body, sourceStructure, missed, out SweepContact candidate)) return;
-            float distance = candidate.fraction;
-            if (first.defender != null && (distance > nearest
-                || distance == nearest && defender.objectId >= first.defender.objectId)) return;
-            nearest = distance;
-            first = candidate;
+            var a = body.fromDirection.Normalized;
+            var b = body.toDirection.Normalized;
+            var c = center.Normalized;
+            var ab = OrbitSphere.ChordVectorNormalized(a, b);
+            var ac = OrbitSphere.ChordVectorNormalized(a, c);
+            double length2 = ab.LengthSquared; // cells²
+            // Only an exactly zero segment is a point; no scale-dependent length cutoff.
+            double t = length2 == 0d ? 0d
+                : System.Math.Max(0d, System.Math.Min(1d, OrbitSphere.Direction.Dot(ac, ab) / length2));
+            return (ac - ab * t).LengthSquared <= (double)margin * margin;
         }
 
-        private static bool LaserMayReach(SweptBody body, TargetView target,
-            OrbitSphere.Direction plane, float radius)
+        private static void ConsiderContact(UniverseManager universe, SweptBody body, OrbitSphere.Direction bodyTo,
+            SpaceObject defender, bool sourceStructure, bool hostileOnly, SchedulingTarget state, bool hasState,
+            float ownMotion, float targetMotion, ref float nearest, ref SweepContact first,
+            Dictionary<SpaceObject, PassedContacts> passed)
         {
-            // Gnomonic projection maps the endpoint span to a straight line. A hit
-            // within radius r implies angular plane distance <= atan(r/R) <= r/R.
-            // Do NOT test distance to the 3D chord: that would reject legal 2D hits.
-            // Relative-motion sweeps use two target frames; leave those to the exact path.
-            if (body.defenderStart?.Invoke(target.owner, body.sweepStartFraction) is SpacePose start
-                && !start.Equals(target.pose)) return true;
-            double bound = radius / OrbitSphere.CellsPerRadian + 1e-7d;
-            double distance = OrbitSphere.Direction.Dot(plane, target.pose.direction);
-            return !(distance * distance > plane.LengthSquared * bound * bound);
+            if (defender == null) return;
+            if (defender == body.attacker) return;
+            if (!sourceStructure && defender == body.excludeContainer) return;
+            if (body.requiredDefender != null && defender != body.requiredDefender) return;
+            if (defender.IsScattered) return;
+            if (!hostileOnly && !sourceStructure && body.ignoreNonHostileProjectiles && !body.didRedirect
+                && (hasState ? state.activeCollider : defender.IsActiveCollider)
+                && !AreHostile(body.attacker.faction, hasState ? state.faction : defender.faction)) return;
+            if (hasState)
+            {
+                if (defender.RepresentationVersion != state.representation) return;
+                if (body.laser)
+                {
+                    // A laser's long segment makes the origin-centred clearance bound useless
+                    // (it passes nearly every target). Use the point-to-segment distance
+                    // instead; the certificate is skipped for lasers anyway.
+                    float margin = state.radius + body.sweepRadius + 0.5f;
+                    if (!NearSegment(body, state.position, margin)) return;
+                }
+                else
+                {
+                    // The 3D sweep is a straight chord between this tick's endpoints, so the
+                    // certificate and prefilter use chord cells consistently.
+                    float earlier = ChordCellsFrom(bodyTo, state.position)
+                        - state.radius - body.sweepRadius - 0.5f;
+                    if (earlier < body.schedulingClearance) body.schedulingClearance = earlier;
+                    if (earlier > ownMotion + targetMotion + 0.5f) return;
+                }
+            }
+            TargetView target = TargetView.Of(defender);
+            if (!target.Valid || universe.Projectiles.CollisionRetired(defender)) return;
+            if (!hasState)
+            {
+                float clearance = ChordCellsFrom(bodyTo, defender.pose.direction)
+                    - target.OriginBoundsRadius - body.sweepRadius - 0.5f;
+                if (clearance < body.schedulingClearance) body.schedulingClearance = clearance;
+            }
+            PassedContacts missed = null;
+            passed?.TryGetValue(defender, out missed);
+            SweepContact candidate;
+            if (target.map != null && universe.Generation?.IsGenerating(target.map) == true
+                || !target.TrySweep(body, sourceStructure, missed, out candidate)) return;
+            float distance = candidate.fraction;
+            if (first.defender != null && (distance > nearest
+                || (distance == nearest && defender.objectId >= first.defender.objectId))) return;
+            nearest = distance;
+            first = candidate;
         }
 
         private static bool TryFindTimedFuseContact(UniverseManager universe, List<SpaceObject> objects,
@@ -668,7 +782,7 @@ namespace DeltaV
         {
             contact = default;
             if (!body.timedFuseActive || body.timedFuseRemaining < 0f) return false;
-            Vector2 segment = OrbitSphere.Offset(body.from, body.to);
+            Vector2 segment = OrbitSphere.Offset(body.fromDirection, body.toDirection);
             float length = segment.magnitude;
             if (float.IsNaN(length) || float.IsInfinity(length))
             {
@@ -679,7 +793,7 @@ namespace DeltaV
             Vector2 direction = length > 1e-6f ? segment / length
                 : new Vector2(Mathf.Cos(body.attacker.pose.angle), Mathf.Sin(body.attacker.pose.angle));
             float along = Mathf.Clamp(body.timedFuseRemaining, 0f, length);
-            Vector3 point = OrbitSphere.Move(body.from, direction * along);
+            var point = OrbitSphere.Move(body.fromDirection, direction * along);
             float fraction = Mathf.Lerp(body.sweepStartFraction, 1f,
                 length > 1e-6f ? along / length : 0f);
             bool found = false;
@@ -695,6 +809,8 @@ namespace DeltaV
                 TargetView target = TargetView.Of(defender);
                 if (body.defenderStart?.Invoke(defender, fraction) is SpacePose pose)
                     target = target.AtPose(pose);
+                float normal = TargetNormalOffset(target.pose, point);
+                if (Mathf.Abs(normal) > TargetHalfThickness) continue;
                 if (!target.TryTimedTerrain(point, direction, out RayContact ray,
                     out Vector2 localDirection)) continue;
                 if (props?.hostileTargetsOnly == true && !target.FactionAt(ray.building, ray.cell).HostileTo(body.attacker.faction)) continue;
@@ -708,7 +824,7 @@ namespace DeltaV
                     target = target,
                     defender = defender,
                     ray = ray,
-                    universePoint = point,
+                    universeDirection = point,
                     direction = localDirection,
                     fraction = fraction,
                     remainingLength = Mathf.Max(0f, length - along),
@@ -738,7 +854,8 @@ namespace DeltaV
             internal TargetView target;
             internal SpaceObject defender;
             internal RayContact ray;
-            internal Vector3 universePoint;
+            internal OrbitSphere.Direction universeDirection;
+            internal Vector3 universePoint { get => universeDirection.Vector; set => universeDirection = new OrbitSphere.Direction(value).Normalized; }
             internal Vector2 direction, lineStart, lineEnd;
             internal float remainingLength;
             internal float fraction;
@@ -752,23 +869,29 @@ namespace DeltaV
         {
             contact = default;
             if (passed?.Contains(target.entity) == true) return false;
-            Vector2 from = target.FromUniverse(body.from);
+            float tOrigin = 0f, tSpan = 1f;
+            var sweepFrom = body.fromDirection;
+            var sweepTo = body.toDirection;
+            if (!ClipToTargetPrism(body, target.owner,
+                out tOrigin, out tSpan, out sweepFrom, out sweepTo)) return false;
+            Vector2 from = target.FromUniverse(sweepFrom);
             if (body.defenderStart?.Invoke(target.owner, body.sweepStartFraction) is SpacePose start)
-                from = SpaceTransform.UniverseToShipLocal(start, body.from);
-            Vector2 delta = target.FromUniverse(body.to) - from;
+                from = SpaceTransform.UniverseToShipLocal(start, sweepFrom);
+            Vector2 delta = target.FromUniverse(sweepTo) - from;
             float length = delta.magnitude;
             if (!float.IsFinite(length) || length < 1e-6f) return false;
             Vector2 direction = delta / length;
             if (!TryEntityFootprint(target.entity, from, direction, length, body.sweepRadius, out RayContact ray))
                 return false;
-            float fraction = Mathf.Lerp(body.sweepStartFraction, 1f, Mathf.Clamp01(Vector2.Distance(from, ray.point) / length));
+            float alongLocal = Mathf.Clamp01(Vector2.Distance(from, ray.point) / length);
+            float fraction = Mathf.Lerp(body.sweepStartFraction, 1f, tOrigin + alongLocal * tSpan);
             if (body.defenderStart?.Invoke(target.owner, fraction) is SpacePose impactPose)
                 target = target.AtPose(impactPose);
             contact = new SweepContact
             {
                 target = target,
                 defender = target.owner, ray = ray, direction = direction,
-                universePoint = target.ToUniverse(ray.point),
+                universeDirection = target.ToDirection(ray.point),
                 fraction = fraction,
                 remainingLength = Mathf.Max(0f, length - Vector2.Distance(from, ray.point)),
                 effect = SpaceImpactEffects.Resolve(body.projectileDef, target.entity.def),
@@ -821,10 +944,15 @@ namespace DeltaV
             contact = default;
             Surface surface = SurfaceFor(defender);
             if (!surface.anySolid) return false;
-            Vector2 fromLocal = SpaceTransform.UniverseToMapPoint(defender, defMap, body.from);
+            float tOrigin = 0f, tSpan = 1f;
+            var sweepFrom = body.fromDirection;
+            var sweepTo = body.toDirection;
+            if (!ClipToTargetPrism(body, defender,
+                out tOrigin, out tSpan, out sweepFrom, out sweepTo)) return false;
+            Vector2 fromLocal = SpaceTransform.UniverseToMapPoint(defender, defMap, sweepFrom);
             if (body.defenderStart?.Invoke(defender, body.sweepStartFraction) is SpacePose start)
-                fromLocal = SpaceTransform.ShipLocalOrigin(defMap) + SpaceTransform.UniverseToShipLocal(start, body.from);
-            Vector2 toLocal = SpaceTransform.UniverseToMapPoint(defender, defMap, body.to);
+                fromLocal = SpaceTransform.ShipLocalOrigin(defMap) + SpaceTransform.UniverseToShipLocal(start, sweepFrom);
+            Vector2 toLocal = SpaceTransform.UniverseToMapPoint(defender, defMap, sweepTo);
             Vector2 delta = toLocal - fromLocal;
             float length = delta.magnitude;
             if (!float.IsFinite(length) || length < 1e-6f) return false;
@@ -839,6 +967,7 @@ namespace DeltaV
             var projectileProps = body.projectileDef?.GetCompProperties<CompProperties_SpaceProjectile>();
             RayContact ray = default;
             Vector2 lineStart = default, lineEnd = default;
+            float arcFraction = -1f;
             bool filterShields = sourceStructure || body.fleetRoot.key > 0 || projectileProps?.hostileTargetsOnly == true;
             if (projectileProps?.ignoresShields != true)
             {
@@ -851,7 +980,8 @@ namespace DeltaV
                     sampleLength = lineAlong;
                     ray = new RayContact(linePoint, lineNormal, IntVec3.Invalid, SpaceCellKind.Empty, line.parent, line: line);
                 }
-                if (surface.arcs.Count > 0 && TryFindArcHit(surface, fromLocal, dir, length, out ShieldArc arc, out Vector2 point, out float arcAlong,
+                if (surface.arcs.Count > 0 && TryFindArcHit3D(body, defender, defMap, surface, fromLocal, dir, length,
+                    out ShieldArc arc, out Vector2 point, out float arcAlong, out arcFraction,
                     filterShields ? shield => CompSpaceShield.CanAbsorbGuard(shield.interceptor) && shield.interceptor.Active
                         && !IgnoreShield(shield.building) : null)
                     && arcAlong < sampleLength)
@@ -860,6 +990,7 @@ namespace DeltaV
                     ray = new RayContact(point, (point - arc.center).normalized, IntVec3.Invalid,
                         SpaceCellKind.Empty, arc.building, guard: arc);
                 }
+                else arcFraction = -1f;
             }
 
             Vector2 footprintDirection = dir;
@@ -874,9 +1005,9 @@ namespace DeltaV
             {
                 Vector2 forward = SpaceTransform.Rotate(Vector2.right,
                     ShipOrientation.AngleFromRot4(body.attackerBuilding.Rotation));
-                Vector3 nose = SpaceTransform.ShipLocalToUniverse(body.attacker, forward);
+                var nose = SpaceTransform.ShipLocalDirection(body.attacker.pose, forward);
                 footprintDirection = (SpaceTransform.UniverseToMapPoint(defender, defMap, nose)
-                    - SpaceTransform.UniverseToMapPoint(defender, defMap, body.attacker.pose.position)).normalized;
+                    - SpaceTransform.UniverseToMapPoint(defender, defMap, body.attacker.pose.direction)).normalized;
             }
             float near = Mathf.Max(0f, projection - surface.boundsRadius - body.sweepRadius - SampleStep);
             if (TryFindHullContact(body, defMap, surface, fromLocal, dir, footprintDirection,
@@ -884,7 +1015,15 @@ namespace DeltaV
                 ray = hull;
             if (ray.kind == SpaceCellKind.Empty && ray.line == null && ray.guard == null) return false;
 
-            float fraction = Mathf.Lerp(body.sweepStartFraction, 1f, Mathf.Clamp01(Vector2.Distance(fromLocal, ray.point) / length));
+            float fraction;
+            if (arcFraction >= 0f && ray.guard != null)
+                fraction = Mathf.Lerp(body.sweepStartFraction, 1f, Mathf.Clamp01(arcFraction));
+            else
+            {
+                float alongLocal = length > 1e-6f
+                    ? Mathf.Clamp01(Vector2.Distance(fromLocal, ray.point) / length) : 0f;
+                fraction = Mathf.Lerp(body.sweepStartFraction, 1f, tOrigin + alongLocal * tSpan);
+            }
             var target = TargetView.Of(defender);
             if (body.defenderStart?.Invoke(defender, fraction) is SpacePose impactPose)
                 target = target.AtPose(impactPose);
@@ -893,7 +1032,7 @@ namespace DeltaV
                 target = target,
                 defender = defender,
                 ray = ray,
-                universePoint = target.ToUniverse(target.ToLocal(ray.point)),
+                universeDirection = target.ToDirection(target.ToLocal(ray.point)),
                 direction = dir,
                 lineStart = lineStart,
                 lineEnd = lineEnd,
@@ -908,9 +1047,9 @@ namespace DeltaV
 
         private static void ApplyRedirect(SweptBody body, SpaceObject defender)
         {
-            body.onShieldRedirect?.Invoke(body.from, body.redirectPoint, defender);
-            body.from = OrbitSphere.Move(body.redirectPoint, body.redirectDirection * 0.03f);
-            body.to = OrbitSphere.Move(body.from, body.redirectDirection * body.redirectRemaining);
+            body.onShieldRedirect?.Invoke(body.from, body.redirectPointDirection.Vector, defender);
+            body.fromDirection = OrbitSphere.Move(body.redirectPointDirection, body.redirectDirection * 0.03f);
+            body.toDirection = OrbitSphere.Move(body.fromDirection, body.redirectDirection * body.redirectRemaining);
             body.didRedirect = true;
             body.excludeContainer = null;
         }
@@ -976,7 +1115,7 @@ namespace DeltaV
 
                 // 对称结算（§3.5）：每个参与容器各自解析自己的后效。
                 body.resolvedHit = true;
-                body.resolvedHitUniverse = evt.hitUniverse;
+                body.resolvedHitUniverseDirection = contact.universeDirection;
                 body.resolvedHitDefender = defender;
                 body.resolvedHitLocal = target.ToBackend(p);
                 body.resolvedHitCell = bestCell;
@@ -1021,7 +1160,7 @@ namespace DeltaV
                 DriveSubject struckSubject = struckShip.IsValid ? struckShip.Identity
                     : new DriveSubject(defender.objectId, defMap?.GetComponent<SubstructureOwnership>()?.OwnerAt(bestCell) ?? 0);
                 float remaining = SpaceImpactEffects.ApplyToDefender(evt, effect?.defenderEffect, durabilityScale);
-                body.resolvedHitUniverse = evt.hitUniverse;
+                body.resolvedHitUniverseDirection = contact.universeDirection;
                 PublishVisualContact(body, target, new VisualContact
                 {
                     hullContact = body.hullSource != null, hullDamaged = evt.hullDamaged, hullImpulse = evt.hullImpulse,
@@ -1038,7 +1177,7 @@ namespace DeltaV
                     missileDestroyed = bestThing?.Destroyed == true
                         && bestThing.def.GetCompProperties<CompProperties_SpaceProjectile>()?.guided == true
                 });
-                if (ContinueAfterImpact(body, remaining, evt.hitUniverse))
+                if (ContinueAfterImpact(body, remaining, contact.universeDirection))
                 {
                     // The building and the deck below it share one confirmed contact.
                     if (defenderPart?.kind == ImpactEffectKind.DamageMap && defenderPart.penetrates
@@ -1071,12 +1210,12 @@ namespace DeltaV
                     if (impulse <= 0f)
                     {
                         body.continued = true;
-                        body.continuePoint = hit;
+                        body.continuePointDirection = contact.universeDirection;
                         return;
                     }
                     body.resolvedHit = true;
                     body.resolvedHitShield = true;
-                    body.resolvedHitUniverse = hit;
+                    body.resolvedHitUniverseDirection = contact.universeDirection;
                     body.resolvedHitDefender = defender;
                     body.resolvedHitLocal = target.ToBackend(linePoint);
                     PublishVisualContact(body, target, new VisualContact
@@ -1101,7 +1240,7 @@ namespace DeltaV
                     float beforeSpeed = body.attacker.pose.velocity.magnitude;
                     body.attacker.pose.velocity = SpaceTransform.TransportTangent(outgoingWorld, hit, body.attacker.pose.position);
                     body.redirected = true;
-                    body.redirectPoint = hit;
+                    body.redirectPointDirection = contact.universeDirection;
                     body.redirectDirection = outgoingWorld.sqrMagnitude > 1e-8f ? outgoingWorld.normalized : worldNormal;
                     body.redirectRemaining = beforeSpeed > .0001f ? contact.remainingLength * outgoingWorld.magnitude / beforeSpeed : 0f;
                     return;
@@ -1119,7 +1258,7 @@ namespace DeltaV
                     lineStart = contact.lineStart, lineEnd = contact.lineEnd
                 });
                 body.redirected = true;
-                body.redirectPoint = hit;
+                body.redirectPointDirection = contact.universeDirection;
                 body.redirectDirection = target.DirectionToUniverse(linePoint, outgoing);
                 body.redirectRemaining = contact.remainingLength;
                 return;
@@ -1157,7 +1296,7 @@ namespace DeltaV
                 evt.armorPenetrationScale = body.armorPenetrationScale;
                 evt.mass = body.mass; evt.beamEnergyScale = body.beamEnergyScale;
                 body.resolvedHit = true;
-                body.resolvedHitUniverse = evt.hitUniverse;
+                body.resolvedHitUniverseDirection = contact.universeDirection;
                 body.resolvedHitDefender = defender;
                 body.resolvedHitLocal = target.ToBackend(shieldPoint);
                 body.resolvedHitCell = IntVec3.Invalid;
@@ -1196,7 +1335,7 @@ namespace DeltaV
                 {
                     ApplyAttackerOutcome(body, shieldEffect, defender, evt.hitUniverse, evt.hitDefenderLocal);
                 }
-                else if (!ContinueAfterImpact(body, residual, evt.hitUniverse))
+                else if (!ContinueAfterImpact(body, residual, contact.universeDirection))
                 {
                     ApplyAttackerOutcome(body, shieldEffect, defender, evt.hitUniverse, evt.hitDefenderLocal);
                 }
@@ -1218,12 +1357,12 @@ namespace DeltaV
             body.onVisualContact?.Invoke(contact);
         }
 
-        private static bool ContinueAfterImpact(SweptBody body, float remaining, Vector3 hit)
+        private static bool ContinueAfterImpact(SweptBody body, float remaining, OrbitSphere.Direction hit)
         {
             if (remaining <= 0f) return false;
             body.energyFraction *= remaining;
             body.continued = true;
-            body.continuePoint = hit;
+            body.continuePointDirection = hit;
             return true;
         }
 
@@ -1295,6 +1434,45 @@ namespace DeltaV
                 }
             }
             return hitArc != null;
+        }
+
+        private static bool TryFindArcHit3D(SweptBody body, SpaceObject defender, Map defMap,
+            Surface surface, Vector2 fromLocal, Vector2 dir, float length,
+            out ShieldArc hitArc, out Vector2 hitPoint, out float along, out float fraction,
+            System.Predicate<ShieldArc> include = null)
+        {
+            hitArc = null;
+            hitPoint = default;
+            along = float.MaxValue;
+            fraction = -1f;
+            Vector2 from2 = SpaceTransform.UniverseToMapPoint(defender, defMap, body.fromDirection);
+            Vector2 to2 = SpaceTransform.UniverseToMapPoint(defender, defMap, body.toDirection);
+            float n0 = TargetNormalOffset(defender, body.fromDirection);
+            float n1 = TargetNormalOffset(defender, body.toDirection);
+            float dx = to2.x - from2.x, dy = n1 - n0, dz = to2.y - from2.y;
+            float a = dx * dx + dy * dy + dz * dz;
+            if (a < 1e-10f) return false;
+            float bestT = float.MaxValue;
+            for (int i = 0; i < surface.arcs.Count; i++)
+            {
+                ShieldArc arc = surface.arcs[i];
+                if (include != null ? !include(arc)
+                    : !CompSpaceShield.CanAbsorbGuard(arc.interceptor) || !arc.interceptor.Active) continue;
+                float ox = from2.x - arc.center.x, oy = n0, oz = from2.y - arc.center.y;
+                float halfB = ox * dx + oy * dy + oz * dz;
+                float c = ox * ox + oy * oy + oz * oz - arc.radius * arc.radius;
+                float disc = halfB * halfB - a * c;
+                if (disc < 0f) continue;
+                float t = (-halfB - Mathf.Sqrt(disc)) / a;
+                if (t < -0.001f || t > 1f || t >= bestT) continue;
+                bestT = Mathf.Max(0f, t);
+                hitArc = arc;
+                hitPoint = from2 + new Vector2(dx, dz) * bestT;
+            }
+            if (hitArc == null) return false;
+            along = Mathf.Max(0f, Vector2.Dot(hitPoint - fromLocal, dir));
+            fraction = bestT;
+            return true;
         }
 
         private static bool TryFindLineHit(Surface surface, Vector2 from, Vector2 dir,

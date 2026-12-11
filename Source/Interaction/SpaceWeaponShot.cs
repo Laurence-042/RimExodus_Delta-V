@@ -146,7 +146,7 @@ namespace DeltaV
                 directionWorld, weapon.parent.Faction, weapon.parent, guidanceTarget, spec,
                 traceCannon ? aimPoint : (Vector3?)null,
                 SpaceTransform.WrapAngle(launchMapAngle - desiredMapAngle) * Mathf.Rad2Deg,
-                spread * Mathf.Rad2Deg, weapon))
+                spread * Mathf.Rad2Deg, weapon, muzzleMap))
             {
                 return false;
             }
@@ -284,7 +284,7 @@ namespace DeltaV
                 // Prevalidated mapless pellets have no fallible lease/allocation step.
                 universe.Projectiles.Launch(projectileDef, container, muzzleUniverse,
                     east * tangent.x + north * tangent.y, weapon.parent.Faction, weapon.parent, default, spec,
-                    weapon: weapon);
+                    weapon: weapon, muzzleMap: muzzleMap);
             }
             return true;
         }

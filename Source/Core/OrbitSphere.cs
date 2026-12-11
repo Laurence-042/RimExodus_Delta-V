@@ -51,6 +51,14 @@ namespace DeltaV
             public static Direction operator -(Direction a, Direction b) => new Direction(a.x - b.x, a.y - b.y, a.z - b.z);
             public static Direction operator *(Direction a, double scale) => new Direction(a.x * scale, a.y * scale, a.z * scale);
         }
+        // Relative chord in simulation cells; never subtract float planet-model positions.
+        internal static Direction ChordVector(Direction from, Direction to) =>
+            ChordVectorNormalized(from.Normalized, to.Normalized);
+
+        // Callers may reuse normalized directions within one query, before cell scaling.
+        internal static Direction ChordVectorNormalized(Direction from, Direction to) =>
+            (to - from) * CellsPerRadian;
+
         /// <summary>CellsPerTile 设置项的默认值（星区架构 §8：跨一个 worldtile 约 2 分钟）。</summary>
         public const float DefaultCellsPerTile = 20000f;
 

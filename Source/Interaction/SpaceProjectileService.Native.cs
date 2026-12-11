@@ -460,12 +460,13 @@ namespace DeltaV
             }
             mapDirection.Normalize();
             Vector2 mapPoint = new Vector2(origin.x, origin.z);
-            Vector3 muzzle = SpaceTransform.MapPointToUniverse(source, record.sourceMap, mapPoint);
+            var muzzleDirection = SpaceTransform.MapPointDirection(source, record.sourceMap, mapPoint);
+            Vector3 muzzle = muzzleDirection.Vector;
             Vector2 direction = SpaceTransform.MapDirectionToUniverseTangent(
                 source, record.sourceMap, mapPoint, mapDirection);
             if (direction.sqrMagnitude < 1e-8f) return false;
 
-            var pose = new SpacePose(muzzle, Mathf.Atan2(direction.y, direction.x));
+            var pose = new SpacePose(muzzleDirection, Mathf.Atan2(direction.y, direction.x));
             IntVec3 sourceCell = projectile.Position;
             SpaceObject created = universe.CapturePayload(projectile, pose, record.launcher.Faction,
                 record.sourceMap, sourceCell);
@@ -502,7 +503,7 @@ namespace DeltaV
             flight.spawnedAtTick = Find.TickManager.TicksGame;
             flight.dead = false;
             flight.globeEntry = null;
-            flight.prevPosition = muzzle;
+            flight.prevPositionDirection = muzzleDirection;
             flight.laser = false;
             flight.cruiseSpeed = speed;
             flight.coldLaunchEndsTick = flight.spawnedAtTick;
@@ -543,6 +544,7 @@ namespace DeltaV
             int defenderId = defender?.objectId ?? 0;
             int defenderVersion = defender?.RepresentationVersion ?? 0;
             Map targetMap = defender?.map;
+            var hitDirection = flight.body.resolvedHitUniverseDirection;
             universe.QueueFrameAction(delegate
             {
                 if (!flight.dead || flight.containerId != expectedId) return;
@@ -597,11 +599,11 @@ namespace DeltaV
                         original.pose.position, hitUniverse);
                     Vector2 direction = velocity.sqrMagnitude > 1e-8f
                         ? velocity.normalized : new Vector2(Mathf.Cos(original.pose.angle), Mathf.Sin(original.pose.angle));
-                    Vector3 safe = OrbitSphere.Move(hitUniverse, direction * 0.05f);
-                    original.pose.position = safe;
-                    original.pose.velocity = SpaceTransform.TransportTangent(velocity, hitUniverse, safe);
+                    var safe = OrbitSphere.Move(hitDirection, direction * 0.05f);
+                    original.pose.MoveTo(safe);
+                    original.pose.velocity = SpaceTransform.TransportTangent(velocity, hitUniverse, safe.Vector);
                     original.pose.angle = Mathf.Atan2(direction.y, direction.x);
-                    flight.prevPosition = safe;
+                    flight.prevPositionDirection = safe;
                     flight.launchSweepStart = safe;
                     flight.dead = false;
                     flight.body.dead = false;

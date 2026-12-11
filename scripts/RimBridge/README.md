@@ -7,7 +7,7 @@
 - Windows 交互式桌面、PowerShell 7、RimWorld 1.7、当前 Delta-V／REF 开发版、Harmony 和官方 RimBridgeServer。需要可用图形设备；不要把游戏测试 runner 当作无桌面的 Windows 服务运行。
 - 使用现有官方 GABS 发行版。按 [AI client setup](https://github.com/pardeike/GABS/blob/main/docs/AI_CLIENT_SETUP.md) 配置 `rimworld` 的 DirectPath、游戏工作目录和参数。实际配置包含个人绝对路径／密钥，留在忽略目录，不提交。
 - 专用 userdata 与 TEMP/TMP 放在工作区 `Source/obj/RimBridge/`。测试配置使用已确认的个人配置副本并启用 RimBridgeServer；刷新配置只复制 Config，个人源目录只读，不复制存档、Mod 或游戏安装目录。运行中的会话不刷新配置。
-- 双船场景读取 Delta-V 开发调试设置。当前已验证双方 `Special/MotherShip.xml`、距离 165 格；必须有 Combat 日志来验证真实发射，性能基线另需 Performance 汇总。脚本不悄悄修改日志设置或场景配置；详细诊断日志对耗时的影响须单独报告。
+- 双船场景读取 Delta-V 开发调试设置。当前已验证双方 `Special/MotherShip.xml`、距离 165 格。smoke／单步项使用现有 Combat／Performance 开关；高速项按下方明确的临时日志方案先验证发射、再只保留性能汇总，并记录及恢复原设置。脚本不修改场景配置；详细诊断日志对耗时的影响须单独报告。
 - 原版早期 `Player.log` 允许仍写默认用户目录。`-PlayerLog` 指定实际日志路径，不能把旧文件或其他游戏实例的日志当成本轮数据。
 
 在独立终端启动官方 HTTP 服务（整个测试批次及人工排障期间保持运行）：
@@ -19,6 +19,8 @@
 服务由外部环境保持生命周期，测试脚本不结束它。不要让聊天 STDIO 服务和 CI 服务同时操作同一个游戏；不使用强制接管。HTTP 端点仅绑定本机。配置了 `apiKey` 时，把对应值放入进程环境 `GABS_API_KEY`，脚本使用 Bearer 头且不记录该头。[官方 HTTP 与认证说明](https://github.com/pardeike/GABS/blob/main/docs/ADVANCED_USAGE.md)
 
 ## 命令
+
+本地测试默认直接执行下述脚本。用户引用 `.github/workflows/rimworld-benchmark.yml` 时，按其中相同步骤在当前开发工作树执行，不查询 GitHub、不 dispatch，也不把远端是否注册该工作流作为本地测试的前置条件；只有明确要求远端 CI 时才使用 GitHub Actions。
 
 ```powershell
 # 无游戏检查，不需要 GABS 或游戏进程。
@@ -54,9 +56,17 @@ pwsh -NoProfile -File scripts/RimBridge/check.ps1
 
 人工处理继续用官方 `games_get_attention → 诊断 → games_ack_attention → 被拦截调用`。确认告警不会重新启动游戏，也不是证明错误已修复。[官方恢复流程](https://github.com/pardeike/GABS/blob/main/docs/INTEGRATION.md#attention-aware-bridges)
 
+已确认的其他 Mod 神祇文本生成问题（包括 `DeityTypeMakerCorunan` 的 `r_deityType/memeConcept` 及同调用链英文回退错误）不应阻塞 Delta-V 性能测试。脚本未自动识别时，核对完整日志仅含这类错误且游戏已 playable、无 long event 后，经官方 attention 确认继续当前实例；不重启游戏，也不将其他错误一并放行。
+
 默认启动预算 300 秒，首个测试含原版开局等待，单项测试 330 秒，成功批次退出预算 30 秒。`StartupSeconds/TestSeconds/ExitSeconds` 可明确配置；耗尽时记录现场，不自动加时或关游戏。工具自身的有限等待保留，不额外设置进程寿命定时器。
 
 ## 测试覆盖与指标边界
+
+高速吞吐使用 `-Tests throughput-15,throughput-60,throughput-180`：官方 `play_for` 让正常 TickManager 按 Ultrafast 运行 15/60/180 秒后暂停，`forceRequestedSpeed=true` 抑制强制普通速度，启用 UltraSpeedBoost。15 秒先确认真实 tick 增量、时间及 tick/frame；后两项预热 600 tick 后重建场景。结果保留完整工具返回、请求速度、调用墙钟时间与实际 tick/调用秒（包含通信开销）；精确运行 TPS 优先使用工具内部运行时长计算并与 Performance 窗口核对。
+
+1.7 boost 名义倍率 20000，不再受 60 TPS 或单帧单 tick 限制，但保留原版每帧约 45.45 ms tick 时间预算及完整绘制/帧末流程；不是删除所有引擎限制。固定实时时长的推进量不同，必须结合实际 tick、交火活跃期、发射和碰撞统计比较，未固定种子不能称严格同输入 A/B。旧 baseline 项仍只用于单步观测，其 3600 tick 用时不能作为最大吞吐结论。
+
+详细战斗日志会触发原版消息上限，停止后日志开销也变化，10 秒分段也不足以避免。高速项目先在正式场景用 2 秒高速和 Combat 日志确认双方发射，记录 fireVerification；然后通过官方模组设置工具临时只开 Performance、关闭其余 log* 布尔项，Clear 一次内存日志计数，再连续运行请求时长。Player.log 不清空，测量中途不暂停。设置更新始终 write=false，成功/失败都在 finally 恢复原开关。正式阶段的发射总数读取 Performance.shots，不声称拥有逐舰逐发日志；计时前双方证据不能证明整场始终双方交火。`throughput-180` 建议传 `-TestSeconds 900` 容纳准备与采集；实际 TPS 用工具 advancedTicks/elapsedMs，不含预热、验证和采集等待。出现日志上限的样本不能作干净对照。
 
 | 测试 | 工作量 | 结果解释 |
 | --- | --- | --- |

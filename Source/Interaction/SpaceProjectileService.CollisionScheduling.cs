@@ -13,7 +13,7 @@ namespace DeltaV
         {
             internal SpaceObject owner;
             internal int representation;
-            internal Vector3 position;
+            internal OrbitSphere.Direction position;
             internal float radius;
             internal Faction faction;
             internal bool activeCollider;
@@ -23,10 +23,16 @@ namespace DeltaV
         private readonly Dictionary<int, CollisionTargetState> collisionTargets =
             new Dictionary<int, CollisionTargetState>();
         private readonly List<int> staleCollisionTargets = new List<int>();
+        private readonly List<SpaceCollision.SchedulingTarget> schedulingTargets =
+            new List<SpaceCollision.SchedulingTarget>();
         private readonly SchedulingBuckets collisionBuckets = new SchedulingBuckets();
         private int collisionTargetEpoch = 1;
         private int collisionTargetScan;
         private float collisionTargetMotionThisTick;
+
+        internal IReadOnlyList<SpaceCollision.SchedulingTarget> SchedulingTargets => schedulingTargets;
+        internal float SchedulingTargetMotion => collisionTargetMotionThisTick;
+        internal SchedulingBuckets SchedulingBuckets => collisionBuckets;
 
         /// <summary>
         /// One shared O(targets) snapshot per collision round. Existing certificates only
@@ -35,7 +41,6 @@ namespace DeltaV
         /// </summary>
         private int RefreshCollisionSchedulingTargets(out bool targetSetChanged)
         {
-            collisionBuckets.Begin();
             collisionTargetScan++;
             if (collisionTargetScan == int.MaxValue)
             {
@@ -45,6 +50,7 @@ namespace DeltaV
 
             targetSetChanged = false;
             collisionTargetMotionThisTick = 0f;
+            schedulingTargets.Clear();
             int count = 0;
             foreach (SpaceObject obj in universe.objects)
             {
@@ -52,7 +58,6 @@ namespace DeltaV
                     || !SpaceCollision.TryGetSchedulingBounds(obj, out float radius)) continue;
                 count++;
                 bool active = obj.IsActiveCollider;
-                collisionBuckets.Add(obj, active);
                 if (!collisionTargets.TryGetValue(obj.objectId, out CollisionTargetState state)
                     || state.owner != obj || state.representation != obj.RepresentationVersion
                     || state.faction != obj.faction || state.activeCollider != active)
@@ -66,18 +71,20 @@ namespace DeltaV
                 }
                 else
                 {
-                    float spend = OrbitSphere.ArcCells(state.position, obj.pose.position)
+                    float spend = SpaceCollision.ChordCells(state.position, obj.pose.direction)
                         + Mathf.Max(0f, radius - state.radius);
                     if (spend > collisionTargetMotionThisTick) collisionTargetMotionThisTick = spend;
                 }
 
                 state.owner = obj;
                 state.representation = obj.RepresentationVersion;
-                state.position = obj.pose.position;
+                state.position = obj.pose.direction;
                 state.radius = radius;
                 state.faction = obj.faction;
                 state.activeCollider = active;
                 state.seen = collisionTargetScan;
+                schedulingTargets.Add(new SpaceCollision.SchedulingTarget(
+                    obj, state.position, radius, state.faction, active, state.representation));
             }
 
             staleCollisionTargets.Clear();
@@ -91,6 +98,7 @@ namespace DeltaV
                 collisionTargetEpoch++;
                 if (collisionTargetEpoch == 0) collisionTargetEpoch = 1;
             }
+            collisionBuckets.Build(schedulingTargets);
             return count;
         }
 
@@ -107,7 +115,7 @@ namespace DeltaV
                 return true;
             }
 
-            float ownMotion = OrbitSphere.ArcCells(projectile.body.from, projectile.body.to);
+            float ownMotion = SpaceCollision.ChordCells(projectile.body.fromDirection, projectile.body.toDirection);
             projectile.collisionClearance -= ownMotion + collisionTargetMotionThisTick;
             return !(projectile.collisionClearance > CollisionSafetyEpsilon);
         }
@@ -134,9 +142,10 @@ namespace DeltaV
 
         private void ResetCollisionScheduling()
         {
-            collisionBuckets.Reset();
             collisionTargets.Clear();
             staleCollisionTargets.Clear();
+            schedulingTargets.Clear();
+            collisionBuckets.Reset();
             collisionTargetEpoch = 1;
             collisionTargetScan = 0;
             collisionTargetMotionThisTick = 0f;

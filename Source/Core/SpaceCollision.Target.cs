@@ -116,7 +116,9 @@ namespace DeltaV
                 ? SpaceTransform.MapToShipLocal(map, backendPoint) : backendPoint;
             internal Vector2 ToBackend(Vector2 localPoint) => map != null
                 ? SpaceTransform.ShipLocalToMap(map, localPoint) : localPoint;
-            internal Vector3 ToUniverse(Vector2 localPoint) => SpaceTransform.ShipLocalToUniverse(pose, localPoint);
+            internal Vector3 ToUniverse(Vector2 localPoint) => ToDirection(localPoint).Vector;
+            internal OrbitSphere.Direction ToDirection(Vector2 localPoint) => SpaceTransform.ShipLocalDirection(pose, localPoint);
+            internal Vector2 FromUniverse(OrbitSphere.Direction point) => SpaceTransform.UniverseToShipLocal(pose, point);
             internal Vector3 BackendToUniverse(Vector2 point) => ToUniverse(ToLocal(point));
             internal Vector2 UniverseToBackend(Vector3 point) => ToBackend(FromUniverse(point));
             internal Vector2 FromUniverse(Vector3 point) => SpaceTransform.UniverseToShipLocal(pose, point);
@@ -195,7 +197,7 @@ namespace DeltaV
                 return kind != SpaceCellKind.Empty;
             }
 
-            internal bool TryTimedTerrain(Vector3 universePoint, Vector2 universeDirection,
+            internal bool TryTimedTerrain(OrbitSphere.Direction universePoint, Vector2 universeDirection,
                 out RayContact contact, out Vector2 localDirection)
             {
                 contact = default;
@@ -216,7 +218,7 @@ namespace DeltaV
                     if (things[i] is not Pawn pawn || pawn.Destroyed || !pawn.Spawned || pawn.Dead) continue;
                     if (occupant == null || pawn.thingIDNumber < occupant.thingIDNumber) occupant = pawn;
                 }
-                localDirection = DirectionFromUniverse(universePoint, universeDirection);
+                localDirection = DirectionFromUniverse(universePoint.Vector, universeDirection);
                 if (localDirection.sqrMagnitude < 1e-8f) localDirection = Vector2.up;
                 localDirection.Normalize();
                 contact = new RayContact(local, -localDirection, cell,

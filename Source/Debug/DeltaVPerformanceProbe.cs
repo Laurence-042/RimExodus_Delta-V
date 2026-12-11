@@ -136,6 +136,7 @@ namespace DeltaV
                 foreach (var stage in stages)
                 {
                     int index = (int)stage;
+                    if (callsByStage[index] == 0) continue;
                     sb.Append(' ').Append(stage).Append('=');
                     AppendMs(sb, elapsedByStage[index]).Append('/').Append(callsByStage[index]);
                 }
@@ -595,17 +596,17 @@ namespace DeltaV
                 .Append(" pdScatterTicks=").Append(pointDefenseScatterTicks)
                 .Append(" structureChanges=").Append(firstStructureVersion < 0 ? 0
                     : lastStructureVersion - firstStructureVersion);
-            AppendStage(sb, PerformanceStage.Update, "update", frames);
-            AppendStage(sb, PerformanceStage.Grid, "grid", frames);
-            AppendStage(sb, PerformanceStage.Exhaust, "exhaust", frames);
-            AppendStage(sb, PerformanceStage.Shells, "shells", frames);
-            AppendStage(sb, PerformanceStage.Foreground, "foreground", frames);
+            AppendStage(sb, PerformanceStage.Update, "update", frames, "frame");
+            AppendStage(sb, PerformanceStage.Grid, "grid", frames, "frame");
+            AppendStage(sb, PerformanceStage.Exhaust, "exhaust", frames, "frame");
+            AppendStage(sb, PerformanceStage.Shells, "shells", frames, "frame");
+            AppendStage(sb, PerformanceStage.Foreground, "foreground", frames, "frame");
             AppendStage(sb, PerformanceStage.Tick, "tick", ticks);
             AppendStage(sb, PerformanceStage.Npc, "npc", ticks);
             AppendStage(sb, PerformanceStage.SoftDock, "softDock", ticks);
             AppendStage(sb, PerformanceStage.Projectiles, "projectiles", ticks);
             AppendStage(sb, PerformanceStage.Autopilot, "autopilot", ticks);
-            AppendStage(sb, PerformanceStage.AutopilotSolve, "mpcSolve", autopilotSolves);
+            AppendStage(sb, PerformanceStage.AutopilotSolve, "mpcSolve", autopilotSolves, "solve");
             AppendStage(sb, PerformanceStage.Weapons, "weapons", ticks);
             AppendStage(sb, PerformanceStage.Controls, "controls", ticks);
             AppendStage(sb, PerformanceStage.ControlSelection, "controlSelection", ticks);
@@ -634,14 +635,12 @@ namespace DeltaV
             for (int i = 1; i < rejected.Length; i++)
                 if (rejected[i] > 0) sb.Append((WeaponReject)i).Append(':').Append(rejected[i]).Append(',');
             // Mixed frame/tick callers use per-call timing here, with count and total to preserve attribution.
-            sb.Append(" detail[avgUs/maxUs/calls/totalMs; nested,do-not-sum]:");
+            sb.Append(" detail[nested,do-not-sum]:");
             for (int i = (int)PerformanceStage.AimInput; i < (int)PerformanceStage.Count; i++)
             {
-                double ms = totals[i] * (1000.0 / Stopwatch.Frequency);
-                sb.Append(' ').Append((PerformanceStage)i).Append('=')
-                    .Append((ms * 1000 / Mathf.Max(1, calls[i])).ToString("F1")).Append('/')
-                    .Append((peaks[i] * (1000000.0 / Stopwatch.Frequency)).ToString("F1")).Append('/')
-                    .Append(calls[i]).Append('/').Append(ms.ToString("F2"));
+                // Already reported above with a per-tick denominator.
+                if ((PerformanceStage)i == PerformanceStage.CollisionSchedule) continue;
+                AppendStage(sb, (PerformanceStage)i, ((PerformanceStage)i).ToString(), calls[i], "call");
             }
             sb.Append(" hullPairs=").Append(hullPairs).Append(" hullRequests=").Append(hullRequests)
                 .Append(" hullImpulses=").Append(hullImpulses).Append(" hullCrushBatches=").Append(hullCrushBatches)
@@ -661,13 +660,19 @@ namespace DeltaV
             windowStart = now;
         }
 
-        private void AppendStage(StringBuilder sb, PerformanceStage stage, string name, int divisor)
+        private void AppendStage(StringBuilder sb, PerformanceStage stage, string name, int divisor, string unit = "tick")
         {
             int index = (int)stage;
+            if (calls[index] == 0) return;
             double scale = 1000.0 / Stopwatch.Frequency;
-            sb.Append(' ').Append(name).Append('=')
-                .Append((totals[index] * scale / Mathf.Max(1, divisor)).ToString("F2"))
-                .Append('/').Append((peaks[index] * scale).ToString("F2")).Append("ms");
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            double ms = totals[index] * scale;
+            sb.Append(' ').Append(name).Append("={unit=").Append(unit)
+                .Append(" avgMs=").Append(divisor > 0 ? (ms / divisor).ToString("F3", culture) : "n/a")
+                .Append(" callAvgUs=").Append((ms * 1000 / calls[index]).ToString("F3", culture))
+                .Append(" callMaxUs=").Append((peaks[index] * scale * 1000).ToString("F3", culture))
+                .Append(" calls=").Append(calls[index]);
+            AppendMs(sb.Append(" totalMs="), totals[index]).Append('}');
         }
 
         private void Reset()

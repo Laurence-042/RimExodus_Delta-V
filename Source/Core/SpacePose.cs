@@ -98,10 +98,12 @@ namespace DeltaV
             RotateHeading(spin * seconds);
         }
 
-        public SpacePose(Vector3 position, float angle)
+        public SpacePose(Vector3 position, float angle) : this(new OrbitSphere.Direction(position), angle) { }
+
+        internal SpacePose(OrbitSphere.Direction position, float angle)
         {
             this = default;
-            direction = new OrbitSphere.Direction(position).Normalized;
+            direction = position.Normalized;
             this.angle = angle;
             velocity = Vector2.zero;
             angularVelocity = 0f;

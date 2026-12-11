@@ -1,10 +1,13 @@
 name: RimWorld bridge benchmarks
 
+# 本地性能测试默认直接执行下方的 scripts/RimBridge/check.ps1 和 run.ps1。
+# 引用本文件不表示请求 GitHub dispatch；只有明确要求远端 CI 时才调用 GitHub。
+
 on:
   workflow_dispatch:
     inputs:
       tests:
-        description: 'Comma-separated: smoke,baseline-3600,baseline-10800'
+        description: 'Comma-separated: smoke,baseline-3600,baseline-10800,throughput-15,throughput-60,throughput-180'
         required: true
         default: smoke
         type: string
