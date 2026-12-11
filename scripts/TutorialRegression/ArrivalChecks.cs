@@ -19,6 +19,7 @@ internal static partial class Program
             var map = Raw<Map>(); map.info = new MapInfo { Size = new IntVec3(70, 1, 80) };
             Set(game, "maps", new List<Map> { map });
             map.cellIndices = new CellIndices(map); map.thingGrid = new ThingGrid(map);
+            map.terrainGrid = new TerrainGrid(map);
             map.edificeGrid = new EdificeGrid(map); map.roofGrid = new RoofGrid(map);
             map.floodFiller = new FloodFiller(map);
             var buildings = new List<Building>();

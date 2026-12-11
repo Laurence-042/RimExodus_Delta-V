@@ -26,7 +26,7 @@ namespace DeltaV
                 throw new InvalidOperationException("Tutorial station generator is only valid for the tutorial new-game scenario.");
             var universe = Current.Game.GetComponent<UniverseManager>();
             if (universe.tutorialRun != null) throw new InvalidOperationException("Tutorial station was already initialized.");
-            MapPrefabDocument prefab = MapPrefab.LoadRelative("Tutorial/ArrivalStation.xml");
+            MapPrefabDocument prefab = MapPrefab.LoadRelative("Tutorial/ArrivalWithTrainingShip.xml");
             if (prefab.thingEntries.Count(e => e.def.defName == "Ship_CryptosleepCasket") < Find.GameInitData.startingAndOptionalPawns.Count + universe.Tutorial.UnselectedCrew.Count)
                 throw new InvalidOperationException("Tutorial station does not have enough cryptosleep caskets for the selected colonists.");
             if (OrbitalPoiRegistry.EnsureForMap(universe, map)?.map != map)
@@ -36,10 +36,9 @@ namespace DeltaV
             if (things.Count != prefab.thingEntries.Count)
                 throw new InvalidOperationException("Tutorial prefab was only partially spawned; check the preceding prefab errors.");
             var caskets = BindArrivalCaskets(things);
-            foreach (var cell in things.SelectMany(t => t.OccupiedRect()).Distinct())
+            foreach (var cell in things.Where(t => !SubstructureOwnership.HasFoundation(map, t.Position))
+                .SelectMany(t => t.OccupiedRect()).Distinct())
                 map.areaManager.Home[cell] = true;
-            foreach (var cell in map.AllCells)
-                if (SubstructureOwnership.HasFoundation(map, cell)) map.areaManager.Home[cell] = true;
 
             Faction mentors = FactionGenerator.NewGeneratedFaction(new FactionGeneratorParms(
                 DefDatabase<FactionDef>.GetNamed("DeltaV_OrbitalPioneers"), hidden: true));
@@ -50,9 +49,9 @@ namespace DeltaV
             mentors.Name = "DeltaV_Tutorial_Mentors".Translate();
             universe.tutorialRun = new TutorialRunState
             {
-                station = map, caskets = caskets, mentors = mentors,
-                berthDoor = things.OfType<Building_Door>().OrderByDescending(d => d.Position.x).First()
+                station = map, caskets = caskets, mentors = mentors
             };
+            universe.Tutorial.BindTrainingBerth(things);
             MapGenerator.PlayerStartSpot = caskets[0].InteractionCell;
             MapGenerator.rootsToUnfog.AddRange(caskets.Select(c => c.InteractionCell));
         }
@@ -60,9 +59,10 @@ namespace DeltaV
         internal static System.Collections.Generic.List<Building_CryptosleepCasket> BindArrivalCaskets(
             System.Collections.Generic.List<Thing> things)
         {
-            // The sole oxygen pump identifies the aid compartment from the placed prefab.
+            // The wreck's pump is on orbital terrain; the trainer's pumps are on foundations.
             // Only its captain wakes; the other crew stay in their original ship caskets.
-            Room cargo = things.Single(t => t.def.defName == "OxygenPump").GetRoom();
+            Room cargo = things.Single(t => t.def.defName == "OxygenPump"
+                && !SubstructureOwnership.HasFoundation(t.Map, t.Position)).GetRoom();
             if (cargo == null || cargo.ExposedToSpace || cargo.UsesOutdoorTemperature || cargo.OpenRoofCount != 0)
                 throw new InvalidOperationException("Tutorial cargo aid compartment is not sealed and roofed.");
             var caskets = things.OfType<Building_CryptosleepCasket>().ToList();

@@ -641,6 +641,12 @@ namespace DeltaV
                 stripCells[i++] = cell;
             }
 
+            // Fog belongs to the source map; reveal the departing domain before
+            // removing its fog blockers. Use source cells, not rotated Gravship bounds.
+            if (includeTerrain)
+                foreach (IntVec3 cell in stripCells)
+                    if (map.fogGrid.IsFogged(cell)) map.fogGrid.Unfog(cell);
+
             // 移除清单内容（与原版同序：先全体 PreSwapMap，再 DeSpawn）。
             List<Thing> things = gravship.Things.ToList();
             things.SortByDescending(GravshipUtility.ThingSpawnPriority);

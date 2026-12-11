@@ -92,6 +92,16 @@ Boarding test platform (pending playtest): an uncrewed orbital relay is availabl
 
 #### 用户反馈解决 / User feedback resolved
 
+本次反馈：「Tutorial training berth failed」；「生成挂了」。
+
+- 教程改用残骸＋教练机、船厂＋原型机两份组合 prefab，保留四份独立资源；修复初始泊位生成失败及组合通道缺少耐久字段导致的开局中断。
+  The tutorial now uses combined wreck/trainer and shipyard/prototype prefabs while retaining all four standalone resources. Fixed initial berth generation failures and new-game generation interrupted by missing passage health fields.
+
+本次反馈：「有fog的飞船起飞后留下一片fog」。
+
+- 飞船搬离前清除搬走区域的源图迷雾，避免原处留下迷雾块。
+  The departing area is revealed on the source map before the ship is removed, preventing leftover fog patches.
+
 本次反馈：「会报有基架上有玩家归属建筑但没有驾驶台的持续警告」。
 - 同一飞船各地图层共享船体归属和主驾驶台，维护舱口不再误报缺少驾驶台；真正没有主驾驶台的结构仍会警告。附加层归属随主图更新，仅主图允许玩家改划。
   Ship layers now share vessel ownership and a primary console, removing false missing-console warnings from maintenance hatches while preserving warnings for structures without a primary console. Additional layers follow primary-map ownership; only the primary map allows ownership editing.

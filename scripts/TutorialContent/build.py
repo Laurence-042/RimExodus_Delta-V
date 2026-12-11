@@ -20,6 +20,7 @@ import arrival_layout
 import sector_layout
 import module_layout
 import module_assemblies
+import berthed_layout
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -568,13 +569,16 @@ def build(data, name="ArrivalStation", *, layout_override=None, output=None, eva
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--data', type=Path, default=Path('D:/SteamLibrary/steamapps/common/RimWorld/Data'))
-    parser.add_argument('--only', nargs='+', choices=['ArrivalStation','TrainingShip','Salvage','Shipyard','PrototypeShip','WeaponRange','ShieldTarget', *sector_layout.NAMES, 'Modules', *module_layout.MODULES, *module_assemblies.NAMES])
+    parser.add_argument('--only', nargs='+', choices=['ArrivalStation','TrainingShip','Salvage','Shipyard','PrototypeShip','WeaponRange','ShieldTarget', *berthed_layout.SCENES, *sector_layout.NAMES, 'Modules', *module_layout.MODULES, *module_assemblies.NAMES])
     args = parser.parse_args()
-    names = args.only or ('ArrivalStation','TrainingShip','Salvage','Shipyard','PrototypeShip','WeaponRange','ShieldTarget')
+    names = args.only or ('ArrivalStation','TrainingShip','Salvage','Shipyard','PrototypeShip','WeaponRange','ShieldTarget', *berthed_layout.SCENES)
     if 'WeaponRange' in names:
         combat_range_layout.write_weapon_defs(ROOT / '1.6/Defs')
     for name in dict.fromkeys(name for selection in names
                               for name in (module_layout.MODULES if selection == 'Modules' else (selection,))):
-        build(args.data, name)
+        if name in berthed_layout.SCENES:
+            berthed_layout.build(args.data, name, ROOT, HERE, read_defs, authoring_geometry, validate_identities)
+        else:
+            build(args.data, name)
     if 'Modules' in names:
         module_layout.preview_joins(ROOT / 'Source/obj/TutorialContent')

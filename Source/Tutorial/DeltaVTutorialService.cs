@@ -55,7 +55,7 @@ namespace DeltaV
             if (Run == null || resumeQueued) return;
             var expected = Run;
             resumeQueued = true;
-            universe.QueueFrameAction(() =>
+            void Continue()
             {
                 resumeQueued = false;
                 if (Current.Game?.GetComponent<UniverseManager>() != universe || Run != expected || !Active) return;
@@ -63,7 +63,8 @@ namespace DeltaV
                 if (Run.stage != TutorialStage.AwaitingWake) return;
                 if (Run.station == null || Run.station.Disposed || Run.caskets == null || Run.colonists == null)
                 { Fail("DeltaV_Tutorial_MissingArrival"); return; }
-                if (Run.trainingConsole == null) { CreateTrainingBerth(); return; }
+                if (Run.trainingConsole?.Spawned != true)
+                { Fail("DeltaV_Tutorial_BerthUnavailable"); return; }
                 if (!BerthConnected(Run.trainingPort, Run.berthDoor))
                 { Fail("DeltaV_Tutorial_BerthUnavailable"); return; }
                 // The arrival owns these exact pawns. Never create replacement colonists on reload.
@@ -74,7 +75,9 @@ namespace DeltaV
                 Run.caskets.Clear();
                 Run.stage = TutorialStage.Welcome;
                 ShowBriefing();
-            });
+            }
+            if (Run.stage == TutorialStage.PreparingFlight) universe.QueueMapTransition(Continue);
+            else universe.QueueFrameAction(Continue);
         }
 
         internal string Description => Run == null ? null : ("DeltaV_Tutorial_Stage_" + Run.stage).Translate();

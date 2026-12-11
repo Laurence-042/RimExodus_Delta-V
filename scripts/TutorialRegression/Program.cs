@@ -227,6 +227,8 @@ internal static partial class Program
                     Add("public-facilities", () => PublicFacilities(game, harmony), true, universe: true);
                     Add("comms", () => Comms(game, harmony), true, universe: true);
                     Add("berths", () => Berths(prefabRoot), true);
+                    Add("berthed-scenes", () => BerthedScenes(game, harmony, prefabRoot), true, universe: true);
+                    Add("departure-fog", () => DepartureFogChecks(game));
                     Add("course-clearance", () => CourseClearance(game));
                     Add("paths", () => Paths());
                     Add("catalog", () => CatalogPaths());
@@ -831,14 +833,7 @@ internal static partial class Program
             var home = new MapSpaceObject(1001, homeMap, new SpacePose(Vector3.forward, angle))
                 { baseTag = SpaceObjectTag.Container | SpaceObjectTag.GravityRegion };
             var map = Raw<Map>(); map.info = new MapInfo { Size = new IntVec3(69, 1, 45) };
-            var shipPort = new IntVec3(12, 0, 30);
-            var berth = DeltaVTutorialService.BerthPortCell(new IntVec3(edge - 14, 0, 68), Rot4.East);
-            var staged = new MapSpaceObject(1003, map, DeltaVTutorialService.CourseBerthPose(home, map, shipPort, berth));
-            Vector3 stagedPort = SpaceTransform.MapPointToUniverse(staged, map, new Vector2(shipPort.x + .5f, shipPort.z + .5f));
-            Vector3 destination = SpaceTransform.MapPointToUniverse(home, homeMap, new Vector2(berth.x + .5f, berth.z + .5f));
-            Check(OrbitSphere.ArcCells(stagedPort, destination) < .01f
-                && Mathf.Abs(SpaceTransform.WrapAngle(staged.pose.angle - home.pose.angle)) < .001f,
-                "tutorial ship spawns aligned with the hard-dock berth before the transfer");
+            // Initial berths now belong to a single prefab; no independent universe pose exists.
             var frame = new MapSpaceObject(1002, map, home.pose);
             var area = CellRect.WholeMap(map).ExpandedBy(clearance);
             Check(OrbitalWorkService.IntersectsGravity(frame, CellRect.WholeMap(map), home), "coincident course intersects its tagged home map");

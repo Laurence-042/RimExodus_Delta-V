@@ -1,5 +1,7 @@
 # 开发脚本索引
 
+`TutorialRegression/run.ps1 -Version 1.7 -HarmonyPath <Lib.Harmony net10.0 DLL> -Case berthed-scenes`：经真实文档读取入口检查两份完整组合 prefab，保留缺失通道耐久字段的反例，并检查独立基架域、身份引用、原版占地、真实批量 Scribe、重复导入 ID、通道四向重映射及课程生成队列。原 `berths` 保留独立组件几何保障。`-Case departure-fog` 调用真实剥离入口与 FogGrid，验证实体移除前的源图清雾、四向格集和不搬地形的分支。队列测试隔离实际建图，通道测试隔离完整 SpawnSetup，清雾测试停在实体移除前；这些离线检查不替代完整游戏流程验收。
+
 1.7 游戏集成验证使用 [官方 GABS MCP 测试与 CI 配置](RimBridge/README.md)。同一批次复用一个游戏实例，测试项不关游戏，外层仅在整批成功后关闭自己启动的实例；异常保留现场。无游戏检查为 `pwsh -NoProfile -File scripts/RimBridge/check.ps1`。自建宿主与测试 Mod 已删除；实际交火和性能覆盖见 [CombatRuntimeResults.md](RigidGeometryExperiment/CombatRuntimeResults.md)。
 
 [Codex 对话导出工具](../tools/export_codex_thread.py) 从本机活动或归档缓存读取指定聊天，按从旧到新的顺序输出完整问答。每轮保留用户原文、Agent 的可见进度和最终答复，跳过中断和进行中的轮次。`-n` 或 `--turns` 指定最近几轮，取正整数，默认为 6。可用轮数不足时全部输出。默认在终端显示 Markdown，`-o` 或 `--output` 可指定 UTF-8 输出文件。输入支持聊天链接和 UUID；缓存目录取自 `--codex-home`、`CODEX_HOME` 或用户目录下的 `.codex`（按优先级排列）。

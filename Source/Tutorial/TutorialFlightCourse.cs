@@ -124,80 +124,82 @@ namespace DeltaV
             if (Mathf.Abs(command.torque) > .1f && command.torque * torque > .01f) run.turnTicks = Math.Min(FlightTicks, run.turnTicks + 1);
         }
 
-        private void CreateTrainingBerth()
+        internal void BindTrainingBerth(List<Thing> things)
         {
-            try
+            Run.trainingConsole = things.Single(t => t.TryGetComp<CompDeltaVPilotConsole>() != null);
+            var console = Run.trainingConsole.TryGetComp<CompDeltaVPilotConsole>();
+            console.isPublicFacility = true;
+            Run.trainingShipId = console.shipId;
+            var ship = ShipRegistry.ShipOf(Run.trainingConsole);
+            BindSceneShip(things, ship, Run.mentors, "DeltaV_Tutorial_TrainingShip");
+            var trainThings = things.Where(t => ship.HullCells.Contains(t.Position)).ToList();
+            Run.trainingPort = trainThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.West);
+            Run.berthDoor = things.OfType<Building_Door>().Single(d =>
+                d.Position == Run.trainingPort.Position + Rot4.West.FacingCell * (BerthGap + 1));
+            Run.cargoShelf = trainThings.OfType<Building_Storage>().Single();
+            Run.cargoShelf.label = "DeltaV_Tutorial_CargoShelf".Translate();
+            ConfigureCargo(Run.cargoShelf, StoragePriority.Critical);
+            Run.comms = trainThings.OfType<Building_CommsConsole>().Single();
+            if (!BerthConnected(Run.trainingPort, Run.berthDoor))
+                throw new InvalidOperationException("Tutorial prefab has no usable training berth.");
+        }
+
+        private void BindSceneShip(List<Thing> things, ShipBase ship, Faction faction, string label)
+        {
+            if (!ship.IsValid) throw new InvalidOperationException("Tutorial prefab has no independent ship: " + label);
+            var cells = ship.HullCells;
+            foreach (Thing thing in things)
             {
-                var training = MapPrefab.LoadRelative("Tutorial/TrainingShip.xml");
-                if (Run.berthDoor?.Spawned != true || Run.berthDoor.Map != Run.station)
-                    throw new InvalidOperationException("Tutorial boarding berth is missing.");
-                Map trainingMap = CreateBerthedCourseMap(training, Run.berthDoor, out var trainingBerth);
-                var trainThings = SpawnCoursePrefab(training, trainingMap, CoursePrefabOrigin, "DeltaV_Tutorial_TrainingShip", Run.mentors);
-                Run.trainingConsole = trainThings.Single(t => t.TryGetComp<CompDeltaVPilotConsole>() != null);
-                Run.trainingConsole.TryGetComp<CompDeltaVPilotConsole>().isPublicFacility = true;
-                Run.trainingShipId = Run.trainingConsole.TryGetComp<CompDeltaVPilotConsole>().shipId;
-                universe.Controls.ReconcileOwner(Run.trainingShipId);
-                Run.trainingPort = trainThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.West);
-                Run.cargoShelf = trainThings.OfType<Building_Storage>().Single();
-                Run.cargoShelf.label = "DeltaV_Tutorial_CargoShelf".Translate();
-                ConfigureCargo(Run.cargoShelf, StoragePriority.Critical);
-                HardDockForCourse(Run.trainingPort, Run.berthDoor, trainingBerth);
-                Run.comms = trainThings.OfType<Building_CommsConsole>().Single();
-                // Ordinary docking completion runs first; wake only after the berth is usable.
-                Resume();
+                bool aboard = cells.Contains(thing.Position)
+                    || thing is Building_DockingChannel channel && channel.port != null && cells.Contains(channel.port.Position);
+                if (aboard && thing.def.CanHaveFaction) thing.SetFaction(faction);
             }
-            catch (Exception ex)
-            {
-                Log.Error("[DeltaV] Tutorial training berth failed: " + ex);
-                Fail("DeltaV_Tutorial_FlightSetupFailed");
-            }
+            foreach (IntVec3 cell in cells) ship.Map.areaManager.Home[cell] = faction == Faction.OfPlayer;
+            universe.NoteStructureName(ship.Identity.key, label.Translate());
+            universe.Controls.ReconcileOwner(ship.Identity.key);
         }
 
         private void CreateFlightCourse()
         {
             if (!Active || Run.stage != TutorialStage.PreparingFlight) return;
+            universe.MapTransitions.RequireActive(nameof(CreateFlightCourse));
             try
             {
                 // Resolve every required document before mutating the player's station.
                 var salvage = MapPrefab.LoadRelative("Tutorial/Salvage.xml");
-                var yard = MapPrefab.LoadRelative("Tutorial/Shipyard.xml");
-                var gift = MapPrefab.LoadRelative("Tutorial/PrototypeShip.xml");
+                var yard = MapPrefab.LoadRelative("Tutorial/ShipyardWithPrototypeShip.xml");
                 SpaceObject station = universe.FrameOf(Run.station);
                 Map salvageMap = CreateRemoteCourseMap(ShipPocketMapFactory.CompactSize(salvage.size), station, 0f);
                 SpawnCoursePrefab(salvage, salvageMap, new IntVec3(12, 0, 12), "DeltaV_Tutorial_SalvageTarget");
                 Run.salvageObjectId = universe.FrameOf(salvageMap).objectId;
-                Map yardMap = CreateRemoteCourseMap(ShipPocketMapFactory.CompactSize(new IntVec2(yard.size.x + BerthGap + gift.size.x, Math.Max(yard.size.z, gift.size.z))), station, 180f);
-                universe.FrameOf(yardMap).sourcePrefabPath = "Tutorial/Shipyard.xml";
-                var yardThings = SpawnCoursePrefab(yard, yardMap, CoursePrefabOrigin, "DeltaV_Tutorial_Shipyard", Run.mentors);
+                Map yardMap = CreateRemoteCourseMap(ShipPocketMapFactory.CompactSize(yard.size), station, 180f);
+                universe.FrameOf(yardMap).sourcePrefabPath = "Tutorial/ShipyardWithPrototypeShip.xml";
+                var yardThings = SpawnCoursePrefab(yard, yardMap, CoursePrefabOrigin, "DeltaV_Tutorial_Shipyard", Run.mentors, multipleShips: true);
                 var crew = yardMap.mapPawns.SpawnedPawnsInFaction(Run.mentors).ToList();
                 int expectedCrew = yard.thingEntries.Count(e => e.def.HasComp(typeof(CompPrefabPawnSpawner)));
                 if (crew.Count != expectedCrew || expectedCrew == 0)
                     throw new InvalidOperationException($"Tutorial shipyard crew incomplete: {crew.Count}/{expectedCrew}.");
-                // Persistent native duty allows food and rest without a visitor departure timer.
-                LordMaker.MakeNewLord(Run.mentors, new LordJob_DefendPoint(CoursePrefabOrigin + new IntVec3(yard.size.x / 2, 0, yard.size.z / 2),
+                Run.giftEngine = yardThings.OfType<Building_GravEngine>().Single();
+                ShipBase giftShip = ShipRegistry.ShipOf(Run.giftEngine);
+                Run.giftConsole = yardThings.Single(t => t.TryGetComp<CompDeltaVPilotConsole>() != null
+                    && giftShip.HullCells.Contains(t.Position));
+                var yardConsole = yardThings.Single(t => t.TryGetComp<CompDeltaVPilotConsole>() != null && t != Run.giftConsole);
+                ShipBase yardShip = ShipRegistry.ShipOf(yardConsole);
+                // The prototype extends the prefab canvas, but not the station crew's duty area.
+                LordMaker.MakeNewLord(Run.mentors, new LordJob_DefendPoint(CellRect.FromCellList(yardShip.HullCells.ToList()).CenterCell,
                     wanderRadius: 50f, defendRadius: 60f, addFleeToil: false), yardMap, crew);
-                Run.yardPort = yardThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.West);
-                Building_DockingPort giftBerth = yardThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.East);
-                Map giftMap = CreateBerthedCourseMap(gift, giftBerth, out var giftBerthCell);
-                var giftThings = SpawnCoursePrefab(gift, giftMap, CoursePrefabOrigin, "DeltaV_Tutorial_PrototypeShip");
-                Run.giftConsole = giftThings.Single(t => t.TryGetComp<CompDeltaVPilotConsole>() != null);
-                Run.giftEngine = giftThings.OfType<Building_GravEngine>().Single();
+                BindSceneShip(yardThings, giftShip, Faction.OfPlayer, "DeltaV_Tutorial_PrototypeShip");
+                BindSceneShip(yardThings, yardShip, Run.mentors, "DeltaV_Tutorial_Shipyard");
+                Run.yardPort = yardThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.West && yardShip.HullCells.Contains(p.Position));
+                Building_DockingPort giftBerth = yardThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.East && yardShip.HullCells.Contains(p.Position));
+                Building_DockingPort giftPort = yardThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.West && giftShip.HullCells.Contains(p.Position));
                 CreateCombatRange(station);
-                Building_DockingPort giftPort = giftThings.OfType<Building_DockingPort>().Single(p => p.Rotation == Rot4.West);
-                HardDockForCourse(giftPort, giftBerth, giftBerthCell);
                 // Vanilla GravEngine has no power switch: no launch is ordered; normal player control remains available.
-                ShipBase giftShip = ShipRegistry.ShipOf(Run.giftConsole), yardShip = ShipRegistry.ShipOf(Run.yardPort);
                 if (Run.trainingShipId <= 0 || !giftShip.IsValid || !yardShip.IsValid || giftShip.Identity == yardShip.Identity)
                     throw new InvalidOperationException("Tutorial ships did not retain independent structure identities.");
-                // Ordinary gift-berth completion runs before this check and creates the passage.
-                var expected = Run;
-                universe.QueueFrameAction(() =>
-                {
-                    if (!Active || Run != expected || Run.stage != TutorialStage.PreparingFlight) return;
-                    if (!BerthConnected(giftPort, giftBerth))
-                    { Fail("DeltaV_Tutorial_BerthUnavailable"); return; }
-                    AdvanceFlight(TutorialStage.Design);
-                });
+                if (!BerthConnected(giftPort, giftBerth))
+                    throw new InvalidOperationException("Tutorial prefab has no usable gift berth.");
+                AdvanceFlight(TutorialStage.Design);
             }
             catch (Exception ex)
             {
@@ -212,43 +214,6 @@ namespace DeltaV
 
         internal static IntVec3 BerthPortCell(IntVec3 hostPort, Rot4 hostFacing)
             => hostPort + hostFacing.FacingCell * (BerthGap + 1);
-
-        private Map CreateBerthedCourseMap(MapPrefabDocument ship, Building_Door hostDoor, out IntVec3 berthCell)
-        {
-            SpaceObject host = universe.FrameOf(hostDoor.Map)
-                ?? throw new InvalidOperationException("Tutorial berth has no space object.");
-            var port = ship.thingEntries.Single(entry => entry.def == DeltaVDefOf.DeltaV_DockingPort
-                && entry.rotation == Rot4.West);
-            IntVec3 sourcePort = CoursePrefabOrigin + port.pos;
-            // A normal door's draw rotation follows its walls. The ship port defines the approach.
-            IntVec3 destinationPort = BerthPortCell(hostDoor.Position, port.rotation.Opposite);
-            berthCell = destinationPort;
-            return CreateCourseMap(ShipPocketMapFactory.CompactSize(ship.size),
-                map => CourseBerthPose(host, map, sourcePort, destinationPort));
-        }
-
-        internal static SpacePose CourseBerthPose(SpaceObject host, Map shipMap, IntVec3 sourcePort, IntVec3 destinationPort)
-        {
-            Vector2 source = SpaceTransform.MapToShipLocal(shipMap, new Vector2(sourcePort.x + .5f, sourcePort.z + .5f));
-            Vector2 destination = SpaceTransform.MapToShipLocal(host.map, new Vector2(destinationPort.x + .5f, destinationPort.z + .5f));
-            return SpaceTransform.AlignLocalPoint(host.pose, destination, source, 0f);
-        }
-
-        private void HardDockForCourse(Building_DockingPort shipPort, Building_Door hostDoor, IntVec3 berthCell)
-        {
-            ShipBase ship = ShipRegistry.ShipOf(shipPort);
-            SpaceObject host = universe.FrameOf(hostDoor.Map);
-            if (!ship.IsValid || host == null || ship.Map == host.map
-                || (hostDoor is Building_DockingPort hostPort && shipPort.Rotation != hostPort.Rotation.Opposite))
-                throw new InvalidOperationException("Tutorial berth needs independent ships and opposing ports.");
-            PilotTarget target = PilotTarget.Of(ship);
-            Gravship preview = GravshipInterop.BuildPreview(target)
-                ?? throw new InvalidOperationException("Tutorial berth has no valid ship preview.");
-            IntVec3 root = berthCell - (shipPort.Position - preview.originalPosition);
-            var placement = new LandingApproachController.DockingPlan(target, host, preview.originalPosition, root, Rot4.North);
-            if (!LandingApproachController.LandingSiteStillValid(placement) || !universe.Worksites.Dock(target, placement))
-                throw new InvalidOperationException("Tutorial berth could not complete normal hard docking.");
-        }
 
         internal static bool BerthConnected(Building_DockingPort shipPort, Building_Door hostDoor) =>
             shipPort?.Spawned == true && hostDoor?.Spawned == true && shipPort.Map == hostDoor.Map
@@ -296,7 +261,7 @@ namespace DeltaV
             return map;
         }
 
-        private List<Thing> SpawnCoursePrefab(MapPrefabDocument doc, Map map, IntVec3 root, string label, Faction faction = null)
+        private List<Thing> SpawnCoursePrefab(MapPrefabDocument doc, Map map, IntVec3 root, string label, Faction faction = null, bool multipleShips = false)
         {
             int ownerId = universe.AllocateOwnerId();
             var things = MapPrefab.Spawn(doc, map, root - PrefabUtility.GetRoot(IntVec3.Zero, doc.size, Rot4.North),
@@ -307,7 +272,7 @@ namespace DeltaV
                 throw new InvalidOperationException("Incomplete tutorial prefab: " + doc.name);
             foreach (Thing thing in things)
                 if (thing.TryGetComp<CompDeltaVPilotConsole>() is CompDeltaVPilotConsole console
-                    && (console.shipId != ownerId || !console.isMain))
+                    && ((!multipleShips && console.shipId != ownerId) || console.shipId <= 0 || !console.isMain))
                     throw new InvalidOperationException($"Tutorial prefab {doc.name}: expected primary owner {ownerId}, got {console.shipId}, main={console.isMain}.");
             foreach (Room room in things.Where(t => t.def.defName == "OxygenPump").Select(t => t.GetRoom()).Distinct())
             {

@@ -267,6 +267,8 @@ ShipControlSlot（每个 DriveSubject 唯一）
 
 ## 7. 脱离：地图拆分流程
 
+共同剥离入口 `GravshipInterop.StripDomain` 在首个 `PreSwapMap` 前，逐格调用原版 `FogGrid.Unfog` 清除本次搬走地形区域的源图迷雾，避免船体离开后留下迷雾块。范围读取传入的源图绝对格集，不使用旋转后的 Gravship 视图或包围框；只处理仍有迷雾的格子。未执行剥离的预览／取消流程不清雾，`includeTerrain=false` 的 shuttle／人员转移保持宿主迷雾原状。
+
 确认主动脱离、接受艇体起飞或人员出舱请求时，记录当时受关注的稳定身份和源地图。自动出舱人员在接受出舱 Job 时记录选择，走到出口后沿用该结果。结构分裂按实际搬走的格子和主台确定所选结构的去向。目的表示就绪且玩家仍在源图时才交接；等待中改选不会更换本次身份。焦点请求不入存档。
 
 基架船与 shuttle 的普通起飞统一由 `ShipFlightTransitionService.RequestDeparture` 接受请求、捕获选择、发布一次 `LaunchRequested` 并执行帧边界搬运。同一身份同时只能有一个待处理请求。基架船搬运基架域及其随行实体，shuttle 只搬自己的艇体建筑及内部持有物。停放艇接到侵入命令时，调用方在普通起飞成功后交给 `HardDockingService`；已在飞行的艇直接进入硬对接流程。侵入目标、飞控与命中均由硬对接及弹体链处理。

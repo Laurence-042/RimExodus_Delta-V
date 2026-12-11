@@ -245,6 +245,7 @@ internal static partial class Program
     {
         int totalBasins = 0;
         int totalRice = 0;
+        int combinedBasins = 0, combinedRice = 0;
         IntVec2 basinSize = ParseHelper.FromString<IntVec2>(sourceDefs["HydroponicsBasin"]["size"].InnerText);
         ThingDef riceDef = DefDatabase<ThingDef>.GetNamedSilentFail("Plant_Rice");
         if (riceDef == null)
@@ -307,11 +308,21 @@ internal static partial class Program
                 label + " restores mature rice at full health through native Scribe");
             Check(xml.SelectNodes("/MapPrefab/thingStates/li[def='PlantPot']/state/saveable[plantDefToGrow='Plant_Rice']").Count == 0,
                 label + " decorative plant pots are not converted to rice");
-            totalBasins += basins.Count;
-            totalRice += rice.Count;
+            if (Path.GetFileNameWithoutExtension(path) is "ArrivalWithTrainingShip" or "ShipyardWithPrototypeShip")
+            {
+                combinedBasins += basins.Count;
+                combinedRice += rice.Count;
+            }
+            else
+            {
+                totalBasins += basins.Count;
+                totalRice += rice.Count;
+            }
         }
         Check(totalBasins == 256 && totalRice == 1024,
-            "shipped prefab catalog has 1024 mature rice plants across all 256 hydroponics basins");
+            "standalone prefab catalog retains 1024 mature rice plants across 256 hydroponics basins");
+        Check(combinedBasins == 126 && combinedRice == 504,
+            "combined tutorial scenes also preserve all 126 source basins and their 504 mature rice plants");
     }
 
     static void CheckStationSolar(XmlDocument document, string label, string batteryDef, int reserveCount)
