@@ -70,7 +70,7 @@ namespace DeltaV
                 || !emitter.ValidSource(universe, source, shot.weapon)) return false;
             Vector2 sourceLocal = SpaceTransform.MapToShipLocal(source.map,
                 SpaceWeaponGeometry.MuzzleMapPoint(shot.weapon));
-            Vector2 aimLocal = SpaceTransform.UniverseToShipLocal(source.pose, shot.aimPoint);
+            Vector2 aimLocal = SpaceTransform.UniverseToShipLocal(source.pose, shot.aimDirection);
             Vector2 ray = aimLocal - sourceLocal;
             SpaceObject target = FirstTarget(source, sourceLocal, ray, shot.weapon.EffectiveRange,
                 emitter, out Vector2 targetLocal);

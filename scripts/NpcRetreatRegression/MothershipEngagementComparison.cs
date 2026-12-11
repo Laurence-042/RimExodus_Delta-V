@@ -465,7 +465,7 @@ internal static partial class Program
                 Set(Find.TickManager, "ticksGameInt", tick);
                 var priorTarget = causeLegacy ? causeTarget : (CombatTarget)typeof(ShipAutoManeuverControl)
                     .GetField("fixedAimTarget", Private).GetValue(planner);
-                Vector3? extraLead = null;
+                OrbitSphere.Direction? extraLead = null;
                 if (!causeLegacy && priorTarget.HasLock && fire.TryResolveAutomatic(left.member, left, priorTarget,
                     out var priorResolved, planner.FixedAimPart))
                 {
@@ -483,7 +483,7 @@ internal static partial class Program
                     var info = SpaceWeaponBallistics.Read(causeRail, left, causeRail.QueryEnergy, true).aim;
                     if (SpaceWeaponBallistics.TryAim(info, left.pose, oldResolved.Pose, out var lead)) extraLead = lead;
                 }
-                Vector3? point = refresh ? shared.Value.Point : extraLead;
+                OrbitSphere.Direction? point = refresh ? shared.Value.Point : extraLead;
                 if (point.HasValue && handle.HasLock)
                 {
                     var shot = new SpaceWeaponShot(universe, causeRail, left, new WeaponFireRequest(point.Value, handle));
@@ -543,7 +543,7 @@ internal static partial class Program
         Check(planner.SharedFixedAim is FixedWeaponAim, "rail shot reads the shared solution");
         var aim = planner.SharedFixedAim.Value;
         Check(aim.Tick == Find.TickManager.TicksGame && aim.Weapon == __instance.weapon
-            && aim.Target == __instance.guidanceTarget && aim.Point.Equals(__instance.aimPoint),
+            && aim.Target == __instance.guidanceTarget && aim.Point.Equals(__instance.aimDirection),
             "rail shot uses the same tick, weapon, part and world intercept as the helm");
         Vector2 projected = SpaceTransform.UniverseToMapPoint(__instance.container, __instance.weapon.parent.Map, aim.Point);
         var prepared = (Vector2?)typeof(SpaceWeaponShot).GetField("preparedAimMap", Private).GetValue(__instance);

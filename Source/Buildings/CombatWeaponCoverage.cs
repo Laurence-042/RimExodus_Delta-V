@@ -56,7 +56,7 @@ namespace DeltaV
                 - coverage.direction * Mathf.Deg2Rad)) * Mathf.Rad2Deg - allowed);
             return Mathf.Max(hardwareError, configuredError);
         }
-        internal bool Covers(SpaceObject frame, Vector3 point, Vector3 muzzle)
+        internal bool Covers(SpaceObject frame, OrbitSphere.Direction point, OrbitSphere.Direction muzzle)
         {
             var delta = OrbitSphere.Offset(muzzle, point);
             return delta.magnitude >= WeaponProps.minRange && delta.magnitude <= EffectiveRange

@@ -322,11 +322,10 @@ namespace DeltaV
         {
             float speed = relativeVelocity.magnitude;
             Vector2 travel = speed > .0001f ? relativeVelocity / speed : outwardNormal;
-            Vector3 muzzle = OrbitSphere.Move(hit, travel * 0.06f);
-            Vector2 muzzleDirection = SpaceTransform.TransportTangent(travel, hit, muzzle);
-            OrbitSphere.Basis(muzzle, out Vector3 east, out Vector3 north);
-            Vector3 worldDirection = east * muzzleDirection.x + north * muzzleDirection.y;
-            if (!Launch(def, null, muzzle, worldDirection, source?.faction, launcher, default,
+            var hitDirection = new OrbitSphere.Direction(hit);
+            var muzzle = OrbitSphere.Move(hitDirection, travel * 0.06f);
+            Vector2 muzzleDirection = SpaceTransform.TransportTangent(travel, hitDirection, muzzle);
+            if (!LaunchTangent(def, null, muzzle, muzzleDirection, source?.faction, launcher, default,
                 new SpaceProjectileLaunchSpec(speed, 0, speed, damageScale, armorPenetrationScale, mass))) return;
             Projectile fragment = projectiles[projectiles.Count - 1];
             if (remainingLifetimeTicks >= 0)
@@ -335,12 +334,24 @@ namespace DeltaV
             fragment.sourceContainer = source;
             fragment.reflectedByShield = reflectedByShield || Vector2.Dot(relativeVelocity, outwardNormal) > 0f;
             fragment.container.pose.velocity = SpaceTransform.TransportTangent(
-                relativeVelocity + SpaceTransform.VelocityAtUniversePoint(defender.pose, hit), hit, muzzle);
+                relativeVelocity + SpaceTransform.VelocityAtUniversePoint(defender.pose, hitDirection), hitDirection, muzzle);
             fragment.container.pose.angle = Mathf.Atan2(muzzleDirection.y, muzzleDirection.x);
             fragment.cruiseSpeed = speed;
         }
 
         public bool Launch(ThingDef def, SpaceObject source, Vector3 muzzle, Vector3 directionWorld,
+            Faction faction, Thing launcher, CombatTarget missileTarget, SpaceProjectileLaunchSpec launchSpec,
+            Vector3? diagnosticAim = null, float barrelErrorDeg = 0f, float spreadDeg = 0f, CompSpaceWeapon weapon = null, Vector2? muzzleMap = null)
+        {
+            var muzzleDirection = muzzleMap.HasValue && source != null && launcher?.Map != null
+                ? SpaceTransform.MapPointDirection(source, launcher.Map, muzzleMap.Value)
+                : new OrbitSphere.Direction(muzzle).Normalized;
+            var tangent = OrbitSphere.Components(muzzleDirection, new OrbitSphere.Direction(directionWorld));
+            return LaunchTangent(def, source, muzzleDirection, tangent, faction, launcher, missileTarget,
+                launchSpec, diagnosticAim, barrelErrorDeg, spreadDeg, weapon, muzzleMap);
+        }
+
+        internal bool LaunchTangent(ThingDef def, SpaceObject source, OrbitSphere.Direction muzzleDirection, Vector2 dirTangent,
             Faction faction, Thing launcher, CombatTarget missileTarget, SpaceProjectileLaunchSpec launchSpec,
             Vector3? diagnosticAim = null, float barrelErrorDeg = 0f, float spreadDeg = 0f, CompSpaceWeapon weapon = null, Vector2? muzzleMap = null)
         {
@@ -350,15 +361,10 @@ namespace DeltaV
                 Log.Error($"[DeltaV] Launch: {def?.defName ?? "null"} has no CompProperties_SpaceProjectile.");
                 return false;
             }
-            OrbitSphere.Basis(muzzle, out Vector3 east, out Vector3 north);
-            var muzzleDirection = muzzleMap.HasValue && source != null && launcher?.Map != null
-                ? SpaceTransform.MapPointDirection(source, launcher.Map, muzzleMap.Value)
-                : new OrbitSphere.Direction(muzzle).Normalized;
-            var dirTangent = new Vector2(Vector3.Dot(directionWorld, east), Vector3.Dot(directionWorld, north));
             if (dirTangent.sqrMagnitude < 1e-8f) dirTangent = Vector2.right;
             dirTangent.Normalize();
             Vector2 launcherVelocity = source != null
-                ? SpaceTransform.VelocityAtUniversePoint(source.pose, muzzle)
+                ? SpaceTransform.VelocityAtUniversePoint(source.pose, muzzleDirection)
                 : Vector2.zero;
 
             Projectile projectile = projectilePool.Count > 0 ? projectilePool.Pop() : new Projectile();
@@ -469,7 +475,7 @@ namespace DeltaV
                     QueueVisualContact(contact);
                 };
                 projectile.cannonTrace = trace;
-                float launchRange = OrbitSphere.ArcCells(muzzle, aimed.Pose.position);
+                float launchRange = OrbitSphere.ArcCells(muzzleDirection, aimed.Pose.direction);
                 float aimLead = OrbitSphere.ArcCells(aimed.Pose.position, diagnosticAim.Value);
                 DeltaVLog.Message(DeltaVLogModule.Development,
                     $"cannon-shot launch id={projectile.containerId} weapon={launcher?.def?.defName} "

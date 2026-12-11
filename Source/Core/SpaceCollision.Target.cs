@@ -120,11 +120,15 @@ namespace DeltaV
             internal OrbitSphere.Direction ToDirection(Vector2 localPoint) => SpaceTransform.ShipLocalDirection(pose, localPoint);
             internal Vector2 FromUniverse(OrbitSphere.Direction point) => SpaceTransform.UniverseToShipLocal(pose, point);
             internal Vector3 BackendToUniverse(Vector2 point) => ToUniverse(ToLocal(point));
+            internal OrbitSphere.Direction BackendToDirection(Vector2 point) => ToDirection(ToLocal(point));
             internal Vector2 UniverseToBackend(Vector3 point) => ToBackend(FromUniverse(point));
+            internal Vector2 UniverseToBackend(OrbitSphere.Direction point) => ToBackend(FromUniverse(point));
             internal Vector2 FromUniverse(Vector3 point) => SpaceTransform.UniverseToShipLocal(pose, point);
             internal Vector2 DirectionToUniverse(Vector2 point, Vector2 direction) =>
                 SpaceTransform.ShipDirectionToUniverseTangent(pose, point, direction);
             internal Vector2 DirectionFromUniverse(Vector3 point, Vector2 direction) =>
+                SpaceTransform.UniverseTangentToShipDirection(pose, point, direction);
+            internal Vector2 DirectionFromUniverse(OrbitSphere.Direction point, Vector2 direction) =>
                 SpaceTransform.UniverseTangentToShipDirection(pose, point, direction);
             internal float BoundsRadius => !Valid ? 0f : entityBacked
                 ? entity.def.Size.ToVector2().magnitude * .5f : SurfaceFor(owner).boundsRadius;

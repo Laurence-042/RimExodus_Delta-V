@@ -461,7 +461,6 @@ namespace DeltaV
             mapDirection.Normalize();
             Vector2 mapPoint = new Vector2(origin.x, origin.z);
             var muzzleDirection = SpaceTransform.MapPointDirection(source, record.sourceMap, mapPoint);
-            Vector3 muzzle = muzzleDirection.Vector;
             Vector2 direction = SpaceTransform.MapDirectionToUniverseTangent(
                 source, record.sourceMap, mapPoint, mapDirection);
             if (direction.sqrMagnitude < 1e-8f) return false;
@@ -473,7 +472,7 @@ namespace DeltaV
             if (created == null) return false;
 
             created.pose.velocity = direction * speed
-                + SpaceTransform.VelocityAtUniversePoint(source.pose, muzzle);
+                + SpaceTransform.VelocityAtUniversePoint(source.pose, muzzleDirection);
             Projectile flight = projectilePool.Count > 0 ? projectilePool.Pop() : new Projectile();
             flight.container = created;
             flight.def = proxyDef;

@@ -261,7 +261,7 @@ namespace DeltaV
 
         public bool TryFire(CompSpaceWeapon weapon, SpaceObject container, WeaponFireRequest request)
         {
-            var resolved = new ResolvedCombatTarget(null, null, new SpacePose(request.AimPoint, 0f));
+            var resolved = new ResolvedCombatTarget(null, null, new SpacePose(request.AimDirection, 0f));
             return ApplyControl(weapon, container, new WeaponControlCommand(request.GuidanceTarget, resolved,
                 false, request.ManualFire ? WeaponControlSource.Manual : WeaponControlSource.Automatic));
         }

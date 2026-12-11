@@ -101,15 +101,15 @@ internal static partial class Program
             CheckTractorSelection(a.tractor, b.tractor, itemDef, enemy);
             var first = Cargo(51020, 15); var second = Cargo(51021, 25);
             var fire = new ShipFireControl(universe, b.weapon.OwnerShip.Identity);
-            Vector3 muzzle = SpaceWeaponService.TargetingMuzzle(b.weapon, b.body);
-            Check(fire.FindPdTarget(b.weapon, muzzle) == first, "automatic tractor initially selects nearest allowed cargo");
+            var muzzle = SpaceWeaponService.TargetingMuzzle(b.weapon, b.body);
+            Check(fire.FindPdTargetWithAim(b.weapon, muzzle, out _) == first, "automatic tractor initially selects nearest allowed cargo");
             Check(universe.Scatter.ClaimAutomatic(first, a.weapon), "first ship claims cargo while aiming");
             SpacePose untouched = first.pose;
             universe.Scatter.Tick();
             Check(first.pose.direction.Equals(untouched.direction), "unpaid aiming claim never moves cargo");
             Check(!universe.Scatter.ClaimAutomatic(first, b.weapon) && !universe.Scatter.Pull(first, b.weapon),
                 "another ship cannot steal or pull an active aiming claim");
-            Check(fire.FindPdTarget(b.weapon, muzzle) == second, "another ship immediately selects a free alternative");
+            Check(fire.FindPdTargetWithAim(b.weapon, muzzle, out _) == second, "another ship immediately selects a free alternative");
             b.weapon.cooldownUntilTick = 46000;
             fire.TickPointDefense(b.weapon.OwnerShip, b.body, true);
             var locks = (IDictionary)AccessTools.Field(typeof(ShipFireControl), "pointDefense").GetValue(fire);
@@ -123,7 +123,7 @@ internal static partial class Program
             savedLock = locks[b.weapon.Identity];
             Check(((CombatTarget)AccessTools.Field(savedLock.GetType(), "target").GetValue(savedLock)).ObjectId == second.objectId,
                 "contested cached lock reselects a free target immediately, before its retry deadline");
-            Check(!fire.PdTargetValid(b.weapon, CombatTarget.ForContainer(first), muzzle, out _),
+            Check(!fire.PdTargetWithAim(b.weapon, CombatTarget.ForContainer(first), muzzle, out _, out _),
                 "an already cached lock is invalid when another tractor owns its target");
             Check(universe.Scatter.Pull(first, a.weapon), "claim owner can pay and start pulling");
             universe.Scatter.Tick();
@@ -138,7 +138,7 @@ internal static partial class Program
             Set(Find.TickManager, "ticksGameInt", 45002);
             Check(universe.Scatter.ClaimAutomatic(first, b.weapon), "unrefreshed claims expire without a rescan timer");
             a.tractor.GetStoreSettings().filter.SetAllow(itemDef, false);
-            Check(fire.FindPdTarget(a.weapon, muzzle) == null, "item filter excludes every disallowed cargo candidate");
+            Check(fire.FindPdTargetWithAim(a.weapon, muzzle, out _) == null, "item filter excludes every disallowed cargo candidate");
 
             Pawn PawnOf(Faction faction, int kind)
             {
@@ -223,7 +223,7 @@ internal static partial class Program
             SpaceImpactEffects.ResetCache();
             SpaceCollision.SweptBody Fire(CompSpaceWeapon weapon, SpaceObject source, Vector3 aim)
             {
-                Vector3 from = SpaceWeaponService.TargetingMuzzle(weapon, source);
+                Vector3 from = SpaceWeaponService.TargetingMuzzle(weapon, source).Vector;
                 Vector3 end = OrbitSphere.Move(from, OrbitSphere.Offset(from, aim).normalized * 60f);
                 var body = new SpaceCollision.SweptBody { attacker = new SpaceObject(-51030, new SpacePose(from, 0)),
                     excludeContainer = source, requiredDefender = target, projectileDef = beam, launcher = weapon.parent,

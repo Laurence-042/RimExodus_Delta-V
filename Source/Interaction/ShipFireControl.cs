@@ -41,13 +41,13 @@ namespace DeltaV
             var rule = Strategy(ship).Fire(context, previous);
             if (rule.fireAction == CombatFireAction.Hold) return false;
             var live = SpaceWeaponService.AimInfo(weapon, own);
-            var muzzle = SpaceCollision.TargetView.Of(own).AtPose(source).BackendToUniverse(live.MuzzleMap);
+            var muzzle = SpaceCollision.TargetView.Of(own).AtPose(source).BackendToDirection(live.MuzzleMap);
             var info = new WeaponAimInfo(muzzle, live.MuzzleMap, live.Projectile, live.Speed, live.MinRange, live.Range);
             var future = BomberAttackTraffic.Predict(universe, victim.Container, seconds);
             bool Reachable(Thing part)
             {
                 var actual = part == null ? victim.Pose : AtExternalPart(victim.Ship, victim.Container, part).Pose;
-                var local = SpaceTransform.UniverseToShipLocal(victim.Container.pose, actual.position);
+                var local = SpaceTransform.UniverseToShipLocal(victim.Container.pose, actual.direction);
                 var point = SpaceTransform.RigidPointPose(future, local, victim.Ship.FrameAngle);
                 if (!SpaceWeaponBallistics.TryAim(info, source, point, out var lead)) return false;
                 var direction = OrbitSphere.Offset(muzzle, lead);
@@ -395,7 +395,7 @@ namespace DeltaV
             // Assignment only reads the world. Share current poses within this call, never across ticks.
             var enemyPoses = new Dictionary<DriveSubject, SpacePose>();
             foreach (var enemy in enemies) enemyPoses[enemy.Identity] = ShipRegistry.ShipPose(enemy);
-            enemies = enemies.OrderBy(e => OrbitSphere.ArcCells(own.pose.position, enemyPoses[e.Identity].position)).Take(64).ToList();
+            enemies = enemies.OrderBy(e => OrbitSphere.ArcCells(own.pose.direction, enemyPoses[e.Identity].direction)).Take(64).ToList();
             var enemyIds = new HashSet<DriveSubject>(enemies.Select(e => e.Identity));
             var weaponIds = new HashSet<long>(ship.Weapons.Select(w => w.Identity));
             foreach (var key in fireRuleState.Keys.Where(k => !enemyIds.Contains(k.enemy) || !weaponIds.Contains(k.weapon)).ToList()) fireRuleState.Remove(key);
@@ -462,10 +462,10 @@ namespace DeltaV
                         SpacePose pose = part == null ? enemyPoses[member.Identity]
                             : AtExternalPart(member, universe.FrameOf(member.Map), part).Pose;
                         if (!SpaceWeaponBallistics.TryAim(aim, own.pose, pose, out var lead)
-                            || !weapon.Covers(own, lead, aim.Muzzle)
+                            || !weapon.Covers(own, lead, aim.MuzzleDirection)
                             || !ShipFireSafety.HasClearAimPath(weapon, own, lead)) return false;
                         if (ship.Anchor?.TryGetComp<CompEscortDrone>()?.Home != null
-                            && !ShipFireSafety.ClearAutomaticAllies(universe, ship, aim.Muzzle, lead,
+                            && !ShipFireSafety.ClearAutomaticAllies(universe, ship, aim.MuzzleDirection, lead,
                                 passesFleet: weapon.WeaponProps.topTurret)) return false;
                         aimPoint = CombatTarget.ForShip(member.Identity, part?.thingIDNumber ?? 0);
                         return true;
@@ -521,10 +521,10 @@ namespace DeltaV
                 {
                     if (!weapon.Accepts(member)) continue;
                     var pose = ShipRegistry.ShipPose(member);
-                    float distance = OrbitSphere.ArcCells(aim.Muzzle, pose.position);
+                    float distance = OrbitSphere.ArcCells(aim.MuzzleDirection, pose.direction);
                     float score = (member.Identity == target.Ship ? 10000 : 0) + 100 / (10 + distance);
                     if (score <= best || !SpaceWeaponBallistics.TryAim(aim, own.pose, pose, out var lead)
-                        || !weapon.Covers(own, lead, aim.Muzzle) || !ShipFireSafety.HasClearAimPath(weapon, own, lead)) continue;
+                        || !weapon.Covers(own, lead, aim.MuzzleDirection) || !ShipFireSafety.HasClearAimPath(weapon, own, lead)) continue;
                     selected = member; best = score;
                 }
                 if (selected == null) continue;
@@ -676,7 +676,7 @@ namespace DeltaV
                 pointDefense.TryGetValue(weapon.Identity, out PdLock state);
                 if (!state.target.HasLock && now < state.retargetAt) continue;
                 if (!SpaceWeaponService.CanTrack(weapon)) continue;
-                Vector3 muzzle = SpaceWeaponService.TargetingMuzzle(weapon, container);
+                var muzzle = SpaceWeaponService.TargetingMuzzle(weapon, container);
                 ResolvedCombatTarget victim = default;
                 bool valid = PdTargetWithAim(weapon, state.target, muzzle, out victim, out var trackingAim);
                 if (valid && !weapon.WeaponProps.tractor && PdCoverageFull(victim.Container, pdReservedDamage))
@@ -739,16 +739,16 @@ namespace DeltaV
         }
 
         private readonly List<(CompSpaceWeapon weapon, WeaponAimInfo aim)> aimCapabilities = new List<(CompSpaceWeapon, WeaponAimInfo)>();
-        private readonly List<Vector3> leadPoints = new List<Vector3>();
-        private readonly HashSet<Vector3> uniqueLeadPoints = new HashSet<Vector3>();
+        private readonly List<OrbitSphere.Direction> leadPoints = new List<OrbitSphere.Direction>();
+        private readonly HashSet<OrbitSphere.Direction> uniqueLeadPoints = new HashSet<OrbitSphere.Direction>();
 
-        internal IReadOnlyList<Vector3> LeadPoints(ShipBase ship, HashSet<Map> dependencies = null)
+        internal IReadOnlyList<OrbitSphere.Direction> LeadPoints(ShipBase ship, HashSet<Map> dependencies = null)
         {
             leadPoints.Clear(); uniqueLeadPoints.Clear(); aimCapabilities.Clear();
             SpaceObject own = ship.IsValid ? universe.FrameForShip(ship) : null;
             if (own == null) return leadPoints;
             dependencies?.Add(ship.Map);
-            Vector3 shooterPosition = ShipRegistry.ShipPose(ship).position;
+            var shooterPosition = ShipRegistry.ShipPose(ship).direction;
             foreach (CompSpaceWeapon weapon in ship.Weapons)
                 if (WeaponBelongsHere(weapon, own) && weapon.SpaceModeEnabled
                     && weapon.GroupActive && weapon.aimMode == SpaceWeaponAimMode.Volley)
@@ -759,7 +759,7 @@ namespace DeltaV
                     && container != own && dependencies != null)
                 {
                     float reach = DeltaVMod.CurrentSettings.poiActiveRadius + container.map.Size.LengthHorizontal;
-                    if (OrbitSphere.ArcCells(container.pose.position, shooterPosition) <= reach)
+                    if (OrbitSphere.ArcCells(container.pose.direction, shooterPosition) <= reach)
                         dependencies.Add(container.map);
                 }
                 foreach (ShipBase member in Candidates(ship, own, container))
@@ -768,9 +768,9 @@ namespace DeltaV
                     foreach (var capability in aimCapabilities)
                     {
                         WeaponAimInfo info = capability.aim;
-                        Vector3 point = resolved.Pose.position;
+                        var point = resolved.Pose.direction;
                         if (!SpaceWeaponBallistics.TryAim(info, own.pose, resolved.Pose, out point)) continue;
-                        if (!capability.weapon.Covers(own, point, info.Muzzle)) continue;
+                        if (!capability.weapon.Covers(own, point, info.MuzzleDirection)) continue;
                         if (uniqueLeadPoints.Add(point)) leadPoints.Add(point);
                     }
                 }
@@ -779,7 +779,7 @@ namespace DeltaV
         }
 
         internal static CombatTarget ManualTargetAlongRay(UniverseManager universe, SpaceObject source,
-            Vector3 origin, Vector2 direction, Faction faction)
+            OrbitSphere.Direction origin, Vector2 direction, Faction faction)
         {
             SpaceObject container = TargetAlongRay(universe, source, origin, direction, faction);
             if (container == null) return default;
@@ -788,14 +788,14 @@ namespace DeltaV
         }
 
         internal static CombatTarget FleetTargetAlongRay(UniverseManager universe, ShipBase leader,
-            SpaceObject source, Vector3 origin, Vector2 direction)
+            SpaceObject source, OrbitSphere.Direction origin, Vector2 direction)
         {
             var enemies = universe.objects.SelectMany(frame => Candidates(leader, source, frame));
             ShipBase selected = NearestShipOnRay(enemies, origin, direction, leader.Faction);
             return selected != null ? CombatTarget.ForShip(selected.Identity) : default;
         }
 
-        private static ShipBase NearestShipOnRay(IEnumerable<ShipBase> ships, Vector3 origin,
+        private static ShipBase NearestShipOnRay(IEnumerable<ShipBase> ships, OrbitSphere.Direction origin,
             Vector2 direction, Faction faction)
         {
             ShipBase selected = null;
@@ -803,7 +803,7 @@ namespace DeltaV
             foreach (ShipBase member in ships)
             {
                 if (!member.IsValid || member.Faction?.HostileTo(faction) != true) continue;
-                Vector2 offset = OrbitSphere.Offset(origin, ShipRegistry.ShipPose(member).position);
+                Vector2 offset = OrbitSphere.Offset(origin, ShipRegistry.ShipPose(member).direction);
                 float along = Vector2.Dot(offset, direction);
                 if (along <= 0f || (offset - direction * along).magnitude > HullRadius(member)) continue;
                 if (along < best || along == best && CompareIdentity(member.Identity, selected.Identity) < 0)
@@ -812,11 +812,7 @@ namespace DeltaV
             return selected;
         }
 
-        internal bool PdTargetValid(CompSpaceWeapon weapon, CombatTarget handle, Vector3 muzzle,
-            out ResolvedCombatTarget resolved)
-            => PdTargetWithAim(weapon, handle, muzzle, out resolved, out _);
-
-        private bool PdTargetWithAim(CompSpaceWeapon weapon, CombatTarget handle, Vector3 muzzle,
+        internal bool PdTargetWithAim(CompSpaceWeapon weapon, CombatTarget handle, OrbitSphere.Direction muzzle,
             out ResolvedCombatTarget resolved, out WeaponTrackingAim? aim)
         {
             aim = null;
@@ -825,7 +821,7 @@ namespace DeltaV
                 && PdCandidateValid(weapon, resolved.Container, muzzle, out _, out aim);
         }
 
-        private bool PdCandidateValid(CompSpaceWeapon weapon, SpaceObject target, Vector3 muzzle, out float distance,
+        private bool PdCandidateValid(CompSpaceWeapon weapon, SpaceObject target, OrbitSphere.Direction muzzle, out float distance,
             out WeaponTrackingAim? aim)
         {
             aim = null;
@@ -833,19 +829,19 @@ namespace DeltaV
             if (weapon.WeaponProps.tractor)
             {
                 if (!universe.Scatter.AutoAvailable(target, weapon)) return false;
-                distance = OrbitSphere.Offset(muzzle, target.pose.position).magnitude;
-                return distance <= weapon.EffectiveRange && weapon.Covers(weapon.Container, target.pose.position, muzzle);
+                distance = OrbitSphere.Offset(muzzle, target.pose.direction).magnitude;
+                return distance <= weapon.EffectiveRange && weapon.Covers(weapon.Container, target.pose.direction, muzzle);
             }
             if (target == null || target == weapon.Container
                 || !weapon.AcceptsPointDefenseTarget(target)) return false;
-            distance = OrbitSphere.Offset(muzzle, target.pose.position).magnitude - SpaceCollision.BoundsRadiusOf(target);
+            distance = OrbitSphere.Offset(muzzle, target.pose.direction).magnitude - SpaceCollision.BoundsRadiusOf(target);
             if (distance < weapon.WeaponProps.minRange || distance > weapon.EffectiveRange) return false;
             if (!weapon.WeaponProps.topTurret || weapon.coverage.fixedDirection
                 || weapon.coverage.arc < 360f || weapon.coverage.direction != 0f)
             {
                 var info = SpaceWeaponService.AimInfo(weapon, weapon.Container);
                 bool valid = SpaceWeaponBallistics.TryAim(info, weapon.Container.pose, target.pose, out var lead)
-                    && weapon.Covers(weapon.Container, lead, info.Muzzle)
+                    && weapon.Covers(weapon.Container, lead, info.MuzzleDirection)
                     && ShipFireSafety.HasClearAimPath(weapon, weapon.Container, lead);
                 if (valid) aim = new WeaponTrackingAim(info, lead);
                 return valid;
@@ -857,10 +853,7 @@ namespace DeltaV
         /// PD 索敌（§4.2）：射程内敌对的可拦截容器；优先级 =「预计命中己方的最近
         /// 容器优先」（来袭弹逼近自身容器 → 按预计命中时间升序），兜底最近。
         /// </summary>
-        internal SpaceObject FindPdTarget(CompSpaceWeapon weapon, Vector3 muzzle)
-            => FindPdTargetWithAim(weapon, muzzle, out _);
-
-        private SpaceObject FindPdTargetWithAim(CompSpaceWeapon weapon, Vector3 muzzle, out WeaponTrackingAim? aim)
+        internal SpaceObject FindPdTargetWithAim(CompSpaceWeapon weapon, OrbitSphere.Direction muzzle, out WeaponTrackingAim? aim)
         {
             aim = null;
             SpaceObject own = weapon.Container;
@@ -879,10 +872,10 @@ namespace DeltaV
                     if (distance < bestScore) { bestScore = distance; best = obj; }
                     continue;
                 }
-                Vector2 offset = OrbitSphere.Offset(own.pose.position, obj.pose.position);
+                Vector2 offset = OrbitSphere.Offset(own.pose.direction, obj.pose.direction);
                 // 来袭判定：目标相对速度朝己方逼近 → 预计命中时间（秒）作优先分；
                 // 非来袭（掠过/远离）兜底排在所有来袭之后、按距离。
-                Vector2 targetVel = SpaceTransform.TransportVelocity(obj.pose, own.pose.position)
+                Vector2 targetVel = SpaceTransform.TransportVelocity(obj.pose, own.pose.direction)
                     - own.pose.velocity;
                 float closing = offset.sqrMagnitude > 1e-6f
                     ? -Vector2.Dot(targetVel, offset.normalized) : 0f;
@@ -925,9 +918,9 @@ namespace DeltaV
             var receiver = SpaceCollision.TargetView.Of(target);
             if (!receiver.Valid) return 0f;
             var query = new SpaceCollision.RayQuery(target, collectCover: false);
-            Vector2 from = receiver.FromUniverse(aim.Muzzle);
-            Vector2 relative = SpaceTransform.VelocityAtUniversePoint(source.pose, aim.Muzzle)
-                - SpaceTransform.VelocityAtUniversePoint(target.pose, aim.Muzzle);
+            Vector2 from = receiver.FromUniverse(aim.MuzzleDirection);
+            Vector2 relative = SpaceTransform.VelocityAtUniversePoint(source.pose, aim.MuzzleDirection)
+                - SpaceTransform.VelocityAtUniversePoint(target.pose, aim.MuzzleDirection);
             var props = projectile.GetCompProperties<CompProperties_SpaceProjectile>();
             int count = weapon.WeaponProps.projectilesPerShot;
             float mass = SpaceWeaponBallistics.ProjectileMass(weapon, weapon.SelectMagazine()) / count;
@@ -940,7 +933,7 @@ namespace DeltaV
                     facing + SpaceWeaponShot.FanOffset(weapon.WeaponProps, i));
                 var velocity = relative + aim.Speed * SpaceTransform.MapDirectionToUniverseTangent(
                     source, weapon.parent.Map, aim.MuzzleMap, mapDirection);
-                Vector2 local = receiver.DirectionFromUniverse(aim.Muzzle, velocity);
+                Vector2 local = receiver.DirectionFromUniverse(aim.MuzzleDirection, velocity);
                 float length = velocity.magnitude * props.timeoutTicks / 60f;
                 SpaceCollision.RayContact hit;
                 bool found = query.NextLocal(from, local, length, projectile, radius, null, null,
@@ -957,7 +950,7 @@ namespace DeltaV
         }
 
         private static SpaceObject TargetAlongRay(UniverseManager universe, SpaceObject source,
-            Vector3 origin, Vector2 dirTangent, Faction faction)
+            OrbitSphere.Direction origin, Vector2 dirTangent, Faction faction)
         {
             SpaceObject best = null;
             float bestAlong = float.MaxValue;
@@ -966,7 +959,7 @@ namespace DeltaV
                 if (obj == source || obj.map == null || obj.map.Disposed) continue;
                 if (!obj.HostileTo(faction)) continue;
                 if (obj.PersonnelOnly) continue;
-                Vector2 offset = OrbitSphere.Offset(origin, obj.pose.position);
+                Vector2 offset = OrbitSphere.Offset(origin, obj.pose.direction);
                 float along = Vector2.Dot(offset, dirTangent);
                 if (along <= 0f) continue;
                 float miss = (offset - dirTangent * along).magnitude;

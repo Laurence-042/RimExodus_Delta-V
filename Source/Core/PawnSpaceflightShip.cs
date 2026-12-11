@@ -265,9 +265,9 @@ namespace DeltaV
                 || pawn.stances?.curStance is Stance_Busy || universe.MapStates.IsFrozen(Map)) return false;
             var speed = AutoSpaceWeaponTurretBridge.SpeedCellsPerSecond(verb.verbProps.defaultProjectile);
             if (!(speed > 0f)) return false;
-            var muzzle = SpaceTransform.MapPointToUniverse(own, Map, HullCenter);
+            var muzzle = SpaceTransform.MapPointDirection(own, Map, HullCenter);
             float best = float.PositiveInfinity;
-            Vector3 aim = default;
+            OrbitSphere.Direction aim = default;
             foreach (var candidate in universe.objects)
             {
                 if (candidate == own || candidate.InterceptionTargetTag != SpaceObjectTag.Projectile

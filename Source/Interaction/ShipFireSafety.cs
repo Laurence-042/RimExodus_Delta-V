@@ -13,7 +13,7 @@ namespace DeltaV
     internal static class ShipFireSafety
     {
         internal static bool ClearAutomaticAllies(UniverseManager universe, ShipBase attacker,
-            Vector3 muzzle, Vector3 aim, System.Func<SpaceObject, SpacePose> prediction = null,
+            OrbitSphere.Direction muzzle, OrbitSphere.Direction aim, System.Func<SpaceObject, SpacePose> prediction = null,
             bool passesFleet = false)
         {
             if (universe == null || attacker?.IsValid != true || attacker.Faction == null
@@ -33,7 +33,7 @@ namespace DeltaV
                 if (candidate == null || candidate.IsTransient
                     || candidate.IsScattered || candidate.map?.Disposed == true) continue;
                 SpacePose pose = prediction?.Invoke(candidate) ?? candidate.pose;
-                Vector2 offset = OrbitSphere.Offset(muzzle, pose.position);
+                Vector2 offset = OrbitSphere.Offset(muzzle, pose.direction);
                 float centerAlong = Vector2.Dot(offset, direction);
                 SpaceCollision.TargetView view = SpaceCollision.TargetView.Of(candidate).AtPose(pose);
                 if (!view.Valid) continue;
@@ -49,7 +49,7 @@ namespace DeltaV
                 if (query.NextLocal(from, localDirection, length, null, 0f, null, ownDeck,
                     _ => false, _ => false, out SpaceCollision.RayContact contact))
                 {
-                    float along = OrbitSphere.ArcCells(muzzle, view.ToUniverse(contact.point));
+                    float along = OrbitSphere.ArcCells(muzzle, view.ToDirection(contact.point));
                     if (along < firstAlong)
                     {
                         firstAlong = along;
@@ -93,7 +93,7 @@ namespace DeltaV
                 ShipOrientation.AngleFromRot4(weapon.parent.Rotation));
         }
 
-        internal static bool HasClearAimPath(CompSpaceWeapon weapon, SpaceObject own, Vector3 point)
+        internal static bool HasClearAimPath(CompSpaceWeapon weapon, SpaceObject own, OrbitSphere.Direction point)
         {
             if (!ProtectsHull(weapon)) return true;
             if (weapon.Component<CompSpaceWeaponTraverse>() == null)

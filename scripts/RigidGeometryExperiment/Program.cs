@@ -19,7 +19,7 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        if (args.Length != 3 || !new[] { "checks", "bench", "memory", "reanchor", "production", "production-bench", "collision-bench", "projectile-checks", "projectile-bench", "combat-checks", "combat-bench", "threat-checks", "threat-bench", "threat-memory", "threat-decision" }.Contains(args[1]))
+        if (args.Length != 3 || !new[] { "fire-control-precision-checks", "fire-control-launch-bench", "checks", "bench", "memory", "reanchor", "production", "production-bench", "collision-bench", "projectile-checks", "projectile-bench", "combat-checks", "combat-bench", "threat-checks", "threat-bench", "threat-memory", "threat-decision" }.Contains(args[1]))
         {
             Console.Error.WriteLine("RigidGeometryExperiment <1.7 game directory> <checks|bench|memory|reanchor|production|production-bench|collision-bench|projectile-checks|projectile-bench|combat-checks|combat-bench|threat-checks|threat-bench|threat-memory|threat-decision> <output.json>");
             return 2;
@@ -71,6 +71,8 @@ internal static class Program
         var watch = System.Diagnostics.Stopwatch.StartNew();
         object result = args[1] switch
         {
+            "fire-control-precision-checks" => FireControlPrecisionChecks.Run(),
+            "fire-control-launch-bench" => FireControlPrecisionChecks.Bench(),
             "checks" => GeometryChecks.Checks(),
             "bench" => GeometryChecks.Bench(),
             "reanchor" => GeometryChecks.Reanchor(),
@@ -148,6 +150,7 @@ internal static class Program
             typeof(OrbitSphere).GetField("cachedWorld", Fields)!.SetValue(null, world);
             typeof(OrbitSphere).GetField("cachedLayer", Fields)!.SetValue(null, layer);
         }
+        (typeof(OrbitSphere).GetField("CellsPerRadianByLayer", Fields)?.GetValue(null) as Dictionary<PlanetLayer, float>)?.Clear();
         ((Dictionary<PlanetLayer, float>)typeof(OrbitSphere).GetField("RadiusByLayer", Fields)!.GetValue(null)!)[layer] = radiusWorld;
         ((Dictionary<PlanetLayer, float>)typeof(OrbitSphere).GetField("WorldPerCellByLayer", Fields)!.GetValue(null)!)[layer] = worldPerCell;
         if (!OrbitSphere.Valid || Math.Abs(OrbitSphere.CellsPerRadian - radiusWorld / worldPerCell) > 1e-5)

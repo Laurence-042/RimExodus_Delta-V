@@ -152,8 +152,8 @@ internal static partial class Program
             "lead marker anchor and volley target use the same current hull point");
         victim.pose.angularVelocity = 0.5f;
         pointPose = ShipRegistry.ShipPose(hull);
-        Check(SpaceWeaponBallistics.TrySolveIntercept(own.pose.position, own.pose, pointPose, 100f, out var intercept)
-            && OrbitSphere.Offset(pointPose.position, intercept).magnitude > 0.01f,
+        Check(SpaceWeaponBallistics.TrySolveIntercept(own.pose.direction, own.pose, pointPose, 100f, out var intercept)
+            && OrbitSphere.Offset(pointPose.direction, intercept).magnitude > 0.01f,
             "off-center rotating hull contributes rigid point velocity to shared intercept prediction");
 
         // Put the remaining usable engine in a different, friendly ship on this same Map.

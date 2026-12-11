@@ -300,7 +300,7 @@ namespace DeltaV
                 float speed = AcceleratedSpeed(BaseSpeed(weapon, magazine, SpaceWeaponService.ProjectileSpeedOf(projectile)),
                     mass, energy.kineticEnergyBonus);
                 return new SpaceWeaponParameters(magazine,
-                    new WeaponAimInfo(SpaceCollision.TargetView.Of(container).BackendToUniverse(muzzle),
+                    new WeaponAimInfo(SpaceCollision.TargetView.Of(container).BackendToDirection(muzzle),
                         muzzle, projectile, speed, weapon.WeaponProps.minRange, weapon.EffectiveRange), energy, mass,
                     magazine?.RequiredHeads(weapon) ?? 0, weapon.RequiredPropellant, weapon.Tuning?.power ?? 1, weapon.Tuning?.ShotHeat ?? 0f,
                     weapon.Tuning?.CycleTicks ?? weapon.ShotInterval, magazine?.PenetrationScale(weapon) ?? 1f);
@@ -317,7 +317,7 @@ namespace DeltaV
             Vector2 muzzle = SpaceWeaponGeometry.MuzzleMapPoint(weapon);
             WeaponAimInfo info = parameters.aim;
             return new SpaceWeaponParameters(parameters.magazine,
-                new WeaponAimInfo(SpaceCollision.TargetView.Of(container).BackendToUniverse(muzzle),
+                new WeaponAimInfo(SpaceCollision.TargetView.Of(container).BackendToDirection(muzzle),
                     muzzle, info.Projectile, info.Speed, info.MinRange, info.Range), parameters.energy, parameters.mass, parameters.heads, parameters.charge, parameters.power, parameters.shotHeat, parameters.cycleTicks, parameters.penetrationScale);
         }
 
@@ -338,24 +338,24 @@ namespace DeltaV
             return new FixedWeaponAim(weapon, target, point, SpaceTransform.WrapAngle(yaw), tick, info);
         }
 
-        internal static bool TryAim(WeaponAimInfo info, SpacePose source, SpacePose target, out Vector3 point)
+        internal static bool TryAim(WeaponAimInfo info, SpacePose source, SpacePose target, out OrbitSphere.Direction point)
         {
-            point = target.position;
+            point = target.direction;
             if (info.Laser || info.Guided) return true;
-            if (!TrySolveIntercept(info.Muzzle, source, target, info.Speed, out Vector3 lead))
+            if (!TrySolveIntercept(info.MuzzleDirection, source, target, info.Speed, out var lead))
                 return false;
-            float distance = OrbitSphere.ArcCells(info.Muzzle, lead);
+            float distance = OrbitSphere.ArcCells(info.MuzzleDirection, lead);
             if (distance < info.MinRange || distance > info.Range) return false;
             point = lead;
             return true;
         }
 
-        internal static bool TrySolveIntercept(Vector3 muzzle, SpacePose sourcePose,
-            SpacePose targetPose, float projectileSpeed, out Vector3 interceptUniverse)
+        internal static bool TrySolveIntercept(OrbitSphere.Direction muzzle, SpacePose sourcePose,
+            SpacePose targetPose, float projectileSpeed, out OrbitSphere.Direction interceptUniverse)
         {
             interceptUniverse = default;
             if (projectileSpeed <= 0f) return false;
-            Vector2 p = OrbitSphere.Offset(muzzle, targetPose.position);
+            Vector2 p = OrbitSphere.Offset(muzzle, targetPose.direction);
             Vector2 relativeVelocity = SpaceTransform.TransportVelocity(targetPose, muzzle)
                 - SpaceTransform.VelocityAtUniversePoint(sourcePose, muzzle);
             if (!SpaceTransform.TrySolveInterceptPlanar(p, relativeVelocity, projectileSpeed, out float time)) return false;

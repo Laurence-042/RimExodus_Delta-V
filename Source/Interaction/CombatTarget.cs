@@ -15,15 +15,17 @@ namespace DeltaV
         public readonly int ObjectId;
         public readonly int SystemId;
         public readonly Vector2? MapPoint;
-        public readonly Vector3 Point;
+        internal readonly OrbitSphere.Direction PointDirection;
+        public Vector3 Point => PointDirection.Vector;
         private CombatTarget(CombatTargetKind kind, DriveSubject ship = default, int objectId = 0,
-            int systemId = 0, Vector2? mapPoint = null, Vector3 point = default)
-        { Kind = kind; Ship = ship; ObjectId = objectId; SystemId = systemId; MapPoint = mapPoint; Point = point; }
+            int systemId = 0, Vector2? mapPoint = null, OrbitSphere.Direction point = default)
+        { Kind = kind; Ship = ship; ObjectId = objectId; SystemId = systemId; MapPoint = mapPoint; PointDirection = point; }
         public static CombatTarget ForShip(DriveSubject ship, int systemId = 0)
             => new CombatTarget(CombatTargetKind.Ship, ship: ship, systemId: systemId);
         public static CombatTarget ForContainer(SpaceObject obj, Vector2? point = null)
             => obj == null ? default : new CombatTarget(CombatTargetKind.Container, objectId: obj.objectId, mapPoint: point);
-        public static CombatTarget At(Vector3 point) => new CombatTarget(CombatTargetKind.Point, point: point);
+        public static CombatTarget At(Vector3 point) => At(new OrbitSphere.Direction(point));
+        internal static CombatTarget At(OrbitSphere.Direction point) => new CombatTarget(CombatTargetKind.Point, point: point);
         public bool HasLock => Kind == CombatTargetKind.Ship || Kind == CombatTargetKind.Container;
 
         // 只解析位置与刚体点速度，不混入敌对、推进能力或任何战术资格。
@@ -31,7 +33,7 @@ namespace DeltaV
         {
             result = default;
             if (Kind == CombatTargetKind.Point)
-            { result = new ResolvedCombatTarget(null, null, new SpacePose(Point, 0f)); return true; }
+            { result = new ResolvedCombatTarget(null, null, new SpacePose(PointDirection, 0f)); return true; }
             ShipBase ship = Kind == CombatTargetKind.Ship ? ShipRegistry.ShipByIdentity(Ship) : null;
             if (Kind == CombatTargetKind.Ship
                 && (ship?.IsValid != true || !ship.HasActiveRepresentation)) return false;
@@ -55,7 +57,7 @@ namespace DeltaV
             return true;
         }
         public bool Equals(CombatTarget other) => Kind == other.Kind && Ship.Equals(other.Ship)
-            && ObjectId == other.ObjectId && SystemId == other.SystemId && MapPoint.Equals(other.MapPoint) && Point.Equals(other.Point);
+            && ObjectId == other.ObjectId && SystemId == other.SystemId && MapPoint.Equals(other.MapPoint) && PointDirection.Equals(other.PointDirection);
         public override bool Equals(object obj) => obj is CombatTarget other && Equals(other);
         public override int GetHashCode() => ((int)Kind * 397 ^ Ship.GetHashCode()) * 397 ^ ObjectId ^ SystemId;
         public static bool operator ==(CombatTarget a, CombatTarget b) => a.Equals(b);
@@ -74,24 +76,29 @@ namespace DeltaV
 
     public readonly struct WeaponFireRequest
     {
-        public readonly Vector3 AimPoint;
+        internal readonly OrbitSphere.Direction AimDirection;
+        public Vector3 AimPoint => AimDirection.Vector;
         public readonly CombatTarget GuidanceTarget;
         public readonly bool ManualFire;
         public WeaponFireRequest(Vector3 aimPoint, CombatTarget guidanceTarget = default,
             bool manualFire = false)
-        { AimPoint = aimPoint; GuidanceTarget = guidanceTarget; ManualFire = manualFire; }
+            : this(new OrbitSphere.Direction(aimPoint), guidanceTarget, manualFire) { }
+        internal WeaponFireRequest(OrbitSphere.Direction aimPoint, CombatTarget guidanceTarget = default,
+            bool manualFire = false)
+        { AimDirection = aimPoint; GuidanceTarget = guidanceTarget; ManualFire = manualFire; }
     }
 
     public readonly struct WeaponAimInfo
     {
-        public readonly Vector3 Muzzle;
+        internal readonly OrbitSphere.Direction MuzzleDirection;
+        public Vector3 Muzzle => MuzzleDirection.Vector;
         public readonly Vector2 MuzzleMap;
         public readonly ThingDef Projectile;
         public readonly bool Laser, Guided;
         public readonly float Speed, MinRange, Range;
-        internal WeaponAimInfo(Vector3 muzzle, Vector2 muzzleMap, ThingDef projectile, float speed, float minRange, float range)
+        internal WeaponAimInfo(OrbitSphere.Direction muzzle, Vector2 muzzleMap, ThingDef projectile, float speed, float minRange, float range)
         {
-            Muzzle = muzzle; MuzzleMap = muzzleMap; Projectile = projectile; Speed = speed; MinRange = minRange; Range = range;
+            MuzzleDirection = muzzle; MuzzleMap = muzzleMap; Projectile = projectile; Speed = speed; MinRange = minRange; Range = range;
             var props = projectile?.GetCompProperties<CompProperties_SpaceProjectile>();
             Laser = props?.laserRange > 0f; Guided = props?.guided == true;
         }

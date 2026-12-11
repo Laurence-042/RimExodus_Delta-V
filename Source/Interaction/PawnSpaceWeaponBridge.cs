@@ -136,9 +136,9 @@ namespace DeltaV
                 return false;
             if (automatic)
             {
-                Vector3 muzzle = SpaceTransform.MapPointToUniverse(container, pawn.Map,
+                var muzzle = SpaceTransform.MapPointDirection(container, pawn.Map,
                     new Vector2(pawn.DrawPos.x, pawn.DrawPos.z));
-                Vector3 aim = SpaceTransform.MapPointToUniverse(container, pawn.Map, mapPoint);
+                var aim = SpaceTransform.MapPointDirection(container, pawn.Map, mapPoint);
                 if (!ShipFireSafety.ClearAutomaticAllies(universe, vessel, muzzle, aim, passesFleet: true)) return false;
             }
 

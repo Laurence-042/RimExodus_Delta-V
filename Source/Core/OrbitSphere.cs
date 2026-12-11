@@ -9,7 +9,7 @@ namespace DeltaV
     /// <summary>
     /// 轨道球面几何的唯一入口（AGENTS §5：宇宙坐标是球面绝对坐标）。
     ///
-    /// universe 位置 = 轨道层球面上的单位方向向量（SpacePose.position）；
+    /// universe 位置 = 轨道层球面上的双精度单位方向（SpacePose.direction）；position 仅为 float 视图。
     /// 切空间约定与旧平面系一致：x = 东向、y = 北向（东向基手性沿用阶段2 EastSign 结论）。
     ///
     /// 尺度（星区架构 §8）：CellsPerTile 是**设置项**（默认 20000）——1 个星区
@@ -51,10 +51,6 @@ namespace DeltaV
             public static Direction operator -(Direction a, Direction b) => new Direction(a.x - b.x, a.y - b.y, a.z - b.z);
             public static Direction operator *(Direction a, double scale) => new Direction(a.x * scale, a.y * scale, a.z * scale);
         }
-        // Relative chord in simulation cells; never subtract float planet-model positions.
-        internal static Direction ChordVector(Direction from, Direction to) =>
-            ChordVectorNormalized(from.Normalized, to.Normalized);
-
         // Callers may reuse normalized directions within one query, before cell scaling.
         internal static Direction ChordVectorNormalized(Direction from, Direction to) =>
             (to - from) * CellsPerRadian;
@@ -73,6 +69,7 @@ namespace DeltaV
         private static PlanetLayer cachedLayer;
         private static readonly Dictionary<PlanetLayer, float> RadiusByLayer = new Dictionary<PlanetLayer, float>();
         private static readonly Dictionary<PlanetLayer, float> WorldPerCellByLayer = new Dictionary<PlanetLayer, float>();
+        private static readonly Dictionary<PlanetLayer, float> CellsPerRadianByLayer = new Dictionary<PlanetLayer, float>();
         private static readonly Dictionary<PlanetTile, double> SolidAngleByTile = new Dictionary<PlanetTile, double>();
         private static readonly List<PlanetTile> NeighborBuffer = new List<PlanetTile>(6);
 
@@ -144,7 +141,13 @@ namespace DeltaV
         /// <summary>指定层上 1 弧度弧长对应的宇宙格数（球面上量距的换算系数）。</summary>
         public static float CellsPerRadianOf(PlanetLayer layer)
         {
-            return RadiusOf(layer) / WorldPerCellOf(layer);
+            if (!LayerUsable(layer)) return RadiusOf(layer) / WorldPerCellOf(layer);
+            if (!CellsPerRadianByLayer.TryGetValue(layer, out float value))
+            {
+                value = RadiusOf(layer) / WorldPerCellOf(layer);
+                CellsPerRadianByLayer[layer] = value;
+            }
+            return value;
         }
 
         /// <summary>1 弧度弧长对应的宇宙格数（球面上量距的换算系数）。</summary>
@@ -242,6 +245,7 @@ namespace DeltaV
             cachedLayer = null;
             RadiusByLayer.Clear();
             WorldPerCellByLayer.Clear();
+            CellsPerRadianByLayer.Clear();
             SolidAngleByTile.Clear();
         }
 

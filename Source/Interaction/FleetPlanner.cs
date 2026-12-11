@@ -343,10 +343,10 @@ namespace DeltaV
         {
             if (own == null || !LeaderControlsFire(leader) || leader.EffectiveFireControlMode != ShipFireControlMode.Manual
                 || universe.Fleets.Children(leader.Identity).Count == 0) return;
-            Vector3 point;
+            OrbitSphere.Direction point;
             if (intent.localPoint.HasValue)
-                point = SpaceTransform.MapPointToUniverse(own, leader.Map, intent.localPoint.Value);
-            else if (intent.target.TryResolve(universe, out var resolved)) point = resolved.Pose.position;
+                point = SpaceTransform.MapPointDirection(own, leader.Map, intent.localPoint.Value);
+            else if (intent.target.TryResolve(universe, out var resolved)) point = resolved.Pose.direction;
             else return;
             CombatTarget? designation = null;
             DispatchManual(leader);
@@ -373,7 +373,7 @@ namespace DeltaV
                             || old.Origin != leader.Identity || old.Leader != parent.Identity)) RemoveFire(child);
                         if (intent.main || intent.secondary)
                         {
-                            Vector3 origin = ShipRegistry.ShipPose(leader).position;
+                            var origin = ShipRegistry.ShipPose(leader).direction;
                             designation ??= ShipFireControl.FleetTargetAlongRay(universe, leader, own, origin,
                                 OrbitSphere.Offset(origin, point).normalized);
                             if (designation.Value.Kind == CombatTargetKind.Ship) drones.Add(member);
@@ -425,7 +425,7 @@ namespace DeltaV
 
         private void PlanFire(ShipBase leader, CombatTarget target,
             FleetFireCommandKind kind,
-            List<ShipBase> members, Vector3? manualPoint = null, DriveSubject origin = default)
+            List<ShipBase> members, OrbitSphere.Direction? manualPoint = null, DriveSubject origin = default)
         {
             if (members.Count == 0) return;
             if (target.Kind != CombatTargetKind.Ship || !target.TryResolve(universe, out var resolved))

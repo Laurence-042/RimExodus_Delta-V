@@ -15,6 +15,9 @@ This file records player-visible changes in released versions and the near-term 
 
 ## 下一版本计划 / Next version plan
 
+火控与准星精度（待游戏内验收）：修正大尺度下瞄点、炮口和友军挡线判断的舍入误差，减少普通弹与扇射的重复坐标转换。保留现有开火、资源和冷却规则。
+Fire-control and reticle precision (pending playtest): reduces rounding errors in aim points, muzzles and friendly-fire checks at large scales, and removes redundant direction conversions for ordinary and fan shots. Existing firing, resource and cooldown rules remain.
+
 战术搜索与火控优化（开发分支，待游戏内验收）：默认 AI 根据附近火力、炮塔转向和冷却选择射位，以船体中心为瞄准目标，并倾向利用机动优势绕侧。玩家指定部位、自定义精细策略和实际命中、开火规则保留；搜索卡顿与战斗体验待新档复测。
 Tactical search and fire-control optimization (development branch, pending playtest): default AI chooses positions using nearby firepower, turret traverse and cooldown, aims at hull centers and favors flanking with a mobility advantage. Explicit part orders, custom detailed strategies, hit rules and firing checks remain; search stalls and combat behavior need a new-game playtest.
 

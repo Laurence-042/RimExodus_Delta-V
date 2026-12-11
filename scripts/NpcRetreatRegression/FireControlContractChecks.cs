@@ -35,7 +35,7 @@ internal static partial class Program
             Check(!universe.Weapons.ApplyControl(weapon, source, new WeaponControlCommand(handle, resolved, prepared))
                 && trackingSolveCalls == 0, "PD reuses selected lead but preserves cooldown gate");
             info = SpaceWeaponService.AimInfo(weapon, source);
-            var changed = new WeaponAimInfo(info.Muzzle, info.MuzzleMap, info.Projectile, info.Speed + 1, info.MinRange, info.Range);
+            var changed = new WeaponAimInfo(info.MuzzleDirection, info.MuzzleMap, info.Projectile, info.Speed + 1, info.MinRange, info.Range);
             trackingSolveCalls = 0;
             universe.Weapons.ApplyControl(weapon, source,
                 new WeaponControlCommand(handle, resolved, new WeaponTrackingAim(changed, point)));
@@ -481,7 +481,7 @@ internal static partial class Program
                 new SpacePose(OrbitSphere.Move(gunFrame.pose.position, new Vector2(-8, 0)), 0));
             universe.RegisterObject(escortFrame);
             bool Clear(bool top) => ShipFireSafety.ClearAutomaticAllies(universe, gunHull.Vessel,
-                gunFrame.pose.position, remnant.pose.position, passesFleet: top);
+                gunFrame.pose.direction, remnant.pose.direction, passesFleet: top);
             Check(!Clear(true), "a different friendly fleet blocks a top mount");
             Check(universe.Fleets.Attach(player, gunHull.Vessel.Identity, escort.Vessel.Identity).Accepted,
                 "escort enters the firing ship's fleet");
@@ -528,16 +528,16 @@ internal static partial class Program
         }
         hull.combat.fireControlMode = ShipFireControlMode.Automatic;
         Check(!ShipFireSafety.ClearAutomaticAllies(universe, hull.Vessel,
-                own.pose.position, protectedTarget.pose.position),
+                own.pose.direction, protectedTarget.pose.direction),
             "automatic fire control with ship safety enabled refuses a same-faction object in the firing line");
         hull.combat.fireControlMode = ShipFireControlMode.Manual;
         Check(ShipFireSafety.ClearAutomaticAllies(universe, hull.Vessel,
-                own.pose.position, protectedTarget.pose.position),
+                own.pose.direction, protectedTarget.pose.direction),
             "manual fire control does not acquire the automatic allied-object gate");
         hull.combat.fireControlMode = ShipFireControlMode.Automatic;
         hull.combat.avoidFriendlyFire = false;
         Check(ShipFireSafety.ClearAutomaticAllies(universe, hull.Vessel,
-                own.pose.position, protectedTarget.pose.position),
+                own.pose.direction, protectedTarget.pose.direction),
             "disabling the ship safety setting releases the automatic allied-object gate");
         hull.combat.avoidFriendlyFire = true;
         universe.Controls.Reset();
@@ -610,7 +610,7 @@ internal static partial class Program
                     if (i < 115 || i >= 120) continue;
                     if (!handle.TryResolve(universe, out var resolved)) throw new Exception("drifting target did not resolve");
                     var info = SpaceWeaponService.AimInfo(weapon, own);
-                    if (!SpaceWeaponBallistics.TryAim(info, own.pose, resolved.Pose, out Vector3 point))
+                    if (!SpaceWeaponBallistics.TryAim(info, own.pose, resolved.Pose, out var point))
                         throw new Exception("drifting intercept should be in range");
                     Vector2 line = SpaceTransform.UniverseToMapPoint(own, shooter.Map, point) - info.MuzzleMap;
                     trackingError = Mathf.Max(trackingError,
@@ -673,7 +673,7 @@ internal static partial class Program
         Check(!free.HasLock && free.TryResolve(universe, out var freePose) && freePose.Container == null,
             "free aim has a position but no implicit guidance lock");
         Vector2 direction = OrbitSphere.Offset(own.pose.position, ShipRegistry.ShipPose(hull).position).normalized;
-        CombatTarget manual = ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.position, direction, player);
+        CombatTarget manual = ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.direction, direction, player);
         Check(manual.Kind == CombatTargetKind.Ship && manual.Ship == hull.Identity,
             "manual ray lock records the enemy ship inside the nearest intersected container");
 
@@ -759,7 +759,7 @@ internal static partial class Program
         RemoveFixtureBuilding(engine, victim.map);
         Refresh();
         Check(ShipFireControl.Candidates(attacker, own, victim).Any() && identity.TryResolve(universe, out _)
-            && ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.position, direction, player).Ship == hull.Identity,
+            && ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.direction, direction, player).Ship == hull.Identity,
             "powerless ship retains automatic, manual and in-flight target eligibility");
         Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
         missile.pose.velocity = Vector2.up * props.speed;
@@ -946,10 +946,10 @@ internal static partial class Program
         }
         flights.Remove(maplessLock); universe.objects.Remove(maplessChaser);
         flights.Remove(archiveFlight); universe.objects.Remove(archiveMissile);
-        CombatTarget wreck = ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.position, direction, player);
+        CombatTarget wreck = ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.direction, direction, player);
         Check(wreck.Kind == CombatTargetKind.Container && wreck.ObjectId == victim.objectId,
             "manual ray locking can still select console-free debris in the nearest container");
-        Check(!ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.position, -direction, player).HasLock,
+        Check(!ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.direction, -direction, player).HasLock,
             "manual ray miss remains unlocked");
         Check(typeof(CompSpaceWeapon).GetField("pdTargetId", Private) == null
             && typeof(SpaceWeaponService).GetMethod("TargetAlongRay") == null,
@@ -1037,9 +1037,9 @@ internal static partial class Program
         universe.objects.Add(nearest); universe.objects.Add(incoming);
         Set(universe, "objectById", null); // Container handle lookup follows the fixture list.
         var fire = new ShipFireControl(universe, ship.Identity);
-        Vector3 muzzle = SpaceWeaponService.AimInfo(weapon, own).Muzzle;
+        var muzzle = SpaceWeaponService.AimInfo(weapon, own).MuzzleDirection;
         fire.CollectInterceptionCandidates(ship, own);
-        Check(fire.FindPdTarget(weapon, muzzle) == incoming,
+        Check(fire.FindPdTargetWithAim(weapon, muzzle, out _) == incoming,
             "point defense prioritizes an approaching projectile over a nearer receding candidate");
         var bodyDef = TestBuildingDef("pdCoverageMissile");
         bodyDef.comps.Add(new CompProperties_SpaceProjectile { guided = true });
@@ -1048,29 +1048,29 @@ internal static partial class Program
         var reserved = (Dictionary<int, float>)typeof(ShipFireControl)
             .GetField("pdReservedDamage", Private).GetValue(fire);
         reserved[incoming.objectId] = 20f;
-        Check(fire.FindPdTarget(weapon, muzzle) == incoming,
+        Check(fire.FindPdTargetWithAim(weapon, muzzle, out _) == incoming,
             "two point-defense laser hits do not prematurely abandon a 25 HP missile");
         reserved[incoming.objectId] = 30f;
-        Check(fire.FindPdTarget(weapon, muzzle) == nearest,
+        Check(fire.FindPdTargetWithAim(weapon, muzzle, out _) == nearest,
             "a missile with three assigned laser hits gives another target the next weapon");
         var candidates = (List<SpaceObject>)typeof(ShipFireControl)
             .GetField("interceptionCandidates", Private).GetValue(fire);
         candidates.Remove(nearest);
-        Check(fire.FindPdTarget(weapon, muzzle) == null,
+        Check(fire.FindPdTargetWithAim(weapon, muzzle, out _) == null,
             "when every reachable threat is covered, additional guns hold fire");
         candidates.Add(nearest);
         reserved.Clear();
         incoming.pose.velocity = Vector2.right * 10f;
-        Check(fire.FindPdTarget(weapon, muzzle) == nearest,
+        Check(fire.FindPdTargetWithAim(weapon, muzzle, out _) == nearest,
             "point defense falls back to the nearest target when none is approaching");
         CombatTarget handle = CombatTarget.ForContainer(nearest);
-        Check(fire.PdTargetValid(weapon, handle, muzzle, out _), "point defense does not require a ship or propulsion");
+        Check(fire.PdTargetWithAim(weapon, handle, muzzle, out _, out _), "point defense does not require a ship or propulsion");
         universe.objects.Remove(nearest);
         Set(universe, "objectById", null);
-        Check(!fire.PdTargetValid(weapon, handle, muzzle, out _), "point-defense lock becomes invalid immediately when its object is removed");
+        Check(!fire.PdTargetWithAim(weapon, handle, muzzle, out _, out _), "point-defense lock becomes invalid immediately when its object is removed");
         incoming.faction = player;
         fire.CollectInterceptionCandidates(ship, own);
-        Check(fire.FindPdTarget(weapon, muzzle) == null, "point defense never selects a friendly projectile");
+        Check(fire.FindPdTargetWithAim(weapon, muzzle, out _) == null, "point defense never selects a friendly projectile");
         universe.objects.Remove(incoming);
         Set(universe, "objectById", null);
 
@@ -1097,7 +1097,7 @@ internal static partial class Program
                 && !ShipFireControl.Candidates(ship, own, personnel).Any()
                 && ShipFireControl.CandidateValid(ship, own, vessel, vesselComp.Vessel),
                 "ship fire control selects the integrated hull and never personnel");
-            CombatTarget ray = ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.position,
+            CombatTarget ray = ShipFireControl.ManualTargetAlongRay(universe, own, own.pose.direction,
                 new Vector2(0f, 1f), ship.Faction);
             Check(!ray.TryResolve(universe, out var rayVictim) || rayVictim.Container != personnel,
                 "manual missiles never lock personnel along the ray");

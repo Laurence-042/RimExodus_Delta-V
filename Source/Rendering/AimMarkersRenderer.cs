@@ -25,7 +25,7 @@ namespace DeltaV
         private static Material aimMaterial;
 
         /// <summary>发射一枚标记四边形到前台层槽位（返回是否消耗；slot 递增由调用方持有）。</summary>
-        internal static bool EmitMarker(SpaceObject frame, Map frameMap, Vector3 universePos,
+        internal static bool EmitMarker(SpaceObject frame, Map frameMap, OrbitSphere.Direction universePos,
             AimMarkerKind kind, ShellLayer layer, ref int slot)
         {
             EnsureMaterials();

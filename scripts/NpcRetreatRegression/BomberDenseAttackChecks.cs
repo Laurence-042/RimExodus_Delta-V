@@ -86,7 +86,7 @@ internal static partial class Program
             var weapon = drone.parent.GetComp<CompSpaceWeapon>();
             var source = universe.FrameForShip(drone.Vessel);
             return ShipFireSafety.ClearAutomaticAllies(universe, drone.Vessel,
-                SpaceWeaponService.AimInfo(weapon, source).Muzzle, enemy.pose.position,
+                SpaceWeaponService.AimInfo(weapon, source).MuzzleDirection, enemy.pose.direction,
                 passesFleet: weapon.WeaponProps.topTurret);
         }
         var member = drones[1].Vessel;

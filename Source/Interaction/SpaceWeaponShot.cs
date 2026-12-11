@@ -39,7 +39,8 @@ namespace DeltaV
         private readonly UniverseManager universe;
         public readonly CompSpaceWeapon weapon;
         public readonly SpaceObject container;
-        public readonly Vector3 aimPoint;
+        internal readonly OrbitSphere.Direction aimDirection;
+        public Vector3 aimPoint => aimDirection.Vector;
         public readonly CombatTarget guidanceTarget;
         public readonly bool manualFire;
         public SpaceObject target { get; private set; }
@@ -47,7 +48,12 @@ namespace DeltaV
         public CompProperties_SpaceProjectile projectileProps;
         public CompSpaceWeaponMagazine magazine;
         public Vector2 muzzleMap;
-        public Vector3 muzzleUniverse;
+        internal OrbitSphere.Direction muzzleDirection;
+        public Vector3 muzzleUniverse
+        {
+            get => muzzleDirection.Vector;
+            set => muzzleDirection = new OrbitSphere.Direction(value).Normalized;
+        }
         public float desiredMapAngle;
         public float launchMapAngle;
         public float speed;
@@ -73,7 +79,7 @@ namespace DeltaV
             this.universe = universe;
             this.weapon = weapon;
             this.container = container;
-            aimPoint = request.AimPoint;
+            aimDirection = request.AimDirection;
             guidanceTarget = request.GuidanceTarget;
             manualFire = request.ManualFire;
             damageScale = weapon.WeaponProps.impactScale * (weapon.Tuning?.power ?? 1);
@@ -134,16 +140,14 @@ namespace DeltaV
             var source = SpaceCollision.TargetView.Of(container);
             Vector2 tangent = source.DirectionToUniverse(source.ToLocal(muzzleMap), mapDirection);
             if (tangent.sqrMagnitude < 1e-8f) return false;
-            OrbitSphere.Basis(muzzleUniverse, out Vector3 east, out Vector3 north);
-            Vector3 directionWorld = east * tangent.x + north * tangent.y;
             var spec = new SpaceProjectileLaunchSpec(speed, ignitionDelayTicks,
                 coldLaunchSpeed, damageScale, armorPenetrationScale, parameters.mass, parameters.power,
                 selfFire: SelfFire, timedFuseDistance: timedFuseDistance, damageSource: damageSource);
             bool traceCannon = DeltaVLog.Enabled(DeltaVLogModule.Development)
                 && weapon.WeaponProps.projectileDef == DeltaVDefOf.DeltaV_Projectile_Cannon
                 && guidanceTarget.Kind == CombatTargetKind.Ship;
-            if (!universe.Projectiles.Launch(projectileDef, container, muzzleUniverse,
-                directionWorld, weapon.parent.Faction, weapon.parent, guidanceTarget, spec,
+            if (!universe.Projectiles.LaunchTangent(projectileDef, container, muzzleDirection,
+                tangent, weapon.parent.Faction, weapon.parent, guidanceTarget, spec,
                 traceCannon ? aimPoint : (Vector3?)null,
                 SpaceTransform.WrapAngle(launchMapAngle - desiredMapAngle) * Mathf.Rad2Deg,
                 spread * Mathf.Rad2Deg, weapon, muzzleMap))
@@ -185,22 +189,22 @@ namespace DeltaV
             bool coldLaunch = ignitionDelayTicks > 0;
             CompSpaceWeaponTraverse traverse = weapon.Component<CompSpaceWeaponTraverse>();
 
-            Vector2 aimMap = preparedAimMap ?? SpaceCollision.TargetView.Of(container).UniverseToBackend(aimPoint);
+            Vector2 aimMap = preparedAimMap ?? SpaceCollision.TargetView.Of(container).UniverseToBackend(aimDirection);
             if (!preparedAimMap.HasValue && traverse != null)
             {
                 SpaceWeaponService.AimLocal(weapon, aimMap, parameters.aim.MuzzleMap);
                 parameters = SpaceWeaponBallistics.AtCurrentMuzzle(weapon, container, parameters);
             }
             muzzleMap = parameters.aim.MuzzleMap;
-            muzzleUniverse = parameters.aim.Muzzle;
+            muzzleDirection = parameters.aim.MuzzleDirection;
             ShipBase owner = weapon.OwnerShip;
             damageSource = SpaceDamageSource.From(owner, container);
             timedFuseDistance = manualFire && owner?.Combat?.manualFireMode == ShipManualFireMode.PrecisionStrike
-                ? OrbitSphere.ArcCells(muzzleUniverse, aimPoint) : -1f;
+                ? OrbitSphere.ArcCells(muzzleDirection, aimDirection) : -1f;
             float baseAngle = ShipOrientation.AngleFromRot4(weapon.parent.Rotation);
             if (!manualFire || weapon.coverage.range > 0f)
             {
-                float shotDistance = OrbitSphere.Offset(muzzleUniverse, aimPoint).magnitude;
+                float shotDistance = OrbitSphere.Offset(muzzleDirection, aimDirection).magnitude;
                 if (shotDistance < weapon.WeaponProps.minRange
                     || shotDistance > weapon.EffectiveRange) return Reject(WeaponReject.Range);
             }
@@ -246,8 +250,8 @@ namespace DeltaV
                 var source = SpaceCollision.TargetView.Of(container);
                 Vector2 direction = source.DirectionToUniverse(source.ToLocal(muzzleMap),
                     SpaceTransform.Rotate(Vector2.right, launchMapAngle));
-                Vector3 end = OrbitSphere.Move(muzzleUniverse, direction.normalized * delta.magnitude);
-                if (!ShipFireSafety.ClearAutomaticAllies(universe, owner, muzzleUniverse, end,
+                var end = OrbitSphere.Move(muzzleDirection, direction.normalized * delta.magnitude);
+                if (!ShipFireSafety.ClearAutomaticAllies(universe, owner, muzzleDirection, end,
                     passesFleet: weapon.WeaponProps.topTurret))
                     return Reject(WeaponReject.Safety);
             }
@@ -275,15 +279,14 @@ namespace DeltaV
             var spec = new SpaceProjectileLaunchSpec(speed, 0, speed, damageScale,
                 armorPenetrationScale, parameters.mass / weapon.WeaponProps.projectilesPerShot,
                 parameters.power, selfFire, timedFuseDistance, damageSource);
-            OrbitSphere.Basis(muzzleUniverse, out Vector3 east, out Vector3 north);
+            var source = SpaceCollision.TargetView.Of(container);
             for (int i = 0; i < weapon.WeaponProps.projectilesPerShot; i++)
             {
                 Vector2 direction = SpaceTransform.Rotate(Vector2.right, launchMapAngle + FanOffset(weapon.WeaponProps, i));
-                var source = SpaceCollision.TargetView.Of(container);
                 Vector2 tangent = source.DirectionToUniverse(source.ToLocal(muzzleMap), direction);
                 // Prevalidated mapless pellets have no fallible lease/allocation step.
-                universe.Projectiles.Launch(projectileDef, container, muzzleUniverse,
-                    east * tangent.x + north * tangent.y, weapon.parent.Faction, weapon.parent, default, spec,
+                universe.Projectiles.LaunchTangent(projectileDef, container, muzzleDirection,
+                    tangent, weapon.parent.Faction, weapon.parent, default, spec,
                     weapon: weapon, muzzleMap: muzzleMap);
             }
             return true;

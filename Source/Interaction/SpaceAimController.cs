@@ -32,7 +32,7 @@ namespace DeltaV
         private readonly Dictionary<Map, IDisposable> previewSubscriptions = new Dictionary<Map, IDisposable>();
         private readonly HashSet<Map> previewDependencies = new HashSet<Map>();
         private readonly List<Map> staleDependencies = new List<Map>();
-        private IReadOnlyList<Vector3> previewPoints;
+        private IReadOnlyList<OrbitSphere.Direction> previewPoints;
 
         /// <summary>瞄准的船（带种类的跨图稳定身份）。</summary>
         public readonly DriveSubject ownerId;
@@ -112,10 +112,10 @@ namespace DeltaV
                 previewFrame = Time.frameCount;
                 previewObjectCount = universe.objects.Count;
             }
-            foreach (Vector3 point in previewPoints)
+            foreach (var point in previewPoints)
                 AimMarkersRenderer.EmitMarker(frame, frameMap, point, AimMarkerKind.Lead, layer, ref slot);
             AimMarkersRenderer.EmitMarker(frame, frameMap,
-                SpaceTransform.MapPointToUniverse(frame, frameMap, LocalAimPoint), AimMarkerKind.Aim, layer, ref slot);
+                SpaceTransform.MapPointDirection(frame, frameMap, LocalAimPoint), AimMarkerKind.Aim, layer, ref slot);
             universe.Performance.Record(PerformanceStage.AimPreview, start);
             return slot;
         }

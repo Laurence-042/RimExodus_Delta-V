@@ -12,12 +12,12 @@ namespace DeltaV
     {
         internal readonly CompSpaceWeapon Weapon;
         internal readonly CombatTarget Target;
-        internal readonly Vector3 Point;
+        internal readonly OrbitSphere.Direction Point;
         internal readonly float HullAngle;
         internal readonly int Tick;
         private readonly WeaponAimInfo input;
 
-        internal FixedWeaponAim(CompSpaceWeapon weapon, CombatTarget target, Vector3 point,
+        internal FixedWeaponAim(CompSpaceWeapon weapon, CombatTarget target, OrbitSphere.Direction point,
             float hullAngle, int tick, WeaponAimInfo input)
         { Weapon = weapon; Target = target; Point = point; HullAngle = hullAngle; Tick = tick; this.input = input; }
 
@@ -31,14 +31,14 @@ namespace DeltaV
     internal readonly struct WeaponTrackingAim
     {
         private readonly WeaponAimInfo input;
-        internal readonly Vector3 Point;
+        internal readonly OrbitSphere.Direction Point;
         private readonly int tick;
-        internal WeaponTrackingAim(WeaponAimInfo input, Vector3 point)
+        internal WeaponTrackingAim(WeaponAimInfo input, OrbitSphere.Direction point)
         { this.input = input; Point = point; tick = Find.TickManager.TicksGame; }
         internal bool Matches(WeaponAimInfo live) => tick == Find.TickManager.TicksGame
             && input.Projectile == live.Projectile && input.Speed == live.Speed
             && input.MinRange == live.MinRange && input.Range == live.Range
-            && input.Muzzle.Equals(live.Muzzle) && input.MuzzleMap.Equals(live.MuzzleMap);
+            && input.MuzzleDirection.Equals(live.MuzzleDirection) && input.MuzzleMap.Equals(live.MuzzleMap);
     }
 
     /// <summary>Controller intent only. A resolved target is valid for this call, never a held position snapshot.</summary>
@@ -119,13 +119,13 @@ namespace DeltaV
             SpaceWeaponEnergy energy = canFire ? weapon.ExecutionEnergy : weapon.QueryEnergy;
             SpaceWeaponParameters parameters = SpaceWeaponBallistics.Read(weapon, container, energy, canFire);
             WeaponAimInfo info = parameters.aim;
-            Vector3 aim;
+            OrbitSphere.Direction aim;
             Vector2 localAim;
             bool interceptPossible = true;
             if (command.LocalPoint.HasValue)
             {
                 localAim = command.LocalPoint.Value;
-                aim = SpaceCollision.TargetView.Of(container).BackendToUniverse(localAim);
+                aim = SpaceCollision.TargetView.Of(container).BackendToDirection(localAim);
             }
             else if (command.FixedAim is FixedWeaponAim shared)
             {
@@ -139,7 +139,7 @@ namespace DeltaV
             }
             else
             {
-                aim = command.Resolved.Pose.position;
+                aim = command.Resolved.Pose.direction;
                 bool reused = command.TrackingAim is WeaponTrackingAim tracked && tracked.Matches(info);
                 if (reused) aim = command.TrackingAim.Value.Point;
                 if (command.Predict && !reused && !SpaceWeaponBallistics.TryAim(info, container.pose, command.Resolved.Pose, out aim))
@@ -150,7 +150,7 @@ namespace DeltaV
                         return Reject(WeaponReject.Intercept, command.Trigger);
                     }
                     interceptPossible = false;
-                    aim = command.Resolved.Pose.position;
+                    aim = command.Resolved.Pose.direction;
                 }
                 localAim = SpaceCollision.TargetView.Of(container).UniverseToBackend(aim);
             }
@@ -167,8 +167,8 @@ namespace DeltaV
             long guidanceStart = perf.Start();
             CombatTarget guidance = command.Target;
             if (!guidance.HasLock && info.Guided && command.Source == WeaponControlSource.Manual)
-                guidance = ShipFireControl.ManualTargetAlongRay(universe, container, info.Muzzle,
-                    OrbitSphere.Offset(info.Muzzle, aim).normalized, weapon.parent.Faction);
+                guidance = ShipFireControl.ManualTargetAlongRay(universe, container, info.MuzzleDirection,
+                    OrbitSphere.Offset(info.MuzzleDirection, aim).normalized, weapon.parent.Faction);
             perf.Record(PerformanceStage.WeaponGuidance, guidanceStart);
             var request = new WeaponFireRequest(aim, guidance,
                 command.Source == WeaponControlSource.Manual);
@@ -204,8 +204,8 @@ namespace DeltaV
             if (delta.sqrMagnitude > 1e-6f) traverse.AimAt(weapon.ClampAim(Mathf.Atan2(delta.y, delta.x)));
         }
 
-        internal static Vector3 TargetingMuzzle(CompSpaceWeapon weapon, SpaceObject container)
-            => SpaceCollision.TargetView.Of(container).BackendToUniverse(
+        internal static OrbitSphere.Direction TargetingMuzzle(CompSpaceWeapon weapon, SpaceObject container)
+            => SpaceCollision.TargetView.Of(container).BackendToDirection(
                 SpaceWeaponGeometry.MuzzleMapPoint(weapon));
 
         internal static bool CanTrack(CompSpaceWeapon weapon)

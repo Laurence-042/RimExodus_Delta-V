@@ -222,13 +222,18 @@ namespace DeltaV
         /// 自动驾驶相对速度/宿主前馈、对接完成的宿主速度继承共用本入口，不得各写一份
         /// 基变换点乘（2026-09-21 去重收口，不变量 #21）。</summary>
         public static Vector2 TransportVelocity(SpacePose pose, Vector3 frameDirection)
-            => OrbitSphere.Components(new OrbitSphere.Direction(frameDirection), pose.motion);
+            => TransportVelocity(pose, new OrbitSphere.Direction(frameDirection));
+
+        internal static Vector2 TransportVelocity(SpacePose pose, OrbitSphere.Direction frameDirection)
+            => OrbitSphere.Components(frameDirection, pose.motion);
 
         /// <summary>速度、冲量等切向量共用同一换基，调用方不得自行重建球面基。</summary>
         public static Vector2 TransportTangent(Vector2 vector, Vector3 sourceDirection, Vector3 frameDirection)
+            => TransportTangent(vector, new OrbitSphere.Direction(sourceDirection), new OrbitSphere.Direction(frameDirection));
+
+        internal static Vector2 TransportTangent(Vector2 vector, OrbitSphere.Direction sourceDirection, OrbitSphere.Direction frameDirection)
         {
-            return OrbitSphere.Components(new OrbitSphere.Direction(frameDirection),
-                OrbitSphere.Tangent(new OrbitSphere.Direction(sourceDirection), vector));
+            return OrbitSphere.Components(frameDirection, OrbitSphere.Tangent(sourceDirection, vector));
         }
 
         /// <summary>从质心到共同作用点的力臂，表达在该作用点的切空间。</summary>
@@ -243,11 +248,17 @@ namespace DeltaV
         /// 锚点平移、角运动及移动切基变化；随动对接、船心与硬点制导共用。
         /// </summary>
         public static Vector2 VelocityAtLocalPoint(SpacePose pose, Vector2 localPoint, Vector3 pointDirection)
+            => VelocityAtLocalPoint(pose, localPoint, new OrbitSphere.Direction(pointDirection));
+
+        internal static Vector2 VelocityAtLocalPoint(SpacePose pose, Vector2 localPoint, OrbitSphere.Direction pointDirection)
         {
             return VelocityAtMovingLocalPoint(pose, localPoint, Vector2.zero, pointDirection);
         }
 
         public static Vector2 VelocityAtUniversePoint(SpacePose pose, Vector3 point) =>
+            VelocityAtUniversePoint(pose, new OrbitSphere.Direction(point));
+
+        internal static Vector2 VelocityAtUniversePoint(SpacePose pose, OrbitSphere.Direction point) =>
             VelocityAtLocalPoint(pose, UniverseToShipLocal(pose, point), point);
 
         public static Vector2 RelativeVelocityAtContact(SpacePose projectile, SpacePose defender, Vector3 point) =>
@@ -256,6 +267,10 @@ namespace DeltaV
         /// <summary>随宿主移动且在宿主局部系内自行运动的目标点速度；战斗环绕与随动制导共用。</summary>
         public static Vector2 VelocityAtMovingLocalPoint(SpacePose pose, Vector2 localPoint,
             Vector2 localVelocity, Vector3 pointDirection)
+            => VelocityAtMovingLocalPoint(pose, localPoint, localVelocity, new OrbitSphere.Direction(pointDirection));
+
+        internal static Vector2 VelocityAtMovingLocalPoint(SpacePose pose, Vector2 localPoint,
+            Vector2 localVelocity, OrbitSphere.Direction pointDirection)
         {
             if (pose.motion.LengthSquared == 0d && pose.angularVelocity == 0f
                 && localVelocity.x == 0f && localVelocity.y == 0f)
@@ -267,7 +282,7 @@ namespace DeltaV
             var normal = point.Normalized;
             velocity = (velocity - normal * OrbitSphere.Direction.Dot(normal, velocity))
                 * (radius / Math.Sqrt(point.LengthSquared));
-            return OrbitSphere.Components(new OrbitSphere.Direction(pointDirection), velocity);
+            return OrbitSphere.Components(pointDirection, velocity);
         }
 
         /// <summary>反求锚点速度，使指定刚体点具有给定速度；不改位置或角速度。</summary>
@@ -436,9 +451,12 @@ namespace DeltaV
         }
 
         internal static Vector2 UniverseTangentToShipDirection(SpacePose pose, Vector3 point, Vector2 tangent)
+            => UniverseTangentToShipDirection(pose, new OrbitSphere.Direction(point), tangent);
+
+        internal static Vector2 UniverseTangentToShipDirection(SpacePose pose, OrbitSphere.Direction point, Vector2 tangent)
         {
             if (tangent.sqrMagnitude < 1e-8f) return Vector2.zero;
-            var normal = new OrbitSphere.Direction(point).Normalized;
+            var normal = point.Normalized;
             var world = OrbitSphere.Tangent(normal, tangent);
             var frame = new Frame(pose);
             double facing = OrbitSphere.Direction.Dot(normal, frame.up);
@@ -575,6 +593,9 @@ namespace DeltaV
         /// 所以必须再加上 ShipLocalOrigin——漏加会让所有代理整体偏移半张地图。
         /// </summary>
         public static Vector3 FocusedDrawPosition(SpaceObject focused, Map focusedMap, Vector3 universeDir, float altitude)
+            => FocusedDrawPosition(focused, focusedMap, new OrbitSphere.Direction(universeDir), altitude);
+
+        internal static Vector3 FocusedDrawPosition(SpaceObject focused, Map focusedMap, OrbitSphere.Direction universeDir, float altitude)
         {
             Vector2 mapPoint = UniverseToMapPoint(focused, focusedMap, universeDir);
             return new Vector3(mapPoint.x, altitude, mapPoint.y);

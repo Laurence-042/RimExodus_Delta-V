@@ -31,24 +31,24 @@ internal static partial class Program
         foreach (Vector2 muzzleOffset in new[] { Vector2.zero, new Vector2(15, -8) })
         {
             source.pose.velocity = velocities.Item1;
-            Vector3 muzzle = OrbitSphere.Move(source.pose.position, muzzleOffset);
+            var muzzle = OrbitSphere.Move(source.pose.direction, muzzleOffset);
             var victim = new SpacePose(OrbitSphere.Move(muzzle, new Vector2(200, 15)), 0)
                 { velocity = velocities.Item2 };
             Check(SpaceWeaponBallistics.TrySolveIntercept(muzzle, source.pose, victim, 100f, out var aim),
                 $"intercept exists: source {velocities.Item1}, target {velocities.Item2}, muzzle {muzzleOffset}");
             Vector2 aiming = OrbitSphere.Offset(muzzle, aim);
-            OrbitSphere.Basis(muzzle, out var east, out var north);
+            OrbitSphere.Basis(muzzle.Vector, out var east, out var north);
             Vector2 direction = aiming.normalized;
-            Check(universe.Projectiles.Launch(bullet, source, muzzle, east * direction.x + north * direction.y,
+            Check(universe.Projectiles.Launch(bullet, source, muzzle.Vector, east * direction.x + north * direction.y,
                 player, null), "production launch accepts corrected intercept direction");
             SpaceObject projectile = universe.objects.Last();
             float flightTime = aiming.magnitude / 100f;
-            Vector3 arrival = OrbitSphere.Move(muzzle, projectile.pose.velocity * flightTime);
-            Vector3 targetArrival = OrbitSphere.Move(victim.position, victim.velocity * flightTime);
+            var arrival = OrbitSphere.Move(muzzle, projectile.pose.velocity * flightTime);
+            var targetArrival = OrbitSphere.Move(victim.direction, victim.velocity * flightTime);
             Check(OrbitSphere.Offset(arrival, targetArrival).magnitude < 0.1f,
                 "actual inherited launch velocity meets the moving target within 0.1 cell");
         }
-        Check(!SpaceWeaponBallistics.TrySolveIntercept(source.pose.position, new SpacePose(source.pose.position, 0),
+        Check(!SpaceWeaponBallistics.TrySolveIntercept(source.pose.direction, new SpacePose(source.pose.position, 0),
                 new SpacePose(OrbitSphere.Move(source.pose.position, new Vector2(100, 0)), 0)
                     { velocity = new Vector2(200, 0) }, 100, out _),
             "a receding target faster than the projectile has no intercept");
