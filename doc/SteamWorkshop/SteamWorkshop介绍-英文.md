@@ -92,7 +92,7 @@ Every setting has a tooltip. Hover over it for an explanation.
 
 [h1]License and credits[/h1]
 
-The TopologyLab incremental connectivity algorithm used to detect ship breakups was provided by Langtaosha (浪淘沙) from the New Frontiers (《新边疆》) development team. Many thanks for this excellent algorithm.
+The TopologyLab incremental connectivity algorithm used to detect ship breakups and fast collision detection algorithm was provided by Langtaosha (浪淘沙) from the New Frontiers (《新边疆》) development team. Many thanks for this excellent algorithm.
 
 The trailer features "Rise" by Peppsen (P-Music), sourced from [url=https://steamcommunity.com/sharedfiles/filedetails/?id=725130005]P-Music[/url] and used under [url=https://creativecommons.org/licenses/by/4.0/]CC BY 4.0[/url]. The music track is used unchanged, synchronized with gameplay footage and mixed with game sound effects. The music remains under its original license and is not covered by this project's MIT License.
 

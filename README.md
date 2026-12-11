@@ -496,7 +496,7 @@ EVA 使用专属黄灰工程外骨骼贴图，单人驾驶舱配合不对称夹�
 
 ## 鸣谢
 
-飞船断裂检查使用的 **TopologyLab 增量连通算法来自《新边疆》开发组的浪淘沙**，感谢提供这套出色的算法！来源与贡献记录见 [CONTRIBUTOR.md](CONTRIBUTOR.md)；今后的 Steam Workshop 介绍必须保留这项鸣谢。
+飞船断裂检查使用的 **TopologyLab 增量连通算法 以及 快速碰撞检测算法 来自《新边疆》开发组的浪淘沙**，感谢提供这套出色的算法！来源与贡献记录见 [CONTRIBUTOR.md](CONTRIBUTOR.md)；今后的 Steam Workshop 介绍必须保留这项鸣谢。
 
 宣传片配乐为 Peppsen（P-Music）创作的《Rise》，来源：[P-Music](https://steamcommunity.com/sharedfiles/filedetails/?id=725130005)，依 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可使用。音乐音轨原样使用，与游戏画面同步并叠加游戏音效。该音乐仍适用其原许可，不属于本项目的 MIT 许可范围。
 

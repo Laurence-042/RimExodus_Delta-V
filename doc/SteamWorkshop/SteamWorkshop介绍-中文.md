@@ -96,7 +96,7 @@ Delta-V 可以给符合条件的原版和第三方炮塔自动添加太空模式
 
 [h1]许可与鸣谢[/h1]
 
-飞船断裂检查采用的 TopologyLab 增量连通算法由《新边疆》开发组的浪淘沙提供，特此感谢。
+飞船断裂检查采用的 TopologyLab 增量连通算法 以及 快速碰撞检测算法 由《新边疆》开发组的浪淘沙提供，特此感谢。
 
 宣传片配乐为 Peppsen（P-Music）创作的《Rise》，来源：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=725130005]P-Music[/url]，依 [url=https://creativecommons.org/licenses/by/4.0/]CC BY 4.0[/url] 许可使用。音乐音轨原样使用，与游戏画面同步并叠加游戏音效。该音乐仍适用其原许可，不属于本项目的 MIT 许可范围。
 
