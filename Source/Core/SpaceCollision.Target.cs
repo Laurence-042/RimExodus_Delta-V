@@ -121,7 +121,6 @@ namespace DeltaV
             internal Vector2 FromUniverse(OrbitSphere.Direction point) => SpaceTransform.UniverseToShipLocal(pose, point);
             internal Vector3 BackendToUniverse(Vector2 point) => ToUniverse(ToLocal(point));
             internal OrbitSphere.Direction BackendToDirection(Vector2 point) => ToDirection(ToLocal(point));
-            internal Vector2 UniverseToBackend(Vector3 point) => ToBackend(FromUniverse(point));
             internal Vector2 UniverseToBackend(OrbitSphere.Direction point) => ToBackend(FromUniverse(point));
             internal Vector2 FromUniverse(Vector3 point) => SpaceTransform.UniverseToShipLocal(pose, point);
             internal Vector2 DirectionToUniverse(Vector2 point, Vector2 direction) =>
@@ -222,7 +221,7 @@ namespace DeltaV
                     if (things[i] is not Pawn pawn || pawn.Destroyed || !pawn.Spawned || pawn.Dead) continue;
                     if (occupant == null || pawn.thingIDNumber < occupant.thingIDNumber) occupant = pawn;
                 }
-                localDirection = DirectionFromUniverse(universePoint.Vector, universeDirection);
+                localDirection = DirectionFromUniverse(universePoint, universeDirection);
                 if (localDirection.sqrMagnitude < 1e-8f) localDirection = Vector2.up;
                 localDirection.Normalize();
                 contact = new RayContact(local, -localDirection, cell,
