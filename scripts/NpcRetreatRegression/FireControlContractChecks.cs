@@ -237,6 +237,24 @@ internal static partial class Program
         }
         Refresh();
         var fire = universe.Controls.For(hull.Vessel).FireControl;
+        var widgetConsole = AddTestConsole(ownMap, player, 1965);
+        var controlContext = new ShipControlContext
+        {
+            universe = universe,
+            ship = widgetConsole.Vessel,
+            combatBlock = true
+        };
+        IShipControlPanel controlPanel = widgetConsole.Vessel.CreateControlPanel();
+        controlPanel.Measure(300f, controlContext);
+        var foundationPanel = controlPanel as FoundationShipControlPanel;
+        var foundationCombat = foundationPanel?.Find<FoundationShipCombatControls>();
+        var foundationWeapons = foundationCombat?.Find<WeaponControlWidget>();
+        var advancedCombat = foundationCombat?.Find<AdvancedCombatWidget>();
+        Check(foundationPanel != null && foundationCombat != null && foundationWeapons != null
+            && foundationWeapons.AllowReassignGunners
+            && foundationCombat.Find<HardDockingWidget>() == null
+            && advancedCombat?.Find<CombatOrdersWidget>() != null,
+            "foundation controls compose gunner reassignment and combat orders without docking");
         fire.Strategy(hull.Vessel).targetRules.Add(new CombatStrategyRule { includeDisarmed = true });
         fire.CommandTarget(CombatTarget.ForShip(firstHull.Identity, first.parent.thingIDNumber));
         Check(fire.QueueCount == 0, "a direct command cannot queue the hidden pilot console");

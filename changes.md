@@ -95,7 +95,10 @@ Mechanoid sortie adaptation: light and medium classes are enabled by default; he
 
 #### 用户反馈解决 / User feedback resolved
 
-本次反馈：「Tutorial training berth failed」；「生成挂了」。
+@Scary Terry：Issues getting into the training ship right at the start. There is no soft dock area or exit into space. I do not understand how to get on the training ship due to no actual air lock. The guide says get your suit on and go through the air lock into the training ship. Any help would be great
+@Reestock：I'm getting the same thing as @Scary Terry. Spawning a moon pool with dev mode is the only way to get my colonist to enter EVA, and even when I get to the ship it doesn't have any interactions to continue the quest.
+- 这个问题很可能源自 0.2.0 版本。该版本对地图处理方式进行了重大调整，旨在提升兼容性，但我却忽略了针对入门教程的回归测试。已修复，同时优化了健壮性
+  This issue likely stems from version 0.2.0. That update included a major overhaul of how maps are handled to improve compatibility, but I overlooked the regression testing for the introductory tutorial. Fixed, with improvements to robustness.
 
 - 教程改用残骸＋教练机、船厂＋原型机两份组合 prefab，保留四份独立资源；修复初始泊位生成失败及组合通道缺少耐久字段导致的开局中断。
   The tutorial now uses combined wreck/trainer and shipyard/prototype prefabs while retaining all four standalone resources. Fixed initial berth generation failures and new-game generation interrupted by missing passage health fields.
@@ -149,6 +152,14 @@ Mechanoid sortie adaptation: light and medium classes are enabled by default; he
 
 - 导弹架炮口前移半格。舰载导弹只追踪和命中敌对目标，离架或掉头穿过母舰时均可安全通过。命中敌舰后的爆炸仍可能波及附近友军。
   Moved the missile launch point half a cell forward. Ship-launched missiles track and hit only hostiles, so they clear the launcher and can turn back through their own ship safely. Explosions on enemy ships can still damage nearby allies.
+
+#### 自发常规机制打磨 / General refinements
+
+- 侧栏操控区改为可组合控件：人员不再显示炮手重派和战斗命令，shuttle/EVA 保留硬对接操控；基架船、shuttle、EVA 与舱外人员共用同一套火控模式与武器组面板。
+  The sidebar controls are now composed from reusable widgets: personnel no longer show gunner reassignment or combat orders, shuttles and EVA keep hard-docking controls, and foundation ships, shuttles, EVA and personnel share the same fire-control and weapon-group panel.
+
+- 「手动集火」的“常规／精确打击”现在也提供给 shuttle、EVA 和舱外人员；人员精确打击按真实武器炮口到瞄点的距离设置定时引信。
+  Manual fire’s Standard and Precision Strike modes are now available to shuttles, EVA and personnel as well; personnel precision strike uses the real weapon muzzle-to-aim distance for its timed fuse.
 
 ### 0.2.0 — 2026-12-05
 

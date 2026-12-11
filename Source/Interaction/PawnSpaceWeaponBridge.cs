@@ -154,9 +154,13 @@ namespace DeltaV
             Vector3 placeholder = pawn.Position.ToVector3Shifted();
             int authorizationTicks = Mathf.Max(120, verb.verbProps.burstShotCount
                 * Mathf.Max(1, verb.verbProps.ticksBetweenBurstShots) + 60);
+            float timedFuseDistance = !automatic
+                && vessel.Combat?.manualFireMode == ShipManualFireMode.PrecisionStrike
+                ? PrecisionFuseDistance(container, pawn.Map, pawn, mapPoint) : -1f;
             universe.Projectiles.AuthorizeNativeFire(verb, null, pawn.Map, direction,
                 verb.EffectiveRange, new Vector2(placeholder.x, placeholder.z),
-                verb.EffectiveRange, authorizationTicks, damageSource: SpaceDamageSource.From(vessel, container));
+                verb.EffectiveRange, authorizationTicks, timedFuseDistance,
+                SpaceDamageSource.From(vessel, container));
             try
             {
                 started = verb.TryStartCastOn(targetCell, surpriseAttack: false,
@@ -166,6 +170,17 @@ namespace DeltaV
             finally { directCastVerb = previous; }
             if (!started) universe.Projectiles.CancelNativeFire(verb, null);
             return started;
+        }
+
+        /// <summary>手动精确打击的真实炮口到鼠标瞄点弧距；其他射击返回 -1。</summary>
+        internal static float PrecisionFuseDistance(SpaceObject container, Map map,
+            Pawn pawn, Vector2 aimMap)
+        {
+            if (container == null || map == null || pawn == null) return -1f;
+            Vector2 muzzleMap = new Vector2(pawn.DrawPos.x, pawn.DrawPos.z);
+            return OrbitSphere.ArcCells(
+                SpaceTransform.MapPointDirection(container, map, muzzleMap),
+                SpaceTransform.MapPointDirection(container, map, aimMap));
         }
     }
 }

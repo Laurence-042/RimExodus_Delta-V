@@ -335,6 +335,52 @@ internal static partial class Program
         Check(pool.Count > 0 && pool.All(item =>
                 ((DriveSubject)AccessTools.Field(item.GetType(), "fleetRoot").GetValue(item)).key == 0),
             "returned projectile records release their firing fleet");
+
+        for (int i = 0; i < 150; i++)
+        {
+            Set(Find.TickManager, "ticksGameInt", Find.TickManager.TicksGame + 1);
+            agent.pawn.equipment.PrimaryEq.PrimaryVerb.VerbTick();
+            if (agent.pawn.stances.curStance is Stance_Busy) agent.pawn.stances.curStance.StanceTick();
+        }
+        agent.Combat.manualFireMode = ShipManualFireMode.PrecisionStrike;
+        injectedVolleyOwner = agent.Identity;
+        injectedVolleyIntent = new ShipVolleyIntent(localAim, true, false);
+        bool precisionDanger = false;
+        player.TickCombat(ref precisionDanger, false);
+        var nativeAuthorizations = (System.Collections.IDictionary)AccessTools.Field(
+            typeof(SpaceProjectileService), "nativeVerbAuthorizations").GetValue(universe.Projectiles);
+        object precisionAuth = nativeAuthorizations[agent.pawn.equipment.PrimaryEq.PrimaryVerb];
+        float fuse = precisionAuth == null ? -1f : (float)AccessTools.Field(
+            precisionAuth.GetType(), "timedFuseDistance").GetValue(precisionAuth);
+        Check(fuse > 16.5f && fuse < 19.5f,
+            $"personnel precision strike freezes muzzle-to-aim fuse ({fuse:F2})");
+        agent.Combat.manualFireMode = ShipManualFireMode.Standard;
+
+        var controlContext = new ShipControlContext
+        {
+            universe = universe,
+            ship = agent,
+            combatBlock = true,
+            advancedFlightExpanded = true,
+            advancedCombatExpanded = true
+        };
+        controlContext.pilotActions.Add(new PilotPanelAction("pilot-a", () => { }));
+        controlContext.pilotActions.Add(new PilotPanelAction("pilot-b", () => { }));
+        controlContext.advancedFlightActions.Add(new PilotPanelAction("advanced", () => { }));
+        controlContext.fleetActions.Add(new PilotPanelAction("fleet-a", () => { }));
+        controlContext.fleetActions.Add(new PilotPanelAction("fleet-b", () => { }));
+        controlContext.headingActions.Add(new HeadingPanelAction(Rot4.North, () => { }));
+        IShipControlPanel panel = agent.CreateControlPanel();
+        panel.Measure(300f, controlContext);
+        var personnelPanel = panel as PersonnelShipControlPanel;
+        var personnelCombat = personnelPanel?.Find<PersonnelShipCombatControls>();
+        var weaponControl = personnelCombat?.Find<WeaponControlWidget>();
+        var dockingControl = personnelCombat?.Find<PersonnelHardDockingWidget>();
+        var advancedCombat = personnelCombat?.Find<AdvancedCombatWidget>();
+        Check(personnelPanel != null && personnelCombat != null && weaponControl != null
+            && !weaponControl.AllowReassignGunners && dockingControl != null
+            && (advancedCombat == null || advancedCombat.Find<CombatOrdersWidget>() == null),
+            "personnel control composition has no gunner reassignment or combat orders and has personnel docking");
     }
     sealed class PersonnelHitFrame : MapSpaceObject
     {

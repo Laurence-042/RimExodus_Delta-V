@@ -45,6 +45,7 @@ namespace DeltaV
     public sealed class EvaShip : ShuttleShip, IHardDockingExecutor
     {
         public EvaShip(CompSpaceShuttle hull) : base(hull) { }
+        internal override IShipControlPanel CreateControlPanel() => new EvaShipControlPanel(this);
         public override bool RequiresHeadingAlignment => false;
         public override bool RequiresAngularVelocityMatch => false;
         public override bool MatchDockingPointVelocity => true;

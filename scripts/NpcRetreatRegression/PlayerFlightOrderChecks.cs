@@ -246,8 +246,8 @@ internal static partial class Program
                     "player and NPC entries share one stable ship-control runtime");
                 var npc = universe.Controls.ExistingFor(foreign.Vessel);
                 var panel = typeof(ShipBase).GetProperty("PanelController", Private).GetValue(foreign.Vessel);
-                var before = new List<PilotPanelAction>(); var after = new List<PilotPanelAction>();
-                foreign.Vessel.CollectCombatPanelActions(false, before, after);
+                var after = new List<PilotPanelAction>();
+                foreign.Vessel.CollectCombatPanelActions(after);
                 Check(ReferenceEquals(panel, npc) && ReferenceEquals(universe.Controls.ExistingFor(foreign.Vessel), npc),
                     "reading sidebar actions preserves NPC controller and decisions, God Mode=" + godMode);
                 Check(foreignAi.CanEdit == godMode && (after.Count > 0) == godMode,

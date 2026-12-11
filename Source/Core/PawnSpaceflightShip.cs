@@ -208,6 +208,7 @@ namespace DeltaV
 
         internal PawnSpaceflightShip(CompPawnFleetCommand holder) { this.holder = holder; }
 
+        internal override IShipControlPanel CreateControlPanel() => new PersonnelShipControlPanel(this);
         public override bool IsValid => pawn != null && holder?.parent == pawn
             && !pawn.Destroyed && !pawn.Dead;
         public override bool HasActiveRepresentation => ActiveFrame != null;

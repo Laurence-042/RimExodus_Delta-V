@@ -46,7 +46,7 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 
 驾驶、火控、武器组、完整 NPC 战术 AI、侧边栏、世界星区入口和星球仪都消费基类，不按船型排除。两类船共用 `ShipControlService` 的控制槽注册表及 `ShipCombatState`，状态由各自身份锚保存；shuttle 内置武器归于自身，不归于脚下宿主；武器必须完整落在本船脚印内，开火安全检查同样读取共同脚印，不以有无基架拒绝。`PilotTarget` 委托基类读取事实；共同转移不再提取具体船型，侵入服务通过船体能力选择实际艇体适配。停靠 shuttle 仍是船成员，起飞仍服从原版装载／燃料／冷却门禁，形成自己的容器后才可驾驶，不能用虚拟推进器推动宿主。一般船只操作不得读取结构专用视图来排除 shuttle。
 
-**船体能力的数据入口**：`ShipBase.BuildThrusters / Weapons / CollisionCells / CanDriveIn / RolesIn` 是各实现向容器提供能力的共同接口。`FoundationShip` 按控制域提供实际建造的推进器和武器；实体推进器的出力上限、方向与工作状态仍由 `ShipPhysics.BuildInstalledThruster` 和 `ThrusterPower` 唯一适配。`ShuttleShip` 从既有 XML 配置生成数值推进器，默认 Def 无武器；追加到艇体上的武器 Comp 直接进入共同武器事务，扩展也可覆写船体能力。`CompSpaceShuttle.Vessel`、`CompDeltaVPilotConsole.Vessel` 与 `CompPawnFleetCommand.Vessel` 默认复用各身份锚的运行时船体实例；基架船跨图或变更身份时重建查询快照，不保存该查询对象。读档后由 Comp 惰性创建人员船体，船体从 Pawn 与当前人员地图的归属关系读取活动状态；本次能力快照仍属于该活动地图表示。扩展武器数据源覆写 `CollectWeapons`，调用方统一读取带缓存的 `Weapons`。
+**船体能力的数据入口**：`ShipBase.BuildThrusters / Weapons / CollisionCells / CanDriveIn / RolesIn / CreateControlPanel` 是各实现向容器提供能力的共同接口；操控区由各船型返回自己的组合控件树。`FoundationShip` 按控制域提供实际建造的推进器和武器；实体推进器的出力上限、方向与工作状态仍由 `ShipPhysics.BuildInstalledThruster` 和 `ThrusterPower` 唯一适配。`ShuttleShip` 从既有 XML 配置生成数值推进器，默认 Def 无武器；追加到艇体上的武器 Comp 直接进入共同武器事务，扩展也可覆写船体能力。`CompSpaceShuttle.Vessel`、`CompDeltaVPilotConsole.Vessel` 与 `CompPawnFleetCommand.Vessel` 默认复用各身份锚的运行时船体实例；基架船跨图或变更身份时重建查询快照，不保存该查询对象。读档后由 Comp 惰性创建人员船体，船体从 Pawn 与当前人员地图的归属关系读取活动状态；本次能力快照仍属于该活动地图表示。扩展武器数据源覆写 `CollectWeapons`，调用方统一读取带缓存的 `Weapons`。
 
 `MapSpaceObject` 只枚举 `Ships` 并汇总船体能力，不读取具体船型或虚拟推进器配置。物理报告重建时收集具有驾驶资格的成员推进器，质量、分配与积分仍由 `ShipPhysics` 唯一计算，归档保存这份实际布局的数值摘要。单建筑船的驾驶资格读取实际承载关系：处在独立船用口袋图、没有基架、其他建筑或脚下天然地面；停在宿主上的船不能提供宿主动力。真实出力由转移服务根据船体搬运规格进入共同拆分流程。
 
@@ -142,7 +142,7 @@ ID 的**分配**仍复用唯一、单调、不回收的分配入口；ID 的**�
 
 **归属保护与占领**：`SubstructureOwnership.CanReassign/Reassign` 是玩家改划的共同判定与提交入口，按来源归属是否有主台保护整域，不依赖派系、引擎或供电。框选中保护域跳过，其余合法格仍修改；原有内部 `SetOwner`、生成盖章和转移不受玩家编辑限制。主台查询共用 `ShipRegistry.MainConsoleForOwner`。敌舰主台仍在时，玩家既不能划走其基架，也不能在该域自建玩家副台后直接替换敌方主台。敌方驾驶台的占领沿用原版 `Building.ClaimableBy`，不追加自定义敌人清除判定；占领原主台后可主动降级，再改划基架。摧毁主台若触发副台继任，整域仍受保护。分裂时原主台保持身份，断片领取新残骸归属（§8）。
 
-**无主台提示与侧边栏**：`ShipRegistry.MissingPrimaryConsoleTargets` 共用于 `Alert_MissingPrimaryConsole` 与面板提示，针对已加载 Delta-V 地图内承载玩家建筑、却无主台的基架归属，每域一个定位目标；shuttle 本体不算缺主台，生成和转移收尾中的图暂不报告。警告由现有事实重建、不存警告状态，恢复主台即消失。无有效船时面板保留星球仪和环境标题，仅提示需要主台，不显示停靠/飞行状态或驾驶按钮，也不自动升级副台；同图其他有效船继续显示。面板通过 `ShipBase.Collect*PanelActions` 委托对应 `ShipController`，公共驾驶/对接仍由控制器基类提供，侵入由玩家控制器按船体能力追加。未占有归属 0 上显式认领只取脚下连通片，不认领全图未占有基架。
+**无主台提示与侧边栏**：`ShipRegistry.MissingPrimaryConsoleTargets` 共用于 `Alert_MissingPrimaryConsole` 与面板提示，针对已加载 Delta-V 地图内承载玩家建筑、却无主台的基架归属，每域一个定位目标；shuttle 本体不算缺主台，生成和转移收尾中的图暂不报告。警告由现有事实重建、不存警告状态，恢复主台即消失。无有效船时面板保留星球仪和环境标题，仅提示需要主台，不显示停靠/飞行状态或驾驶按钮，也不自动升级副台；同图其他有效船继续显示。操控区经 `ShipBase.CreateControlPanel()` 返回组合控件树：`FoundationShipControlPanel` 由驾驶动作、高级飞行和战斗控件组合，具体船型通过替换或插入子控件表达差异；驾驶、策略等动作仍由 controller 提供，撞击侵入由 `HardDockingWidget` 构建，人员使用其 `PersonnelHardDockingWidget` 子类。未占有归属 0 上显式认领只取脚下连通片，不认领全图未占有基架。
 
 ### 3.3 船名（已定与建议）
 

@@ -187,18 +187,13 @@ internal readonly struct HeadingPanelAction
                     () => universe.Worksites.Start(panelTarget)));
         }
 
-        internal virtual void CollectCombatPanelActions(ShipBase ship, bool hasWeapons,
-            List<PilotPanelAction> beforeGroups, List<PilotPanelAction> afterGroups)
+        internal virtual void CollectCombatPanelActions(ShipBase ship,
+            List<PilotPanelAction> afterGroups)
         {
             if (ship?.IsValid == true && (DebugSettings.godMode || ship.Faction == Faction.OfPlayer))
                 afterGroups.Add(new PilotPanelAction("DeltaV_CombatAIEdit".Translate(),
                     () => Find.WindowStack.Add(new Dialog_CombatStrategy(ship)),
                     "DeltaV_CombatAIEditTip".Translate()));
-            if (ship?.IsValid != true || !universe.Pilot.CanPlayerControl(ship)
-                || !HasAuthority(PilotTarget.Of(ship))) return;
-            if (!ship.IsPersonnel)
-                afterGroups.Add(new PilotPanelAction("DeltaV_CombatOrders".Translate(),
-                    () => Find.WindowStack.Add(new Dialog_CombatOrders(ship, universe)), "DeltaV_CombatOrdersHelp".Translate()));
         }
         internal virtual void CollectHeadingPanelActions(ShipBase ship,
             List<HeadingPanelAction> actions) { }
@@ -376,10 +371,10 @@ internal readonly struct HeadingPanelAction
             && target.Vessel.CanDisableCollisionAvoidance
             && universe.FrameOf(target.Map)?.CanRelocateMap == true;
 
-        internal override void CollectCombatPanelActions(ShipBase ship, bool hasWeapons,
-            List<PilotPanelAction> beforeGroups, List<PilotPanelAction> afterGroups)
+        internal override void CollectCombatPanelActions(ShipBase ship,
+            List<PilotPanelAction> afterGroups)
         {
-            base.CollectCombatPanelActions(ship, hasWeapons, beforeGroups, afterGroups);
+            base.CollectCombatPanelActions(ship, afterGroups);
             if (!ship.IsValid || !HasAuthority(PilotTarget.Of(ship))) return;
             afterGroups.Insert(0, new PilotPanelAction(
                 (ship.Combat?.avoidFriendlyFire == true
@@ -388,23 +383,6 @@ internal readonly struct HeadingPanelAction
                     ship.Combat?.avoidFriendlyFire != true),
                 "DeltaV_AvoidFriendlyFireTip".Translate(),
                 danger: ship.Combat?.avoidFriendlyFire != true));
-            IHardDockingExecutor executor = ship.HardDockingExecutor;
-            if (executor == null) return;
-            SpaceObject frame = universe.FrameOf(ship.Map);
-            string blockReason = universe.HardDocking.BlockReasonKey(ship, frame, playerInitiated: true);
-            beforeGroups.Add(new PilotPanelAction(executor.StartLabelKey.Translate(),
-                () => universe.HardDocking.BeginTargeting(ship),
-                (blockReason ?? executor.StartTipKey).Translate(), enabled: blockReason == null));
-            if (universe.HardDocking.IsActive(frame))
-            {
-                beforeGroups.Add(new PilotPanelAction(executor.CancelLabelKey.Translate(),
-                    () =>
-                    {
-                        if (ship is PawnSpaceflightShip mech && mech.holder.boarding != null)
-                            universe.Boarders.Cancel(mech.holder);
-                        else universe.HardDocking.Cancel(frame);
-                    }, executor.CancelTipKey.Translate()));
-            }
         }
 
         internal override void CollectHeadingPanelActions(ShipBase ship,

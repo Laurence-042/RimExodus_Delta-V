@@ -198,6 +198,26 @@ internal static partial class Program
         AddFixtureComponents(hull.parent, gun);
         Check(hull.Vessel.Weapons.Single() == gun && !hull.Vessel.CanDriveIn(host),
             "parked ship retains intrinsic weapons and combat state without driving its host");
+        var controlContext = new ShipControlContext
+        {
+            universe = universe,
+            ship = hull.Vessel,
+            combatBlock = true
+        };
+        IShipControlPanel controlPanel = hull.Vessel.CreateControlPanel();
+        controlPanel.Measure(300f, controlContext);
+        var shuttlePanel = controlPanel as ShuttleShipControlPanel;
+        var shuttleCombat = shuttlePanel?.Find<ShuttleShipCombatControls>();
+        int weaponIndex = -1, dockingIndex = -1;
+        if (shuttleCombat != null)
+            for (int i = 0; i < shuttleCombat.Children.Count; i++)
+            {
+                if (shuttleCombat.Children[i] is WeaponControlWidget) weaponIndex = i;
+                if (shuttleCombat.Children[i] is HardDockingWidget) dockingIndex = i;
+            }
+        Check(shuttlePanel != null && shuttleCombat != null && weaponIndex >= 0
+            && dockingIndex == weaponIndex + 1,
+            "shuttle controls insert the intrusion control directly after the weapon control");
         var subject = identity.InContainer(host.objectId);
         int revisionBeforeDeparture = ShipRegistry.LiveShipRevision;
         UnspawnFixture(hull, hostMap);

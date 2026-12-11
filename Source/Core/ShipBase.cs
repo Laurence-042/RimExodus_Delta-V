@@ -151,11 +151,12 @@ namespace DeltaV
             ? Current.Game?.GetComponent<UniverseManager>()?.Controls.PanelFor(this) : null;
         internal void CollectPanelActions(List<PilotPanelAction> actions) =>
             PanelController?.CollectPanelActions(PilotTarget.Of(this), actions);
-        internal void CollectCombatPanelActions(bool hasWeapons,
-            List<PilotPanelAction> beforeGroups, List<PilotPanelAction> afterGroups) =>
-            PanelController?.CollectCombatPanelActions(this, hasWeapons, beforeGroups, afterGroups);
+        internal void CollectCombatPanelActions(List<PilotPanelAction> actions) =>
+            PanelController?.CollectCombatPanelActions(this, actions);
         internal void CollectHeadingPanelActions(List<HeadingPanelAction> actions) =>
             PanelController?.CollectHeadingPanelActions(this, actions);
+        /// <summary>侧栏操控区根控件；默认组合由基架船提供，具体船型选择自己的组合。</summary>
+        internal virtual IShipControlPanel CreateControlPanel() => new FoundationShipControlPanel(this);
     }
 
     /// <summary>船体提供的 Gravship 搬运参数；捕获、预览和放置仍使用同一条链。</summary>
@@ -252,6 +253,7 @@ namespace DeltaV
         private int driveVersion = -1;
         private bool independentHull;
         public ShuttleShip(CompSpaceShuttle hull) { Hull = hull; }
+        internal override IShipControlPanel CreateControlPanel() => new ShuttleShipControlPanel(this);
         internal override bool SynchronizesFleetAim => Hull.SynchronizesFleetAim;
         public override bool IsValid => Hull.parent is Building && Hull.parent.Spawned
             && !Hull.parent.Destroyed && Map?.Disposed == false;

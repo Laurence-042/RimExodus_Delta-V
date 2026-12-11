@@ -266,26 +266,17 @@ namespace DeltaV
             }
             const float shipListHeight = 0f;
 
-            // 内容高度：星球仪 + 范围/导航控件 + 标题/状态行 + 船列表
-            // + 当前模式的按钮行数（已停靠的船只有驾驶按钮——首次出力即分离）
-            // + 战斗区块：武装、火控、战斗机动、武器组和 shuttle 侵入。
-            bool shipHasWeapons = hasShip && selected.Weapons.Any();
+            // 内容高度：星球仪 + 范围/导航控件 + 标题/状态行 + 船列表 + 操控控件树。
             bool combatBlock = hasShip && playerControlled && zeroGravity;
-            var combatActionsBefore = new List<PilotPanelAction>();
-            var combatActionsAfter = new List<PilotPanelAction>();
-            float combatBodyHeight = 0f;
             var panelActions = new List<PilotPanelAction>();
             var headingActions = new List<HeadingPanelAction>();
             PilotPanelAction? fleetManagementAction = null;
             PilotPanelAction? fleetReleaseAction = null;
             PilotPanelAction? fleetRecallAction = null;
-            if (zeroGravity)
+            if (zeroGravity && hasShip)
             {
-                if (hasShip)
-                {
-                    selected.CollectPanelActions(panelActions);
-                    selected.CollectHeadingPanelActions(headingActions);
-                }
+                selected.CollectPanelActions(panelActions);
+                selected.CollectHeadingPanelActions(headingActions);
             }
             if (hasFleetNode && (fleetNode.Facts.Faction == Faction.OfPlayer || DebugSettings.godMode))
             {
@@ -297,38 +288,45 @@ namespace DeltaV
                 fleetRecallAction = new PilotPanelAction("DeltaV_FleetRecall".Translate(),
                     () => universe.FleetEvents.Publish(FleetEventKind.RecallRequested, fleetSubject));
             }
-            if (combatBlock)
-                selected.CollectCombatPanelActions(shipHasWeapons, combatActionsBefore, combatActionsAfter);
             if (universe.Scatter.PlayerPawns.Any())
                 panelActions.Add(new PilotPanelAction("DeltaV_LocateScatteredPawns".Translate(),
                     () => universe.Scatter.ShowPlayerPawns(map)));
-            float combatHeight = 0f;
-            if (combatBlock)
-            {
-                // Common combat controls stay visible. Only strategy editing and temporary
-                // engagement orders live in the bottom advanced foldout.
-                combatBodyHeight = combatActionsBefore.Count * 33f;
-                if (fleetReleaseAction.HasValue) combatBodyHeight += 33f;
-                if (shipHasWeapons)
+
+            var advancedFlightActions = new List<PilotPanelAction>();
+            if (DebugSettings.godMode)
+                advancedFlightActions.Add(new PilotPanelAction("DeltaV_ExportTitle".Translate(),
+                    () => Find.WindowStack.Add(new Dialog_PrefabExport(map, selected, universe))));
+            if (fleetManagementAction is PilotPanelAction management)
+                advancedFlightActions.Add(management);
+            if (showRefocus)
+                advancedFlightActions.Add(new PilotPanelAction("DeltaV_PanelRefocus".Translate(), () =>
                 {
-                    combatBodyHeight += universe.Controls.WeaponsArmed(selected) ? 33f * 2f : 33f;
-                    combatBodyHeight += 26f * 2f + 4f;
-                }
-                if (combatActionsAfter.Count > 0)
-                    combatBodyHeight += 29f + (advancedCombatExpanded ? combatActionsAfter.Count * 33f : 0f);
-                combatHeight = 29f + combatBodyHeight;
-            }
-            bool hasAdvancedFlight = DebugSettings.godMode || showRefocus || headingActions.Count > 0 || fleetManagementAction.HasValue;
-            float advancedFlightBodyHeight = (showRefocus ? 33f : 0f)
-                + (DebugSettings.godMode ? 33f : 0f)
-                + (fleetManagementAction.HasValue ? 33f : 0f)
-                + (headingActions.Count > 0 ? 20f + 26f * 3f + 6f : 0f);
-            int panelRows = panelActions.Count == 0 ? 0 : 1 + Mathf.Max(0, panelActions.Count - 2);
-            float modeButtonsHeight = panelRows * 33f
-                + (hasAdvancedFlight ? 29f + (advancedFlightExpanded ? advancedFlightBodyHeight : 0f) : 0f);
-            modeButtonsHeight += combatHeight;
+                    var cell = new IntVec3(Mathf.FloorToInt(focusPoint.x), 0,
+                        Mathf.FloorToInt(focusPoint.y)).ClampInsideMap(map);
+                    CameraJumper.TryJump(cell, map, CameraJumper.MovementMode.Cut);
+                }));
+            var fleetActions = new List<PilotPanelAction>();
+            if (fleetReleaseAction is PilotPanelAction release) fleetActions.Add(release);
+            if (fleetRecallAction is PilotPanelAction recall) fleetActions.Add(recall);
+
+            var controlContext = new ShipControlContext
+            {
+                universe = universe,
+                ship = selected,
+                combatBlock = combatBlock,
+                advancedFlightExpanded = advancedFlightExpanded,
+                advancedCombatExpanded = advancedCombatExpanded,
+                toggleAdvancedFlight = () => advancedFlightExpanded = !advancedFlightExpanded,
+                toggleAdvancedCombat = () => advancedCombatExpanded = !advancedCombatExpanded
+            };
+            controlContext.pilotActions.AddRange(panelActions);
+            controlContext.advancedFlightActions.AddRange(advancedFlightActions);
+            controlContext.headingActions.AddRange(headingActions);
+            controlContext.fleetActions.AddRange(fleetActions);
+            IShipControlPanel controls = selected.CreateControlPanel();
+            float controlsHeight = controls.Measure(contentWidth, controlContext);
             float contentHeight = 8f + titleHeight + 4f + statsHeight + linesHeight + 8f + shipListHeight
-                + modeButtonsHeight + 16f;
+                + controlsHeight + 16f;
             const float sliderRowHeight = GlobeNavigationPanel.CompactHeight;
             float globeHeight = Mathf.Min(GlobeSize, Mathf.Max(120f,
                 UI.screenHeight - GlobeNavigationPanel.CompactHeight - 184f));
@@ -495,262 +493,10 @@ namespace DeltaV
             }
             lineY += 8f;
 
-            // 模式按钮全部收进面板（不再分开放）。已停靠的船同样提供驾驶（2026-09-24
-            // 统一分离定案）：首次推进器出力即触发分离，「脱离停靠」不再是独立按钮。
-            if (panelActions.Count > 0)
+            if (controlsHeight > 0f)
             {
-                int paired = Mathf.Min(2, panelActions.Count);
-                float buttonWidth = paired == 1 ? drawWidth : (drawWidth - 4f) * .5f;
-                for (int i = 0; i < paired; i++)
-                {
-                    PilotPanelAction action = panelActions[i];
-                    var actionRect = new Rect(i * (buttonWidth + 4f), lineY, buttonWidth, 27f);
-                    if (DeltaVPanelStyle.Button(actionRect, action.Label,
-                        action.Danger ? DeltaVButtonTone.Danger : DeltaVButtonTone.Neutral,
-                        selected: action.Selected, enabled: action.Enabled, font: GameFont.Small))
-                        action.Execute();
-                    if (!action.Tooltip.NullOrEmpty()) TooltipHandler.TipRegion(actionRect, action.Tooltip);
-                }
-                lineY += 33f;
-                // EVA is a common flight operation and stays directly accessible. Only camera
-                // refocus and the large heading compass are folded below it.
-                for (int i = 2; i < panelActions.Count; i++)
-                {
-                    PilotPanelAction action = panelActions[i];
-                    var actionRect = new Rect(0f, lineY, drawWidth, 27f);
-                    if (DeltaVPanelStyle.Button(actionRect, action.Label,
-                        action.Danger ? DeltaVButtonTone.Danger : DeltaVButtonTone.Neutral,
-                        selected: action.Selected, enabled: action.Enabled, font: GameFont.Small))
-                        action.Execute();
-                    if (!action.Tooltip.NullOrEmpty()) TooltipHandler.TipRegion(actionRect, action.Tooltip);
-                    lineY += 33f;
-                }
-            }
-            if (hasAdvancedFlight)
-            {
-                var advancedFlightHeader = new Rect(0f, lineY + 2f, drawWidth, 25f);
-                if (DeltaVPanelStyle.Button(advancedFlightHeader,
-                    (advancedFlightExpanded ? "▼ " : "▶ ")
-                        + "DeltaV_PanelAdvancedFlightOptions".Translate(), DeltaVButtonTone.Quiet))
-                    advancedFlightExpanded = !advancedFlightExpanded;
-                lineY += 29f;
-            }
-            if (hasAdvancedFlight && advancedFlightExpanded)
-            {
-                if (DebugSettings.godMode)
-                {
-                    if (DeltaVPanelStyle.Button(new Rect(0f, lineY, drawWidth, 27f), "DeltaV_ExportTitle".Translate()))
-                        Find.WindowStack.Add(new Dialog_PrefabExport(map, selected, universe));
-                    lineY += 33f;
-                }
-                if (fleetManagementAction is PilotPanelAction management)
-                {
-                    if (DeltaVPanelStyle.Button(new Rect(0f, lineY, drawWidth, 27f), management.Label,
-                        enabled: management.Enabled, font: GameFont.Small)) management.Execute();
-                    if (!management.Tooltip.NullOrEmpty())
-                        TooltipHandler.TipRegion(new Rect(0f, lineY, drawWidth, 27f), management.Tooltip);
-                    lineY += 33f;
-                }
-                if (showRefocus)
-                {
-                    if (DeltaVPanelStyle.Button(new Rect(0f, lineY, drawWidth, 27f),
-                        "DeltaV_PanelRefocus".Translate()))
-                    {
-                        var cell = new IntVec3(Mathf.FloorToInt(focusPoint.x), 0,
-                            Mathf.FloorToInt(focusPoint.y)).ClampInsideMap(map);
-                        CameraJumper.TryJump(cell, map, CameraJumper.MovementMode.Cut);
-                    }
-                    lineY += 33f;
-                }
-                if (hasShip && headingActions.Count > 0)
-                {
-                    // 自由飞行专属：驾驶台朝向罗盘（十字排布四向，一次点击指定主台屏上
-                    // 朝向）——整图搬入与当前位置重合的新口袋图并旋转建筑，容器角反调
-                    // 使轨道坐标朝向、位置与速度保持不变（RotateShipHeading）。
-                    Text.Font = GameFont.Tiny;
-                    Widgets.Label(new Rect(0f, lineY, drawWidth, 20f),
-                        "DeltaV_PanelHeadingCaption".Translate());
-                    lineY += 20f;
-                    const float dirBtnW = 64f;
-                    const float dirBtnH = 26f;
-                    float centerX = (drawWidth - dirBtnW) * 0.5f;
-                    Rot4 currentFacing = selected.Anchor.Rotation;
-                    void DirButton(Rot4 facing, Rect rect)
-                    {
-                        if (DeltaVPanelStyle.Button(rect, CompassLabel(facing),
-                            selected: facing == currentFacing))
-                            headingActions.Find(action => action.Facing == facing).Execute?.Invoke();
-                    }
-                    DirButton(Rot4.North, new Rect(centerX, lineY, dirBtnW, dirBtnH));
-                    DirButton(Rot4.West, new Rect(4f, lineY + dirBtnH, dirBtnW, dirBtnH));
-                    DirButton(Rot4.East, new Rect(drawWidth - dirBtnW - 4f, lineY + dirBtnH, dirBtnW, dirBtnH));
-                    DirButton(Rot4.South, new Rect(centerX, lineY + dirBtnH * 2f, dirBtnW, dirBtnH));
-                    TooltipHandler.TipRegion(new Rect(0f, lineY, drawWidth, dirBtnH * 3f),
-                        "DeltaV_PanelHeadingTip".Translate());
-                    lineY += dirBtnH * 3f + 6f;
-                }
-            }
-
-            // ---- 战斗区块：常用控制常驻，策略与临时命令收进底部高级选项 ----
-            if (combatBlock)
-            {
-                Widgets.DrawLineHorizontal(0f, lineY + 1f, drawWidth);
-                DeltaVPanelStyle.DrawSurface(new Rect(0f, lineY + 3f, drawWidth, 24f));
-                var combatTitle = new Rect(2f, lineY + 4f, drawWidth * .5f, 22f);
-                Text.Font = GameFont.Small;
-                Text.Anchor = TextAnchor.MiddleLeft;
-                Widgets.Label(combatTitle, "DeltaV_PanelCombat".Translate());
-                if (shipHasWeapons)
-                {
-                    bool weaponsArmed = universe.Controls.WeaponsArmed(selected);
-                    string armedState = weaponsArmed
-                        ? "DeltaV_PanelWeaponsArmedState".Translate()
-                        : "DeltaV_PanelWeaponsDisarmedState".Translate();
-                    var stateRect = new Rect(drawWidth * .5f, lineY + 4f, drawWidth * .5f - 2f, 22f);
-                    Text.Font = GameFont.Tiny;
-                    Text.Anchor = TextAnchor.MiddleRight;
-                    GUI.color = weaponsArmed ? DeltaVPanelStyle.AccentBorder : DeltaVPanelStyle.Muted;
-                    Widgets.Label(stateRect, armedState);
-                    GUI.color = Color.white;
-                }
-                Text.Anchor = TextAnchor.UpperLeft;
-                lineY += 29f;
-                if (shipHasWeapons)
-                {
-                    bool armed = universe.Controls.WeaponsArmed(selected);
-                    if (!armed)
-                    {
-                        var armRect = new Rect(0f, lineY, drawWidth, 27f);
-                        if (DeltaVPanelStyle.Button(armRect, "DeltaV_PanelWeaponsArm".Translate(),
-                            DeltaVButtonTone.Primary, font: GameFont.Small))
-                            universe.Controls.ArmWeapons(selected);
-                        TooltipHandler.TipRegion(armRect, "DeltaV_PanelWeaponsArmTip".Translate());
-                        lineY += 33f;
-                    }
-                    else
-                    {
-                        float half = (drawWidth - 4f) * .5f;
-                        var reassignRect = new Rect(0f, lineY, half, 27f);
-                        bool canReassign = selected.HasGunnerStations;
-                        if (DeltaVPanelStyle.Button(reassignRect, "DeltaV_PanelGunnersReassign".Translate(),
-                            enabled: canReassign, font: GameFont.Small))
-                            universe.Controls.ReassignGunners(selected);
-                        TooltipHandler.TipRegion(reassignRect, "DeltaV_PanelGunnersReassignTip".Translate());
-                        var disarmRect = new Rect(half + 4f, lineY, half, 27f);
-                        if (DeltaVPanelStyle.Button(disarmRect, "DeltaV_PanelWeaponsDisarm".Translate(),
-                            DeltaVButtonTone.Danger, font: GameFont.Small))
-                            universe.Controls.DisarmWeapons(selected);
-                        TooltipHandler.TipRegion(disarmRect, "DeltaV_PanelWeaponsDisarmTip".Translate());
-                        lineY += 33f;
-
-                        ShipFireControlMode currentMode = universe.Controls.FireControlModeFor(selected);
-                        ShipFireControlMode[] modes = { ShipFireControlMode.Automatic,
-                            ShipFireControlMode.Manual, ShipFireControlMode.Disabled };
-                        float modeWidth = (drawWidth - 8f) / 3f;
-                        for (int i = 0; i < modes.Length; i++)
-                        {
-                            ShipFireControlMode mode = modes[i];
-                            var modeRect = new Rect(i * (modeWidth + 4f), lineY, modeWidth, 27f);
-                            bool supported = selected.SupportsFireControlMode(mode);
-                            bool manualDropdown = mode == ShipFireControlMode.Manual && !selected.IsPersonnel;
-                            ShipManualFireMode manualMode = universe.Controls.ManualFireModeFor(selected);
-                            string label = manualDropdown
-                                ? ("DeltaV_ManualFire" + manualMode).Translate() + "  ▾"
-                                : ("DeltaV_FireControl" + mode).Translate();
-                            if (DeltaVPanelStyle.Button(modeRect, label,
-                                selected: mode == currentMode, enabled: supported, font: GameFont.Small))
-                            {
-                                if (!manualDropdown)
-                                    universe.Controls.SetFireControlMode(selected, mode);
-                                else
-                                {
-                                    var options = new List<FloatMenuOption>();
-                                    foreach (ShipManualFireMode choice in System.Enum.GetValues(typeof(ShipManualFireMode)))
-                                    {
-                                        ShipManualFireMode selectedMode = choice;
-                                        options.Add(new FloatMenuOption(("DeltaV_ManualFire" + choice).Translate(),
-                                            () => universe.Controls.SetManualFireMode(selected, selectedMode)));
-                                    }
-                                    Find.WindowStack.Add(new FloatMenu(options));
-                                }
-                            }
-                            TooltipHandler.TipRegion(modeRect, "DeltaV_PanelFireControlTip".Translate());
-                        }
-                        lineY += 33f;
-                    }
-                }
-                if (shipHasWeapons)
-                {
-                    // 两排武器组方块（主/副各一排 1–6；点击切换激活——激活位存主驾驶台）。
-                    ShipCombatState consoleComp = selected.Combat;
-                    void GroupRow(SpaceWeaponSalvoSet set, string rowLabel)
-                    {
-                        var labelRect = new Rect(0f, lineY, 24f, 26f);
-                        Text.Font = GameFont.Tiny;
-                        GUI.color = new Color(1f, 1f, 1f, 0.7f);
-                        Text.Anchor = TextAnchor.MiddleCenter;
-                        Widgets.Label(labelRect, rowLabel);
-                        Text.Anchor = TextAnchor.UpperLeft;
-                        GUI.color = Color.white;
-                        int mask = consoleComp.WeaponGroupMask(set);
-                        float square = (drawWidth - 26f) / 6f;
-                        for (int group = 1; group <= 6; group++)
-                        {
-                            var rect = new Rect(26f + (group - 1) * square, lineY, square - 2f, 26f);
-                            bool active = (mask & (1 << (group - 1))) != 0;
-                            if (DeltaVPanelStyle.Button(rect, group.ToString(), selected: active))
-                                universe.Controls.SetWeaponGroupMask(selected, set,
-                                    active ? mask & ~(1 << (group - 1)) : mask | (1 << (group - 1)));
-                            TooltipHandler.TipRegion(rect, "DeltaV_PanelWeaponGroupTip".Translate(
-                                ("DeltaV_WeaponSet" + set).Translate(), group.ToString()));
-                        }
-                        lineY += 28f;
-                    }
-                    GroupRow(SpaceWeaponSalvoSet.Main, "DeltaV_WeaponSetMain".Translate());
-                    GroupRow(SpaceWeaponSalvoSet.Secondary, "DeltaV_WeaponSetSecondary".Translate());
-                    lineY += 2f;
-                }
-                foreach (PilotPanelAction action in combatActionsBefore)
-                {
-                    var actionRect = new Rect(0f, lineY, drawWidth, 27f);
-                    if (DeltaVPanelStyle.Button(actionRect, action.Label, enabled: action.Enabled,
-                        font: GameFont.Small)) action.Execute();
-                    if (!action.Tooltip.NullOrEmpty()) TooltipHandler.TipRegion(actionRect, action.Tooltip);
-                    lineY += 33f;
-                }
-                if (fleetReleaseAction is PilotPanelAction release
-                    && fleetRecallAction is PilotPanelAction recall)
-                {
-                    float half = (drawWidth - 4f) * .5f;
-                    var releaseRect = new Rect(0f, lineY, half, 27f);
-                    if (DeltaVPanelStyle.Button(releaseRect, release.Label, enabled: release.Enabled,
-                        font: GameFont.Small)) release.Execute();
-                    var recallRect = new Rect(half + 4f, lineY, half, 27f);
-                    if (DeltaVPanelStyle.Button(recallRect, recall.Label, enabled: recall.Enabled,
-                        font: GameFont.Small)) recall.Execute();
-                    lineY += 33f;
-                }
-                if (combatActionsAfter.Count > 0)
-                {
-                    var advancedHeader = new Rect(0f, lineY + 2f, drawWidth, 25f);
-                    if (DeltaVPanelStyle.Button(advancedHeader,
-                        (advancedCombatExpanded ? "▼ " : "▶ ")
-                            + "DeltaV_PanelAdvancedCombatOptions".Translate(), DeltaVButtonTone.Quiet))
-                        advancedCombatExpanded = !advancedCombatExpanded;
-                    lineY += 29f;
-                    if (advancedCombatExpanded)
-                    {
-                        foreach (PilotPanelAction action in combatActionsAfter)
-                        {
-                            var actionRect = new Rect(0f, lineY, drawWidth, 27f);
-                            if (DeltaVPanelStyle.Button(actionRect, action.Label, enabled: action.Enabled,
-                                font: GameFont.Small))
-                                action.Execute();
-                            if (!action.Tooltip.NullOrEmpty()) TooltipHandler.TipRegion(actionRect, action.Tooltip);
-                            lineY += 33f;
-                        }
-                    }
-                }
+                controls.Draw(new Rect(0f, lineY, drawWidth, controlsHeight), controlContext);
+                lineY += controlsHeight;
             }
 
             Widgets.EndScrollView();

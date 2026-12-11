@@ -145,6 +145,21 @@ internal static partial class Program
         Check(ship.EffectiveFireControlMode == ShipFireControlMode.Automatic
             && groups == (eva.combat.weaponGroupsMain, eva.combat.weaponGroupsSecondary),
             "EVA fire-control cycle includes automatic mode and preserves groups");
+
+        var controlContext = new ShipControlContext
+        {
+            universe = universe,
+            ship = ship,
+            combatBlock = true
+        };
+        IShipControlPanel panel = ship.CreateControlPanel();
+        panel.Measure(300f, controlContext);
+        var evaPanel = panel as EvaShipControlPanel;
+        var evaCombat = evaPanel?.Find<EvaShipCombatControls>();
+        var weaponControl = evaCombat?.Find<WeaponControlWidget>();
+        Check(evaPanel != null && evaCombat != null && weaponControl != null
+            && !weaponControl.AllowReassignGunners && evaCombat.Find<HardDockingWidget>() != null,
+            "EVA controls omit gunner reassignment and keep the shared hard-docking control");
     }
 
     static void CheckEvaPocketSize()
