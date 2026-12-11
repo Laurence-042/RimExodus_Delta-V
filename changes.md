@@ -82,23 +82,19 @@ Boarding test platform (pending playtest): an uncrewed orbital relay is availabl
 
 ### 未发布 / Unreleased
 
+### 0.2.1 — 2026-12-12
+
 #### 核心开发路线进度 / Core development progress
 
-机械体出舱适配：按重量等级默认启用轻型、中型，重型和超重型默认关闭。新增「机械体适配」设置页，可按重量、Mod 来源或逐机型配置出舱攻击与登顶钻孔能力，修改需重启游戏。
-Mechanoid sortie adaptation: light and medium classes are enabled by default; heavy and ultraheavy classes are disabled. A new Mech adaptation tab lets players configure sortie attacks and roof drilling by weight class, source mod or individual type. Changes require a restart.
+- 考虑到属实有很多人建议了多层适配，准备在后续几次更新中做一些预研，这样在1.0.0之后正式适配多层时工作量会少很多。这次更新中重做了船壳系统，现在船壳真的能爬上去了，跳帮人员也可以直接落在上面，然后使用爆炸性武器（比如破片手榴弹、切割炸弹等等）破开屋顶创建入侵通路
+  Given the numerous requests for multi-level support, we plan to conduct some preliminary research and development in the coming updates. This will significantly reduce the workload when we officially implement multi-level compatibility after version 1.0.0. In this update, we have completely overhauled the ship hull system; characters can now actually climb onto the hulls, and boarding parties can land directly on them—from there, they can use explosive devices (such as fragmentation grenades or breaching charges) to blow open the roof and create an entry point.
 
-- 机械体袭击者可编队登顶，钻穿船壳进入舱内。舰炮击伤守卫时，听到警报的同阵营机械体各自出舱，起飞后按本机预设追击最近的合法目标。舰队可指定第一艘直属子舰在主舰被毁后接任。
-  Raiding mechs can board in formation and drill through the roof. When ship fire wounds a guard, allied mechs that hear the alarm launch independently and respond to the firing vessel according to their own orders. A fleet can promote its first direct subordinate when its leader is destroyed.
+- 同时也基于上述机制，实现了比计划更加激进的机械体太空战机制——机械体会如蝗虫一般扑向飞船舱顶，然后开始打洞。机械体打洞耗时和虫灾钻出耗时差不多，在此期间可以派马润通过维护通道或者出舱前往舱顶与机械体交火，阻止其打洞并在对应格屋顶被摧毁前修补以及钻出来的洞来避免舱内失压。但是因为默认设置下重型及以上级别的机械体并没有登舰能力，你也可以考虑在舱内迎战来避免无掩体对射——前提是它们别在你的水培舱上开洞。
+  Building on the aforementioned mechanics, the game features a space-combat system involving mechanoids that is even more aggressive than originally planned: these machines swarm onto the ship’s hull like locusts and begin drilling through. The time it takes for mechanoids to drill through is comparable to the time it takes for an insect infestation to emerge. During this process, you can deploy your marines—either via maintenance tunnels or by sending them outside onto the hull—to engage the mechanoids, halt their drilling, and repair the hull tiles before they are destroyed, thereby preventing decompression. However, since mechanoids of "heavy" class or higher cannot board the ship under default settings, you might also choose to fight them from within the ship to avoid open-field firefights without cover—provided, of course, that they don’t decide to drill a hole right into your hydroponics bay.
 
-- 机械体钻出的裂口会缓慢扩大，可派建筑人员上舰顶修补，也可在舰内拆除该格屋顶后重建。
-  Hull fractures continue to spread after drilling stops. Send a builder onto the roof to repair one, or replace the damaged roof tile from inside.
+- 友方机械体的行为仍然在开发中，预计会在下个版本（一般顺利3天，一般不顺利1周）中实现。其核心行为预计是和人员编队行为一样，而且在出舱状态下不会受控制距离限制。只是它们都遵循机械师按照控制组设置的状态转移图，而没有自己独立的状态转移图。除此之外，登舰后仍然会受控制距离限制，所以必要时需要让机械师伴随行动。如无意外，下个版本完成后，将会进入0.3.0阶段，以实现空间站的自维护为目标。
+  The behavior of friendly mechanical units is currently under development and is expected to be implemented in the next version (typically taking 3 days under ideal conditions, or up to a week if complications arise). Their core behavior will mirror that of personnel squads, with the added advantage that they are not subject to a control-range limit while outside the ship. Note, however, that they follow state-transition diagrams defined by the mechanic for each control group, rather than possessing independent state-transition logic of their own. Furthermore, once they board a ship, they become subject to control-range limitations again; therefore, it may be necessary for a mechanic to accompany them during operations. Barring any unforeseen issues, the completion of this next version will mark the transition to the 0.3.0 phase, which focuses on enabling self-maintenance for space stations.
 
-#### 用户反馈解决 / User feedback resolved
-
-本次反馈：「人员精确打击敌方机械体后，机械体起飞反击，但打掉人员后不再索敌附近的飞船，与敌对基架飞船的行为差异很大」。
-
-- 受击现在只触发出舱；起飞后进入状态机的追击策略，由本船执行器自动攻击最近的合法目标（人员与穿梭机用个人火控，可钻孔的机械体对基架舰登舰），不再依赖受击事件或锁死单一攻击者。所有非玩家船都由状态机执行追击并默认使用自动舰队任务；没有作者行为图的船在实例化时获得默认追击策略并建立运行时，作者明确设置的忽略仍生效，Flee 节点按设定距离自主撤离；NPC 撤退与守厂仍是独立覆盖节点图的生存逻辑（待游戏内验收）。
-  Being hit now only triggers a sortie. After launch the ship follows its state machine's pursuit policy and attacks the nearest legal target with its own executor: personal fire control for personnel and shuttles, and roof boarding for drilling mechs against foundation ships. It no longer depends on the damage event or a single attacker. Non-player ships without an authored behavior graph receive a default pursuit policy when instantiated, while explicit Ignore or Flee settings are preserved. NPC retreat and shipyard guard remain independent survival logic that overrides the node graph.
 #### 用户反馈解决 / User feedback resolved
 
 @Scary Terry：Issues getting into the training ship right at the start. There is no soft dock area or exit into space. I do not understand how to get on the training ship due to no actual air lock. The guide says get your suit on and go through the air lock into the training ship. Any help would be great
@@ -106,74 +102,28 @@ Mechanoid sortie adaptation: light and medium classes are enabled by default; he
 - 这个问题很可能源自 0.2.0 版本。该版本对地图处理方式进行了重大调整，旨在提升兼容性，但我却忽略了针对入门教程的回归测试。已修复，同时优化了健壮性
   This issue likely stems from version 0.2.0. That update included a major overhaul of how maps are handled to improve compatibility, but I overlooked the regression testing for the introductory tutorial. Fixed, with improvements to robustness.
 
-- 教程改用残骸＋教练机、船厂＋原型机两份组合 prefab，保留四份独立资源；修复初始泊位生成失败及组合通道缺少耐久字段导致的开局中断。
-  The tutorial now uses combined wreck/trainer and shipyard/prototype prefabs while retaining all four standalone resources. Fixed initial berth generation failures and new-game generation interrupted by missing passage health fields.
+@mikechu：反馈一个问题，不知道是不是我没找到正确的使用姿势，但是我在原版地面上发现迫击炮无法强制攻击了，炮弹上膛了，人就一直坐在那里，瞄准的扇形都出不来。开启了地面模式，没开点防，没动过角度设置。并且我disable这个模组之后就能用了。希望能有所帮助。
+- 修复原版迫击炮在地面模式下装弹、有人操作后仍无法强制攻击的问题。舰炮在地面模式下按原版炮塔逻辑索敌和开火，由炮塔自己的停火开关控制。舰船解除武装、停用武器组或下令停火时，地面炮手仍会留岗。
+  Fixed an issue that prevented a loaded, manned vanilla mortar from firing at a forced target in ground mode. Ground-mode ship turrets now acquire targets and fire using vanilla turret behavior and obey their own hold-fire toggle. Ground gunners stay at their posts when the ship is disarmed, their weapon group is disabled, or the ship is ordered to hold fire.
 
-本次反馈：「有fog的飞船起飞后留下一片fog」。
+
+#### 自发常规机制打磨 / General refinements
+
 
 - 飞船搬离前清除搬走区域的源图迷雾，避免原处留下迷雾块。
   The departing area is revealed on the source map before the ship is removed, preventing leftover fog patches.
 
-本次反馈：「会报有基架上有玩家归属建筑但没有驾驶台的持续警告」。
-- 同一飞船各地图层共享船体归属和主驾驶台，维护舱口不再误报缺少驾驶台；真正没有主驾驶台的结构仍会警告。附加层归属随主图更新，仅主图允许玩家改划。
-  Ship layers now share vessel ownership and a primary console, removing false missing-console warnings from maintenance hatches while preserving warnings for structures without a primary console. Additional layers follow primary-map ownership; only the primary map allows ownership editing.
-
-本次反馈：「月池力场顶需要渲染成半透明蓝色（也就是原本的材质），同时也要和常规基架一样有高光和阴影」。
-- 月池力场顶恢复半透明蓝色、实色连接外沿及高光阴影；普通屋顶与力场顶均按下方实际地形绘制，使用相同的连接规则。
-  Moon-pool force-field roofs now show translucent blue surfaces, opaque connected rims, highlights and shadows. Ordinary and force-field roofs both render the terrain beneath them with the same connection rules.
-
-本次实测反馈：「屋顶地形做成基架子类，但是不提供承载能力」；「基架化让其渲染变得很奇怪」。
-
-- 切割炸弹背包的破基架模式可切开舰顶，同步移除下方天花板并让人员和物品落入舰内；破墙模式保留舰顶。屋顶可行走，但不支持建筑建造。新生成舰顶使用太空底层，避免逐格岩缘图案；保留旧版虚空地形定义。
-  Cutting bombs in foundation mode can open ship roofs, remove the matching ceiling and drop pawns and items inside; wall mode preserves the roof. Roofs remain walkable but cannot support buildings. Newly generated roofs use a Space base to avoid per-cell rock borders, while the legacy Void terrain definition remains available.
-
-本次实测反馈：「当前在屋顶上爆炸反而没有摧毁屋顶。」
-
-- 手榴弹可炸开完整舰顶；屋顶地形消失时，同格天花板同步移除，人员和物品沿原流程下落。裂口被炸毁、钻穿或自行扩大至贯穿也会打开屋顶，修满则保留。
-  Grenades can break intact roof sections. Losing a section removes the matching ceiling and triggers the existing fall handling for people and items. Fractures open the roof when destroyed, drilled through or fully widened; full repairs preserve it.
-
-本次实测反馈：「目前在无顶的小行星地形和紧邻真空的小行星地形仍然无法出舱。」
-
 - 人员可以从露天岩面或紧邻真空的岩缘手动出舱。自动出舱会优先使用脚下的出口，也能寻找可达的岩缘；舱外人员可以落回选定的岩面。
   Personnel can launch from uncovered asteroid ground or a rock edge directly beside vacuum. Automatic EVA uses the current cell when possible or finds a reachable exit. Returning personnel can land on the selected rock surface.
 
-- 修复机械体钻孔声难以辨认、舰顶火花微弱、舰内看不出受钻位置的问题。钻孔时能听到一重一轻的金属双敲，舰顶可见钻头前方的喷溅，舰内可凭顶板落下的火星定位受钻格。
-  Mech drilling now produces a distinct heavy strike followed by a lighter tap. Sparks spray ahead of the drill on the hull and fall from the affected ceiling tile inside, showing the crew where the breach is forming.
-
-- 修复开启「查看船壳」后露天平台上的设备和机械体消失的问题。本船及邻船都保留真实主图。查看船壳无需生成舰顶图，搬走最后一件舰顶载荷后，镜头和驾驶仍在原船。
-  Fixed equipment and mechanoids disappearing from open platforms in hull view. Each ship keeps its live map. Viewing a hull creates no roof map, and clearing its last occupant or item preserves the camera and helm on the same ship.
-
-- 修复在舰内或舰顶点击另一艘船露出的船壳无法切图的问题。点击后相机对准被点中的位置，按住鼠标期间切层或切图会取消这次点选。
-  Fixed clicks on another ship’s visible hull failing to switch maps from the interior or roof. The camera centers on the clicked point. Switching layers or maps while holding the mouse button cancels the click.
-
-- 修复舰顶缺少船壳光影、炮塔头、护盾和推进火焰，以及邻船在真实地图模式下遮住聚焦船的问题。两种模式下，舱外人员和独立飞行的穿梭机都显示在聚焦船上方。
-  Fixed missing hull lighting, turret heads, shields and engine plumes in the roof view. Neighboring ships now stay behind the focused ship in both display modes, with spacewalking pawns and free-flying shuttles in front.
-
-@mikechu：反馈一个问题，不知道是不是我没找到正确的使用姿势，但是我在原版地面上发现迫击炮无法强制攻击了，炮弹上膛了，人就一直坐在那里，瞄准的扇形都出不来。开启了地面模式，没开点防，没动过角度设置。并且我disable这个模组之后就能用了。希望能有所帮助。
-
-- 修复原版迫击炮在地面模式下装弹、有人操作后仍无法强制攻击的问题。舰炮在地面模式下按原版炮塔逻辑索敌和开火，由炮塔自己的停火开关控制。舰船解除武装、停用武器组或下令停火时，地面炮手仍会留岗。
-  Fixed an issue that prevented a loaded, manned vanilla mortar from firing at a forced target in ground mode. Ground-mode ship turrets now acquire targets and fire using vanilla turret behavior and obey their own hold-fire toggle. Ground gunners stay at their posts when the ship is disarmed, their weapon group is disabled, or the ship is ordered to hold fire.
-
-本次实测反馈：「当前似乎导弹发射架总会把自己炸掉？」
-
-- 导弹架炮口前移半格。舰载导弹只追踪和命中敌对目标，离架或掉头穿过母舰时均可安全通过。命中敌舰后的爆炸仍可能波及附近友军。
-  Moved the missile launch point half a cell forward. Ship-launched missiles track and hit only hostiles, so they clear the launcher and can turn back through their own ship safely. Explosions on enemy ships can still damage nearby allies.
-
-本次实测反馈：「当前似乎人员出舱可以自动切换屋顶显示模式，但是人员登舰却没有」。
-
-- 显示层与船壳模式改由同一策略决定：聚焦舱外人员或独立飞行的小艇时固定显示其飞行图并开启「查看船壳」；从殖民者栏跳到某个人时，按他所在图决定模式（舱内看舱内，舰顶及舱外看船壳），人员经过维护舱口换层时也跟随其新层；人员登顶、登舰到无顶区域，以及跳帮艇硬对接（含撞击侵入）和基架船对接完成时，显示实际落点所在层——舰顶图开启船壳，舱内主图关闭。点击另一艘船的外壳或使用星图聚焦不改变模式；玩家手动切层或切模式仍即时生效，直到下一次这类事件（待游戏内验收）。
-  Display layer and hull view now follow one policy: focusing spacewalking personnel or a free-flying shuttle always shows its flight map with View ship hulls on. Jumping to a pawn from the colonist bar uses the pawn's own map (interior view inside, hull view on the roof or in space), and crossing the maintenance hatch follows the pawn's new layer. When personnel step onto the roof, board through an uncovered area, or a shuttle completes hard docking (including ramming intrusion) or a foundation ship docks, the layer actually landed on is shown - the roof map with the hull view on, or the interior map with it off. Clicking another ship's rendered hull or focusing from the globe keeps the player's mode, and manual layer or mode switches still take effect immediately until the next such event.
-
-#### 自发常规机制打磨 / General refinements
-
-- 侧栏操控区改为可组合控件：人员不再显示炮手重派和战斗命令，shuttle/EVA 保留硬对接操控；基架船、shuttle、EVA 与舱外人员共用同一套火控模式与武器组面板。
-  The sidebar controls are now composed from reusable widgets: personnel no longer show gunner reassignment or combat orders, shuttles and EVA keep hard-docking controls, and foundation ships, shuttles, EVA and personnel share the same fire-control and weapon-group panel.
+- 优化了侧栏操控区的绘制模式，虽然看起来和之前毫无不同，但是代码更可维护了。
+  Optimized the rendering mode for the sidebar control area; while it looks identical to before, the code is now more maintainable.
 
 - 「手动集火」的“常规／精确打击”现在也提供给 shuttle、EVA 和舱外人员；人员精确打击按真实武器炮口到瞄点的距离设置定时引信。
   Manual fire’s Standard and Precision Strike modes are now available to shuttles, EVA and personnel as well; personnel precision strike uses the real weapon muzzle-to-aim distance for its timed fuse.
 
-- 舰队行为图的 Flee 节点新增独立的“撤离触发距离”（0 = 自动：POI 加载距离 + 100），悬停标签或输入框可看到当前自动值；不再复用“建议交战距离”。
-  Flee nodes in fleet behavior graphs now have a separate flee trigger distance (0 = auto: POI load distance + 100), with a hover tooltip showing the current automatic value; the suggested engagement distance is no longer reused.
+- 导弹架炮口前移半格。舰载导弹只追踪和命中敌对目标，离架或掉头穿过母舰时均可安全通过。命中敌舰后的爆炸仍可能波及附近友军。
+  Moved the missile launch point half a cell forward. Ship-launched missiles track and hit only hostiles, so they clear the launcher and can turn back through their own ship safely. Explosions on enemy ships can still damage nearby allies.
 
 ### 0.2.0 — 2026-12-05
 
