@@ -506,7 +506,7 @@ internal static partial class Program
                     to = view.BackendToUniverse(new Vector2(.5f, 3.5f)), sweepRadius = 0f,
                     onStructureImpact = (_, thing, _, _, _) => { hit = thing; return true; }
                 };
-                SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { sweep });
+                SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { sweep });
                 return hit;
             }
             Check(FirstImpact(true) == rear.parent && FirstImpact(false) == escort.parent,
@@ -1007,7 +1007,7 @@ internal static partial class Program
                             sweepRadius = props.collisionRadius, damageScale = 1
                         });
                     }
-                    SpaceCollision.SweepAndResolve(universe, bodies);
+                    SweepFixtureAndResolve(universe, bodies);
                     int actual = 300 - (target == mapless ? entity.HitPoints : mapped.wall.HitPoints);
                     Check(expected > 0 && Mathf.Abs(expected - actual) < .001f,
                         $"fan forecast equals the real production sweep: entity={target == mapless}, angle={angle}, damage={actual}");

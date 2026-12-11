@@ -143,6 +143,45 @@ namespace DeltaV
         public Dictionary<string, AutoSpaceWeaponOverride> autoWeaponOverrides =
             new Dictionary<string, AutoSpaceWeaponOverride>();
 
+        public Dictionary<string, AutoSpaceWeaponModPolicy> autoMechModPolicies = new Dictionary<string, AutoSpaceWeaponModPolicy>();
+        public Dictionary<string, AutoSpaceWeaponModPolicy> autoMechWeightPolicies = new Dictionary<string, AutoSpaceWeaponModPolicy>();
+        public Dictionary<string, AutoSpaceWeaponOverride> autoMechOverrides = new Dictionary<string, AutoSpaceWeaponOverride>();
+
+        public AutoSpaceWeaponModPolicy GetAutoMechModPolicy(string packageId) =>
+            autoMechModPolicies != null && autoMechModPolicies.TryGetValue(AutoSpaceAdaptationPolicy.NormalizePackageId(packageId), out var value)
+                ? value : AutoSpaceWeaponModPolicy.Recommended;
+
+        public AutoSpaceWeaponModPolicy GetAutoMechWeightPolicy(string weight) =>
+            autoMechWeightPolicies != null && autoMechWeightPolicies.TryGetValue(weight ?? "", out var value)
+                ? value : AutoSpaceWeaponModPolicy.Recommended;
+
+        public AutoSpaceWeaponOverride GetAutoMechOverride(string packageId, string defName) =>
+            autoMechOverrides != null && autoMechOverrides.TryGetValue(AutoSpaceAdaptationPolicy.DefKey(packageId, defName), out var value)
+                ? value : AutoSpaceWeaponOverride.Inherit;
+
+        public void SetAutoMechModPolicy(string packageId, AutoSpaceWeaponModPolicy value)
+        {
+            autoMechModPolicies ??= new Dictionary<string, AutoSpaceWeaponModPolicy>();
+            string key = AutoSpaceAdaptationPolicy.NormalizePackageId(packageId);
+            if (value == AutoSpaceWeaponModPolicy.Recommended) autoMechModPolicies.Remove(key);
+            else autoMechModPolicies[key] = value;
+        }
+
+        public void SetAutoMechWeightPolicy(string weight, AutoSpaceWeaponModPolicy value)
+        {
+            autoMechWeightPolicies ??= new Dictionary<string, AutoSpaceWeaponModPolicy>();
+            if (value == AutoSpaceWeaponModPolicy.Recommended) autoMechWeightPolicies.Remove(weight ?? "");
+            else autoMechWeightPolicies[weight ?? ""] = value;
+        }
+
+        public void SetAutoMechOverride(string packageId, string defName, AutoSpaceWeaponOverride value)
+        {
+            autoMechOverrides ??= new Dictionary<string, AutoSpaceWeaponOverride>();
+            string key = AutoSpaceAdaptationPolicy.DefKey(packageId, defName);
+            if (value == AutoSpaceWeaponOverride.Inherit) autoMechOverrides.Remove(key);
+            else autoMechOverrides[key] = value;
+        }
+
         // ---- 星区内容生成（「生成」页；全局设置，只影响尚未首次生成的星区）----
 
         /// <summary>Pure generation recipes. They never classify runtime SpaceObjects.</summary>
@@ -249,6 +288,9 @@ namespace DeltaV
                 LookMode.Value, LookMode.Value);
             Scribe_Collections.Look(ref autoWeaponOverrides, "autoWeaponOverrides",
                 LookMode.Value, LookMode.Value);
+            Scribe_Collections.Look(ref autoMechModPolicies, "autoMechModPolicies", LookMode.Value, LookMode.Value);
+            Scribe_Collections.Look(ref autoMechWeightPolicies, "autoMechWeightPolicies", LookMode.Value, LookMode.Value);
+            Scribe_Collections.Look(ref autoMechOverrides, "autoMechOverrides", LookMode.Value, LookMode.Value);
             Scribe_Collections.Look(ref sectorGenerationRoots, "sectorGenerationRoots", LookMode.Deep);
             Scribe_Values.Look(ref sectorGenerationPreset, "sectorGenerationPreset", SectorGenerationPresets.Default);
             if (Scribe.mode == LoadSaveMode.PostLoadInit) EnsureAutoWeaponPolicies();

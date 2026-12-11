@@ -228,7 +228,7 @@ internal static partial class Program
                 var body = new SpaceCollision.SweptBody { attacker = new SpaceObject(-51030, new SpacePose(from, 0)),
                     excludeContainer = source, requiredDefender = target, projectileDef = beam, launcher = weapon.parent,
                     from = from, to = end, sweepRadius = SpaceProjectileService.FootprintRadius(beam) };
-                SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { body });
+                SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { body });
                 return body;
             }
             var shotA = Fire(a.weapon, a.body, hit);

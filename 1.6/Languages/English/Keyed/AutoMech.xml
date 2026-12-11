@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_SettingsTabAutoMechs>Mech adaptation</DeltaV_SettingsTabAutoMechs>
+  <DeltaV_AutoMechNotice>Allows mechanoids to sortie, attack and drill through ship roofs. Light and medium classes are enabled by default; others are disabled. Restart required. Priority: individual → mod → weight → default. Group policies affect the entire group; search only filters the display.</DeltaV_AutoMechNotice>
+  <DeltaV_AutoMechGroupWeight>Group: weight class (click for mod)</DeltaV_AutoMechGroupWeight>
+  <DeltaV_AutoMechGroupMod>Group: source mod (click for weight)</DeltaV_AutoMechGroupMod>
+  <DeltaV_AutoMechUnknownWeight>No weight class</DeltaV_AutoMechUnknownWeight>
+  <DeltaV_AutoMechPolicyRecommended>Inherit / default</DeltaV_AutoMechPolicyRecommended>
+  <DeltaV_AutoMechPolicyEnableAll>Enable group</DeltaV_AutoMechPolicyEnableAll>
+  <DeltaV_AutoMechPolicyDisableAll>Disable group</DeltaV_AutoMechPolicyDisableAll>
+  <DeltaV_AutoMechEmpty>No matching mechanoids.</DeltaV_AutoMechEmpty>
+  <DeltaV_AutoMechStatus>Configured: {0} · This startup: {1}</DeltaV_AutoMechStatus>
+</LanguageData>

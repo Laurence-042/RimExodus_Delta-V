@@ -35,24 +35,20 @@ namespace DeltaV
     public static class AutoSpaceWeaponPolicy
     {
         public static string NormalizePackageId(string packageId) =>
-            (packageId ?? "").Trim().ToLowerInvariant();
+            AutoSpaceAdaptationPolicy.NormalizePackageId(packageId);
 
         public static string WeaponKey(string packageId, string defName) =>
-            NormalizePackageId(packageId) + "|" + (defName ?? "").Trim();
+            AutoSpaceAdaptationPolicy.DefKey(packageId, defName);
 
         public static bool Enabled(AutoSpaceWeaponModPolicy modPolicy,
             AutoSpaceWeaponOverride weaponOverride, bool structurallySupported,
             AutoSpaceWeaponWarning warnings, bool definitionForcesSupport)
         {
-            if (!structurallySupported) return false;
-            if (weaponOverride == AutoSpaceWeaponOverride.Enabled) return true;
-            if (weaponOverride == AutoSpaceWeaponOverride.Disabled) return false;
-            if (modPolicy == AutoSpaceWeaponModPolicy.EnableAll) return true;
-            if (modPolicy == AutoSpaceWeaponModPolicy.DisableAll) return false;
             // Native entity replay preserves custom Verbs, source resource transactions,
             // explosive Impact logic and other third-party mechanics. Only source-map flight
             // behavior is lost when the projectile is captured before its first Tick.
-            return (warnings & AutoSpaceWeaponWarning.CustomFlight) == 0 || definitionForcesSupport;
+            return AutoSpaceAdaptationPolicy.Enabled(modPolicy, weaponOverride, structurallySupported,
+                (warnings & AutoSpaceWeaponWarning.CustomFlight) == 0 || definitionForcesSupport);
         }
 
         public static int SourceSupportedShots(float capacity, float consumptionPerShot,

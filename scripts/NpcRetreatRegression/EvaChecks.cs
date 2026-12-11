@@ -581,7 +581,7 @@ internal static partial class Program
                     launcher = launcher, weapon = weapon, projectileDef = projectile, damageScale = 1, mass = 1
                 };
                 Rand.PushState(seed);
-                try { SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { body }); }
+                try { SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { body }); }
                 finally { Rand.PopState(); }
                 Check(body.resolvedHit && body.resolvedHitCell == cell, "EVA contact resolves at the covered deck edge");
             }

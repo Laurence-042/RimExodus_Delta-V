@@ -84,6 +84,9 @@ Boarding test platform (pending playtest): an uncrewed orbital relay is availabl
 
 #### 核心开发路线进度 / Core development progress
 
+机械体出舱适配：按重量等级默认启用轻型、中型，重型和超重型默认关闭。新增「机械体适配」设置页，可按重量、Mod 来源或逐机型配置出舱攻击与登顶钻孔能力，修改需重启游戏。
+Mechanoid sortie adaptation: light and medium classes are enabled by default; heavy and ultraheavy classes are disabled. A new Mech adaptation tab lets players configure sortie attacks and roof drilling by weight class, source mod or individual type. Changes require a restart.
+
 - 机械体袭击者可编队登顶，钻穿船壳进入舱内。舰炮击伤守卫时，听到警报的同阵营机械体各自出舱，按本机预设追击实际开火者。舰队可指定第一艘直属子舰在主舰被毁后接任。
   Raiding mechs can board in formation and drill through the roof. When ship fire wounds a guard, allied mechs that hear the alarm launch independently and respond to the firing vessel according to their own orders. A fleet can promote its first direct subordinate when its leader is destroyed.
 

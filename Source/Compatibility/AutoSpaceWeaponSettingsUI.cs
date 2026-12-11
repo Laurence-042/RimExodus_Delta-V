@@ -42,10 +42,7 @@ namespace DeltaV
             GUI.color = Color.white;
             Text.Font = GameFont.Small;
 
-            Rect searchLabel = new Rect(rect.x, exportRect.yMax + 4f, 70f, 30f);
-            Widgets.Label(searchLabel, "DeltaV_AutoWeaponSearch".Translate());
-            Rect searchRect = new Rect(searchLabel.xMax, searchLabel.y, rect.width - searchLabel.width, 30f);
-            search = Widgets.TextField(searchRect, search ?? "");
+            Rect searchRect = AutoSpaceAdaptationSettingsUI.Search(rect, exportRect.yMax + 4f, ref search);
 
             List<IGrouping<string, AutoSpaceWeaponCandidate>> groups = AutoSpaceWeaponDefGenerator.Candidates
                 .Where(MatchesSearch)
@@ -80,30 +77,17 @@ namespace DeltaV
 
         private static bool MatchesSearch(AutoSpaceWeaponCandidate candidate)
         {
-            if (search.NullOrEmpty()) return true;
-            return Contains(candidate.modName, search) || Contains(candidate.packageId, search)
-                || Contains(candidate.turret?.defName, search) || Contains(candidate.turret?.label, search);
+            return AutoSpaceAdaptationSettingsUI.Matches(search, candidate.modName, candidate.packageId,
+                candidate.turret?.defName, candidate.turret?.label);
         }
-
-        private static bool Contains(string value, string fragment) =>
-            value?.IndexOf(fragment, StringComparison.OrdinalIgnoreCase) >= 0;
 
         private static void DrawGroup(Rect rect, List<AutoSpaceWeaponCandidate> entries,
             DeltaVSettings settings)
         {
             AutoSpaceWeaponCandidate first = entries[0];
-            Widgets.DrawHighlight(rect);
-            Rect foldRect = new Rect(rect.x + 4f, rect.y + 2f, 28f, rect.height - 4f);
-            if (Widgets.ButtonText(foldRect, collapsed.Contains(first.packageId) ? "+" : "−"))
-            {
-                if (!collapsed.Add(first.packageId)) collapsed.Remove(first.packageId);
-            }
-            Rect labelRect = new Rect(foldRect.xMax + 6f, rect.y, rect.width - 230f, rect.height);
-            Widgets.Label(labelRect, first.modName + "  (" + entries.Count + ")");
             AutoSpaceWeaponModPolicy policy = settings.GetAutoWeaponModPolicy(first.packageId);
-            Rect buttonRect = new Rect(rect.xMax - 190f, rect.y + 3f, 186f, rect.height - 6f);
-            if (Widgets.ButtonText(buttonRect, ModPolicyLabel(policy)))
-                OpenModPolicyMenu(first.packageId, settings);
+            AutoSpaceAdaptationSettingsUI.Group(rect, first.packageId, first.modName, entries.Count,
+                collapsed, ModPolicyLabel(policy), () => OpenModPolicyMenu(first.packageId, settings));
         }
 
         private static void DrawCandidate(Rect rect, AutoSpaceWeaponCandidate candidate,
@@ -168,30 +152,16 @@ namespace DeltaV
 
         private static void OpenModPolicyMenu(string packageId, DeltaVSettings settings)
         {
-            var options = new List<FloatMenuOption>();
-            foreach (AutoSpaceWeaponModPolicy value in Enum.GetValues(typeof(AutoSpaceWeaponModPolicy)))
-            {
-                AutoSpaceWeaponModPolicy captured = value;
-                options.Add(new FloatMenuOption(ModPolicyLabel(captured),
-                    () => settings.SetAutoWeaponModPolicy(packageId, captured)));
-            }
-            Find.WindowStack.Add(new FloatMenu(options));
+            AutoSpaceAdaptationSettingsUI.Menu<AutoSpaceWeaponModPolicy>(ModPolicyLabel,
+                value => settings.SetAutoWeaponModPolicy(packageId, value));
         }
 
         private static void OpenWeaponOverrideMenu(AutoSpaceWeaponCandidate candidate,
             DeltaVSettings settings)
         {
-            var options = new List<FloatMenuOption>();
-            foreach (AutoSpaceWeaponOverride value in Enum.GetValues(typeof(AutoSpaceWeaponOverride)))
-            {
-                AutoSpaceWeaponOverride captured = value;
-                if (captured == AutoSpaceWeaponOverride.Enabled
-                    && !candidate.StructurallySupported) continue;
-                options.Add(new FloatMenuOption(WeaponOverrideLabel(captured),
-                    () => settings.SetAutoWeaponOverride(candidate.packageId,
-                        candidate.turret.defName, captured)));
-            }
-            Find.WindowStack.Add(new FloatMenu(options));
+            AutoSpaceAdaptationSettingsUI.Menu<AutoSpaceWeaponOverride>(WeaponOverrideLabel,
+                value => settings.SetAutoWeaponOverride(candidate.packageId, candidate.turret.defName, value),
+                value => value != AutoSpaceWeaponOverride.Enabled || candidate.StructurallySupported);
         }
     }
 }

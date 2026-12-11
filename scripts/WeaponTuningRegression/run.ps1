@@ -22,6 +22,7 @@ if ($AutoWeaponAdaptationAudit) {
     $lines += '/nowarn:0436'
     $lines += '"' + (Join-Path $repo 'Source/Compatibility/AutoSpaceWeaponProfile.cs') + '"'
     $lines += '"' + (Join-Path $repo 'Source/Compatibility/AutoSpaceWeaponPolicy.cs') + '"'
+    $lines += '"' + (Join-Path $repo 'Source/Compatibility/AutoSpaceAdaptationPolicy.cs') + '"'
 }
 $lines += '"' + "$repo/scripts/Shared/RegressionCaseRunner.cs" + '"'
 $lines | Set-Content -LiteralPath "$out/build.rsp"

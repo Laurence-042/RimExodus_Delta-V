@@ -67,6 +67,7 @@ namespace DeltaV
             World,
             Generation,
             AutoWeapons,
+            AutoMechs,
             Logging,
             Development
         }
@@ -75,10 +76,6 @@ namespace DeltaV
 
         public override void DoSettingsWindowContents(Rect inRect)
         {
-            // tab 悬挂在内容面板上沿（原版 TabDrawer 语义：tab 画在传入矩形上方 32px）。
-            var tabRect = new Rect(inRect) { y = inRect.y + 40f };
-            var mainRect = new Rect(inRect) { height = inRect.height - 40f, y = inRect.y + 40f };
-            Widgets.DrawMenuSection(mainRect);
             var tabs = new List<TabRecord>
             {
                 new TabRecord("DeltaV_SettingsTabGeneral".Translate(),
@@ -93,12 +90,19 @@ namespace DeltaV
                     () => settingsTab = SettingsTab.Generation, settingsTab == SettingsTab.Generation),
                 new TabRecord("DeltaV_SettingsTabAutoWeapons".Translate(),
                     () => settingsTab = SettingsTab.AutoWeapons, settingsTab == SettingsTab.AutoWeapons),
+                new TabRecord("DeltaV_SettingsTabAutoMechs".Translate(),
+                    () => settingsTab = SettingsTab.AutoMechs, settingsTab == SettingsTab.AutoMechs),
                 new TabRecord("DeltaV_SettingsTabLogging".Translate(),
                     () => settingsTab = SettingsTab.Logging, settingsTab == SettingsTab.Logging),
                 new TabRecord("DeltaV_SettingsTabDevelopment".Translate(),
                     () => settingsTab = SettingsTab.Development, settingsTab == SettingsTab.Development),
             };
-            TabDrawer.DrawTabs(tabRect, tabs);
+            int rows = Mathf.Max(1, Mathf.CeilToInt(tabs.Count * 140f / inRect.width));
+            float headerHeight = 40f + (rows - 1) * 31f;
+            var tabRect = new Rect(inRect) { y = inRect.y + headerHeight };
+            var mainRect = new Rect(inRect) { height = inRect.height - headerHeight, y = inRect.y + headerHeight };
+            Widgets.DrawMenuSection(mainRect);
+            TabDrawer.DrawTabs(tabRect, tabs, rows, 200f);
             Rect content = mainRect.ContractedBy(15f);
             switch (settingsTab)
             {
@@ -119,6 +123,9 @@ namespace DeltaV
                     break;
                 case SettingsTab.AutoWeapons:
                     AutoSpaceWeaponSettingsUI.Draw(content, Settings);
+                    break;
+                case SettingsTab.AutoMechs:
+                    AutoSpaceMechSettingsUI.Draw(content, Settings);
                     break;
                 case SettingsTab.Logging:
                     DrawLoggingTab(content);

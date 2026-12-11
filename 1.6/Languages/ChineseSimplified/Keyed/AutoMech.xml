@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <DeltaV_SettingsTabAutoMechs>机械体适配</DeltaV_SettingsTabAutoMechs>
+  <DeltaV_AutoMechNotice>允许机械体主动出舱攻击和登顶钻孔。默认启用轻型、中型，其余关闭。修改需重启游戏。优先级：机型覆盖 → Mod 策略 → 重量策略 → 默认。分组策略作用于整组，搜索只筛选显示。</DeltaV_AutoMechNotice>
+  <DeltaV_AutoMechGroupWeight>分组：重量等级（点击切换为 Mod）</DeltaV_AutoMechGroupWeight>
+  <DeltaV_AutoMechGroupMod>分组：Mod 来源（点击切换为重量）</DeltaV_AutoMechGroupMod>
+  <DeltaV_AutoMechUnknownWeight>未声明重量等级</DeltaV_AutoMechUnknownWeight>
+  <DeltaV_AutoMechPolicyRecommended>继承／默认</DeltaV_AutoMechPolicyRecommended>
+  <DeltaV_AutoMechPolicyEnableAll>整组启用</DeltaV_AutoMechPolicyEnableAll>
+  <DeltaV_AutoMechPolicyDisableAll>整组禁用</DeltaV_AutoMechPolicyDisableAll>
+  <DeltaV_AutoMechEmpty>没有符合筛选的机械体。</DeltaV_AutoMechEmpty>
+  <DeltaV_AutoMechStatus>配置：{0} · 本次启动：{1}</DeltaV_AutoMechStatus>
+</LanguageData>

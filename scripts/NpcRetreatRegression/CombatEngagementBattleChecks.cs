@@ -319,7 +319,7 @@ internal static partial class Program
                     from = start, to = SpaceTransform.MapPointToUniverse(frame, map, from + Vector2.right * 7),
                     projectileDef = projectile, mass = mass, damageScale = .5f,
                     sweepRadius = SpaceProjectileService.FootprintRadius(projectile) };
-                SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { shot });
+                SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { shot });
                 Check(shot.dead && steelBlasts == launches + 1 && steelBlastCenter == center
                     && Math.Abs(shot.resolvedHitRadius - radius) < .001f && farther.HitPoints == 1000,
                     $"steel shell mass {mass} and speed {speed} detonates once at first contact and stops");
@@ -338,7 +338,7 @@ internal static partial class Program
                     var tumblingShot = new SpaceCollision.SweptBody { attacker = attacker, requiredDefender = frame,
                         from = start, to = shot.to, projectileDef = tumbling, mass = 48f,
                         sweepRadius = SpaceProjectileService.FootprintRadius(tumbling) };
-                    SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { tumblingShot });
+                    SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { tumblingShot });
                     Check(tumblingShot.dead && wall.HitPoints < wallBefore && side.HitPoints == sideBefore
                         && farther.HitPoints == 1000 && steelBlasts == blastsBefore && tumblingShot.resolvedHitRadius == 0f,
                         "live steel tumble sweep stops and damages one wall without invoking explosion");
@@ -407,7 +407,7 @@ internal static partial class Program
                 to = SpaceTransform.MapPointToUniverse(frame, map, from + Vector2.right * 8),
                 projectileDef = uranium, mass = 72f, damageScale = 1f,
                 sweepRadius = SpaceProjectileService.FootprintRadius(uranium) };
-            SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { shot });
+            SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { shot });
             Check(walls.Take(3).All(w => w.Destroyed) && Math.Abs(walls[3].HitPoints - 48) <= 1 && flank.HitPoints == 300
                 && Math.Abs(preview.structure - 1152) < 1f && forecast.RemainingHP(flank) == 300,
                 "48/48 uranium and its forecast punch through three walls, damage the fourth, and leave the adjacent lane intact"
@@ -506,7 +506,7 @@ internal static partial class Program
                             projectileDef = projectile, mass = mass, damageScale = 1f,
                             sweepRadius = SpaceProjectileService.FootprintRadius(projectile) };
                         Rand.PushState(33101 + i);
-                        try { SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { shot }); }
+                        try { SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { shot }); }
                         finally { Rand.PopState(); }
                         if (shot.resolvedHit) contacts++;
                         var holes = cells.Where(cell => !SubstructureOwnership.HasFoundation(map, cell)).ToArray();
@@ -596,7 +596,7 @@ internal static partial class Program
                     from = start, to = SpaceTransform.MapPointToUniverse(frame, map, from + Vector2.right * 5),
                     projectileDef = round, mass = 1, damageScale = 1, sweepRadius = 1.3f
                 };
-                SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { shot });
+                SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { shot });
                 Check((!SubstructureOwnership.HasFoundation(map, floorCell)) == expectFloor,
                     $"real sweep agrees with the forecast about the deck (same cell: {sameCell}, deck hit: {floorHit})");
                 Check(wall.Destroyed == (sameCell || !expectFloor) && shot.resolvedHitCell == (expectFloor ? floorCell : wallCell),
@@ -663,7 +663,7 @@ internal static partial class Program
                     from = from, to = SpaceTransform.MapPointToUniverse(frame, map, new Vector2(6.5f, 4.5f)),
                     projectileDef = projectile, mass = 1, damageScale = 1,
                     sweepRadius = SpaceProjectileService.FootprintRadius(projectile) };
-                SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { body });
+                SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { body });
                 if (!SubstructureOwnership.HasFoundation(map, cell)) actual++;
                 foreach (var action in Actions(universe)?.ToArray() ?? Array.Empty<Action>()) { Actions(universe).Remove(action); action(); }
             }

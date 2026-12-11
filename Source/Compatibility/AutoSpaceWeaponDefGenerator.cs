@@ -158,8 +158,7 @@ namespace DeltaV
         }
 
         private static string PackageId(ThingDef turret) =>
-            AutoSpaceWeaponPolicy.NormalizePackageId(turret?.modContentPack?.PackageIdPlayerFacing
-                ?? turret?.modContentPack?.PackageId ?? "ludeon.rimworld");
+            AutoSpaceAdaptationPolicy.PackageId(turret);
 
         private static void UpsertCandidate(AutoSpaceWeaponCandidate candidate)
         {

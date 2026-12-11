@@ -78,9 +78,10 @@ internal static partial class Program
         var type = typeof(SpaceProjectileService).GetNestedType("Projectile", System.Reflection.BindingFlags.NonPublic);
         var flight = Activator.CreateInstance(type, true);
         type.GetProperty("container").SetValue(flight, owner);
+        type.GetProperty("prevPosition").SetValue(flight, from);
         foreach (var pair in new (string name, object value)[] {
             ("def",def), ("props",def.GetCompProperties<CompProperties_SpaceProjectile>()),
-            ("prevPosition",from), ("launcher",launcher),
+            ("launcher",launcher),
             ("timeoutTicks",def.GetCompProperties<CompProperties_SpaceProjectile>().timeoutTicks),
             ("spawnedAtTick",Find.TickManager.TicksGame) })
             type.GetField(pair.name).SetValue(flight,pair.value);

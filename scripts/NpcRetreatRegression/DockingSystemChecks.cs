@@ -661,7 +661,7 @@ internal static partial class Program
             requiredDefender = scattered, sweepRadius = 0f,
             from = SpaceTransform.ShipLocalToUniverse(scattered, new Vector2(-2.5f, 0f)),
             to = SpaceTransform.ShipLocalToUniverse(scattered, new Vector2(2.5f, 0f)) };
-        SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { sweep });
+        SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { sweep });
         Check(!sweep.resolvedHit && !sweep.dead, "production projectile sweep skips scattered cargo entirely");
     }
 

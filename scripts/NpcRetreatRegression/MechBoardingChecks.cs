@@ -244,6 +244,7 @@ internal static partial class Program
 
     static void CheckBoarderBreach(UniverseManager universe)
     {
+        CheckMechAdaptation();
         using var odyssey = new FixtureOdyssey();
         Current.Game.uniqueIDsManager ??= new UniqueIDsManager();
         WorldObjectDefOf.Gravship ??= new WorldObjectDef();
@@ -719,6 +720,95 @@ internal static partial class Program
         Check(passenger.Map == main && passenger.Position == center && cargo.Map == main
             && cargo.Position == center && cargo.stackCount == 17,
             "cutting queues the existing interior fall for both a pawn and its entire item stack");
+    }
+
+    static void CheckMechAdaptation()
+    {
+        FleshTypeDefOf.Mechanoid ??= new FleshTypeDef { defName = "Mechanoid" };
+        var mech = TestBuildingDef("AdaptationFixture");
+        mech.race = new RaceProperties();
+        Set(mech.race, "fleshType", FleshTypeDefOf.Mechanoid);
+        string package = AutoSpaceAdaptationPolicy.PackageId(mech);
+        var settings = new DeltaVSettings();
+        foreach (string weight in new[] { "Light", "Medium", "Heavy", "UltraHeavy", "Custom", "" })
+        {
+            mech.race.mechWeightClass = weight == "" ? null : new MechWeightClassDef { defName = weight };
+            bool baseline = weight == "Light" || weight == "Medium";
+            foreach (AutoSpaceWeaponModPolicy weightPolicy in Enum.GetValues(typeof(AutoSpaceWeaponModPolicy)))
+            foreach (AutoSpaceWeaponModPolicy modPolicy in Enum.GetValues(typeof(AutoSpaceWeaponModPolicy)))
+            foreach (AutoSpaceWeaponOverride item in Enum.GetValues(typeof(AutoSpaceWeaponOverride)))
+            {
+                settings.SetAutoMechWeightPolicy(weight, weightPolicy);
+                settings.SetAutoMechModPolicy(package.ToUpperInvariant() + " ", modPolicy);
+                settings.SetAutoMechOverride(package, mech.defName, item);
+                bool expected = item != AutoSpaceWeaponOverride.Inherit ? item == AutoSpaceWeaponOverride.Enabled
+                    : modPolicy != AutoSpaceWeaponModPolicy.Recommended ? modPolicy == AutoSpaceWeaponModPolicy.EnableAll
+                    : weightPolicy != AutoSpaceWeaponModPolicy.Recommended ? weightPolicy == AutoSpaceWeaponModPolicy.EnableAll
+                    : baseline;
+                Check(AutoSpaceMechDefGenerator.Enabled(mech, settings) == expected,
+                    $"mech policy precedence {weight}/{weightPolicy}/{modPolicy}/{item}");
+            }
+        }
+        var organic = TestBuildingDef("OrganicFixture");
+        organic.race = new RaceProperties();
+        Set(organic.race, "fleshType", new FleshTypeDef { defName = "Normal" });
+        settings.SetAutoMechOverride(AutoSpaceAdaptationPolicy.PackageId(organic), organic.defName, AutoSpaceWeaponOverride.Enabled);
+        Check(!AutoSpaceMechDefGenerator.Enabled(organic, settings), "individual enable cannot adapt a non-mechanoid");
+
+        var original = new DefModExtension_PawnSpaceflight { thrust = 1234f, canDrill = false };
+        var unrelated = new MechBoardingRaidSettings();
+        var shared = new List<DefModExtension> { unrelated, original };
+        mech.modExtensions = shared;
+        mech.comps = new List<CompProperties>();
+        var sharedComps = mech.comps;
+        AutoSpaceMechDefGenerator.Apply(mech, true);
+        AutoSpaceMechDefGenerator.Apply(mech, true);
+        Check(mech.modExtensions.Count(e => e is DefModExtension_PawnSpaceflight) == 1
+            && mech.GetModExtension<DefModExtension_PawnSpaceflight>().canDrill
+            && mech.GetModExtension<DefModExtension_PawnSpaceflight>().thrust == 1234f
+            && mech.comps.Count(c => c is CompProperties_PawnFleetCommand) == 1,
+            "startup injection is idempotent and preserves an existing positive thrust");
+        Check(!original.canDrill && shared.Count == 2 && sharedComps.Count == 0
+            && mech.modExtensions.Contains(unrelated), "injection does not mutate inherited extensions or comp lists");
+        AutoSpaceMechDefGenerator.Apply(mech, false);
+        AutoSpaceMechDefGenerator.Apply(mech, false);
+        Check(mech.GetModExtension<DefModExtension_PawnSpaceflight>() == null
+            && mech.modExtensions.Single() == unrelated, "disabled adaptation removes flight and drilling without deleting unrelated extensions");
+        AutoSpaceMechDefGenerator.Apply(mech, true);
+        Check(mech.GetModExtension<DefModExtension_PawnSpaceflight>().thrust == 800f
+            && mech.comps.Count(c => c is CompProperties_PawnFleetCommand) == 1,
+            "new adaptation supplies the existing 800 thrust and one identity comp");
+
+        settings.SetAutoMechWeightPolicy("Heavy", AutoSpaceWeaponModPolicy.EnableAll);
+        settings.SetAutoMechModPolicy(package, AutoSpaceWeaponModPolicy.DisableAll);
+        settings.SetAutoMechOverride(package, mech.defName, AutoSpaceWeaponOverride.Enabled);
+        string path = Path.Combine(Path.GetTempPath(), "DeltaV-mech-settings-" + Guid.NewGuid().ToString("N") + ".xml");
+        try
+        {
+            Scribe.saver.InitSaving(path, "settings");
+            settings.ExposeData();
+            Scribe.saver.FinalizeSaving();
+            var restored = new DeltaVSettings();
+            Scribe.loader.InitLoading(path);
+            restored.ExposeData();
+            Scribe.loader.FinalizeLoading();
+            Check(restored.GetAutoMechWeightPolicy("Heavy") == AutoSpaceWeaponModPolicy.EnableAll
+                && restored.GetAutoMechModPolicy(package) == AutoSpaceWeaponModPolicy.DisableAll
+                && restored.GetAutoMechOverride(package, mech.defName) == AutoSpaceWeaponOverride.Enabled,
+                "all three mech policy layers survive settings Scribe roundtrip");
+            restored.SetAutoMechWeightPolicy("Heavy", AutoSpaceWeaponModPolicy.Recommended);
+            restored.SetAutoMechModPolicy(package, AutoSpaceWeaponModPolicy.Recommended);
+            restored.SetAutoMechOverride(package, mech.defName, AutoSpaceWeaponOverride.Inherit);
+            mech.race.mechWeightClass = new MechWeightClassDef { defName = "Heavy" };
+            Check(!AutoSpaceMechDefGenerator.Enabled(mech, restored), "clearing overrides restores the heavy default");
+        }
+        finally { Scribe.ForceStop(); if (File.Exists(path)) File.Delete(path); }
+        foreach (string version in new[] { "1.6", "1.7" })
+        {
+            var patch = System.Xml.Linq.XDocument.Load(version + "/Patches/DeltaV_PawnSpaceflight.xml");
+            Check(!patch.ToString().Contains("Mech_Lancer") && !patch.ToString().Contains("Mech_Scyther")
+                && patch.ToString().Contains("Apparel_PackJump"), "fixed mech whitelist removed while jump-pack patch remains " + version);
+        }
     }
 
     static void CheckBoarderRetaliation(UniverseManager universe)

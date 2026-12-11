@@ -11,6 +11,14 @@ using Verse;
 
 internal static partial class Program
 {
+    // Collision fixtures consume the same per-round target snapshot as production.
+    static void SweepFixtureAndResolve(UniverseManager universe, List<SpaceCollision.SweptBody> bodies)
+    {
+        Call(universe.Projectiles, "RefreshCollisionSchedulingTargets", new object[] { false });
+        SpaceCollision.SweepAndResolve(universe, bodies, universe.Projectiles.SchedulingTargets,
+            universe.Projectiles.SchedulingTargetMotion, universe.Projectiles.SchedulingBuckets);
+    }
+
     static bool OfflineMissileSelector(ref Selector __result)
     {
         __result = new Selector();
@@ -104,13 +112,13 @@ internal static partial class Program
             }).ToList();
             var contacts = new List<SpaceCollision.VisualContact>();
             foreach (var shot in shots) shot.onVisualContact = contacts.Add;
-            SpaceCollision.SweepAndResolve(universe, shots.GetRange(0, 2));
+            SweepFixtureAndResolve(universe, shots.GetRange(0, 2));
             Check(shots[0].resolvedHit && shots[1].resolvedHit && body.HitPoints == 5,
                 "two real mapless point-defense contacts consume twenty hit points");
             Check(contacts.Count == 2 && contacts.All(c => c.defender == missile
                 && OrbitSphere.ArcCells(c.position, SpaceTransform.ShipLocalToUniverse(missile, c.localPoint)) < .003f),
                 "entity contact visuals and damage consume the same rigid-local hit point");
-            SpaceCollision.SweepAndResolve(universe, shots.GetRange(2, 2));
+            SweepFixtureAndResolve(universe, shots.GetRange(2, 2));
             Check(shots[2].resolvedHit && !shots[3].resolvedHit && body.Destroyed && !missile.InterceptionEligible,
                 "same-tick sweep skips the destroyed missile");
             Check(contacts.Count == 3, "destroyed entity does not produce a second visual or damage contact");
@@ -205,7 +213,7 @@ internal static partial class Program
                         selfFire = source.Attacker, damageSource = source, sweepRadius = SpaceProjectileService.FootprintRadius(round),
                         from = SpaceTransform.MapPointToUniverse(frame, map, start), to = SpaceTransform.MapPointToUniverse(frame, map, end),
                         onStructureImpact = (_, thing, _, _, _) => { hit = thing; return true; } };
-                    SpaceCollision.SweepAndResolve(universe, new List<SpaceCollision.SweptBody> { body });
+                    SweepFixtureAndResolve(universe, new List<SpaceCollision.SweptBody> { body });
                     return (body.resolvedHit, hit);
                 }
                 Vector2 launchAxis = SpaceTransform.Rotate(Vector2.right, angle);
@@ -320,10 +328,12 @@ internal static partial class Program
         var body = new SpaceCollision.SweptBody { attacker = attacker, projectileDef = round,
             sweepRadius = SpaceProjectileService.FootprintRadius(round),
             from = view.BackendToUniverse(from), to = view.BackendToUniverse(to) };
-        object[] args = { universe, universe.objects, body, null, null };
-        var find = AccessTools.Method(typeof(SpaceCollision), "TryFindFirstContact");
+        Call(universe.Projectiles, "RefreshCollisionSchedulingTargets", new object[] { false });
+        object[] args = { universe, universe.objects, universe.Projectiles.SchedulingTargets,
+            universe.Projectiles.SchedulingTargetMotion, universe.Projectiles.SchedulingBuckets, body, null, null };
+        var find = AccessTools.Method(typeof(SpaceCollision), "FindFirstContact");
         Check(allied.Active && hostile.Active && (bool)find.Invoke(null, args)
-            && ((SpaceCollision.SweepContact)args[4]).ray.guard?.interceptor == hostile,
+            && ((SpaceCollision.SweepContact)args[7]).ray.guard?.interceptor == hostile,
             "the missile passes an active allied guard shield and first contacts the hostile shield");
     }
 
