@@ -504,6 +504,7 @@ EVA 使用专属黄灰工程外骨骼贴图，单人驾驶舱配合不对称夹�
 
 ```
 About/            Mod 元数据
+.codex/           Codex 项目级工具接入配置
 1.6/              版本化内容（Defs / Textures / Languages / Assemblies）
 Source/           C# 源码（Core / Generation / Rendering / Interaction / Lifecycle / Buildings / World / Harmony / Debug）
 doc/              设计文档（story.md 总设计 + 阶段文档 + TODO.md）
@@ -512,5 +513,7 @@ Common/Prefabs/   两个游戏版本共用的内置 prefab（Tutorial / Sector /
 用户数据/DeltaV/PrefabArchive/  不参与扫描的历史 prefab 副本
 references/       RimWorld 反编译源码与 RimExodus 参考源码（只读，不属于 mod）
 ```
+
+`.codex/config.toml` 的 GABS 接入、路径调整与本地运行数据边界见 [Codex 项目配置](scripts/RimBridge/README.md#codex-项目配置stdio)。
 
 定点定角驾驶：在侧边栏“自动任务”选择定点命令，在地图上按下设目标位置、拖出船首宇宙绝对角度；拖曳太短不会提交。松开时不按修改键，目标固定于宇宙且目标速度、角速度为零。按住可改绑的参考系修改键（默认左右 Alt）松开，可从当前画面中的非聚焦对象外壳选择移动参考；位置随该对象平移和旋转，目标速度含刚体点的旋转速度，船首角度仍保持宇宙绝对值。两种任务均在位置、速度、角度、角速度进入容差后结束，随后自由漂移；选点或参考菜单取消不改变原任务。

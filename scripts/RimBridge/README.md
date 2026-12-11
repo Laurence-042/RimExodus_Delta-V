@@ -5,7 +5,7 @@
 ## 安装与运行环境
 
 - Windows 交互式桌面、PowerShell 7、RimWorld 1.7、当前 Delta-V／REF 开发版、Harmony 和官方 RimBridgeServer。需要可用图形设备；不要把游戏测试 runner 当作无桌面的 Windows 服务运行。
-- 使用现有官方 GABS 发行版。按 [AI client setup](https://github.com/pardeike/GABS/blob/main/docs/AI_CLIENT_SETUP.md) 配置 `rimworld` 的 DirectPath、游戏工作目录和参数。实际配置包含个人绝对路径／密钥，留在忽略目录，不提交。
+- 使用现有官方 GABS 发行版。按 [AI client setup](https://github.com/pardeike/GABS/blob/main/docs/AI_CLIENT_SETUP.md) 配置 `rimworld` 的 DirectPath、游戏工作目录和参数。GABS 游戏配置及密钥留在忽略目录，不提交；仓库中的 Codex 客户端接入配置见下节。
 - 专用 userdata 与 TEMP/TMP 放在工作区 `Source/obj/RimBridge/`。测试配置使用已确认的个人配置副本并启用 RimBridgeServer；刷新配置只复制 Config，个人源目录只读，不复制存档、Mod 或游戏安装目录。运行中的会话不刷新配置。
 - 双船场景读取 Delta-V 开发调试设置。当前已验证双方 `Special/MotherShip.xml`、距离 165 格。smoke／单步项使用现有 Combat／Performance 开关；高速项按下方明确的临时日志方案先验证发射、再只保留性能汇总，并记录及恢复原设置。脚本不修改场景配置；详细诊断日志对耗时的影响须单独报告。
 - 原版早期 `Player.log` 允许仍写默认用户目录。`-PlayerLog` 指定实际日志路径，不能把旧文件或其他游戏实例的日志当成本轮数据。
@@ -17,6 +17,21 @@
 ```
 
 服务由外部环境保持生命周期，测试脚本不结束它。不要让聊天 STDIO 服务和 CI 服务同时操作同一个游戏；不使用强制接管。HTTP 端点仅绑定本机。配置了 `apiKey` 时，把对应值放入进程环境 `GABS_API_KEY`，脚本使用 Bearer 头且不记录该头。[官方 HTTP 与认证说明](https://github.com/pardeike/GABS/blob/main/docs/ADVANCED_USAGE.md)
+
+## Codex 项目配置（STDIO）
+
+仓库提交的 [`.codex/config.toml`](../../.codex/config.toml) 为 Codex 注册 `gabs` MCP 服务，使用官方 GABS 的 STDIO 接入。它只描述客户端如何启动桥接服务，不属于 Mod 运行资源，也不包含游戏存档或密钥。
+
+| 字段 | 用途 |
+| --- | --- |
+| `command` | 官方 `gabs.exe` 的绝对路径；当前使用本机已安装的 1.1.3 发行版 |
+| `args` | 执行 `server`，由 `--configDir` 指向 `Source/obj/RimBridge/gabs` 下的本地 GABS 配置 |
+| `cwd` | 服务工作目录 `Source/obj/RimBridge` |
+| `env.TEMP` / `env.TMP` | 服务临时文件目录 `Source/obj/RimBridge/temp` |
+
+这份配置保留维护者当前 Windows 工作区的绝对路径。换机、移动仓库或更换 GABS 安装目录后，须按实际位置调整上述字段，并准备对应目录与本地游戏配置；克隆仓库不会下载 GABS 或生成这些运行数据。`Source/obj/` 已由 Git 忽略，工具二进制、游戏配置、密钥、临时文件与测试日志不随客户端配置提交。
+
+聊天 STDIO 接入与上面的独立 HTTP 测试服务共用官方工具，但不能同时操作同一个游戏。配置服务不构成启动或操作游戏的授权；游戏操作仍须用户当次明确要求。配置语法和路径检查只能证明本地配置有效，不能代替客户端连接、游戏桥接和交火验收。
 
 ## 命令
 

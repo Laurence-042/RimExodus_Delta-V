@@ -1,0 +1,8 @@
+[mcp_servers.gabs]
+command = 'C:\Users\Laure\Documents\workspace\rimworld\RimExodus_Delta-V\Source\obj\RigidGeometryExperiment\CombatRuntime\bridge-tools\gabs-v1.1.3-windows-amd64\gabs-v1.1.3-windows-amd64\gabs.exe'
+args = ['server', '--configDir', 'C:\Users\Laure\Documents\workspace\rimworld\RimExodus_Delta-V\Source\obj\RimBridge\gabs']
+cwd = 'C:\Users\Laure\Documents\workspace\rimworld\RimExodus_Delta-V\Source\obj\RimBridge'
+
+[mcp_servers.gabs.env]
+TEMP = 'C:\Users\Laure\Documents\workspace\rimworld\RimExodus_Delta-V\Source\obj\RimBridge\temp'
+TMP = 'C:\Users\Laure\Documents\workspace\rimworld\RimExodus_Delta-V\Source\obj\RimBridge\temp'
