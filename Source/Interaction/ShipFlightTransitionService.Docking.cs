@@ -543,24 +543,18 @@ namespace DeltaV
             public SpaceObject host => Current.Game?.GetComponent<UniverseManager>()?.ObjectById(hostId);
             private readonly int hostVersion;
             private readonly DriveSubject selected;
-            private readonly bool hasSelection;
-            internal readonly bool roof;
 
-            internal DockingFocusHandoff(SpaceObject host, DriveSubject selected, bool hasSelection)
+            internal DockingFocusHandoff(SpaceObject host, DriveSubject selected)
             {
                 this.hostId = host?.objectId ?? 0;
                 hostVersion = host?.RepresentationVersion ?? -1;
                 this.selected = selected;
-                this.hasSelection = hasSelection;
-                Map displayed = Find.CurrentMap;
-                roof = displayed != null && Current.Game?.GetComponent<UniverseManager>()?.FrameOf(displayed)
-                    is MapSpaceObject source && source.RoofMap == displayed;
             }
 
             internal bool IsValid => host?.InteriorMap != null && host.RepresentationVersion == hostVersion;
             internal void SelectTransferredStructure()
             {
-                if (hasSelection) ShipStatusPanel.SelectStructure(host.map, selected);
+                if (selected.key > 0) ShipStatusPanel.SelectStructure(host.map, selected);
             }
         }
 
@@ -578,16 +572,18 @@ namespace DeltaV
             if (source == null || host == null) return default(DockingFocusHandoff);
             PilotTarget pilot = universe.Pilot.PilotedTarget(universe);
             if (pilot.IsValid && pilot.Map == sourceMap)
-                return new DockingFocusHandoff(host, pilot.Identity, true);
-            bool hasSelection = ShipStatusPanel.TryGetSelectedStructure(sourceMap, out DriveSubject selected);
-            return new DockingFocusHandoff(host, selected, hasSelection);
+                return new DockingFocusHandoff(host, pilot.Identity);
+            ShipStatusPanel.TryGetSelectedStructure(sourceMap, out DriveSubject selected);
+            return new DockingFocusHandoff(host, selected);
         }
 
         internal void ApplyDockingFocusHandoff(UniverseManager universe, DockingFocusHandoff handoff)
         {
             if (!handoff.IsValid) return;
             handoff.SelectTransferredStructure();
-            if (handoff.roof && handoff.host is MapSpaceObject owner) universe.MapTransitions.RequestLayer(owner, true);
+            // 对接落脚在宿主主图（舰顶载荷另随顶层搬运），显示层由落点决定。
+            if (handoff.host is MapSpaceObject owner)
+                universe.MapTransitions.ShowLayer(owner.map, universe.MapTransitions.HullFor(owner.map));
             else universe.SetFocused(handoff.host);
         }
 
@@ -707,9 +703,7 @@ namespace DeltaV
             QueueEmptyDepartedMapCleanup(universe, sourceMap);
             if (handoffFocus && pawn.Faction == Faction.OfPlayerSilentFail)
             {
-                if (universe.FrameOf(targetMap) is MapSpaceObject host && host.RoofMap == targetMap)
-                    universe.MapTransitions.RequestLayer(host, true);
-                else universe.SetFocused(universe.FrameOf(targetMap));
+                universe.MapTransitions.ShowLayer(targetMap, universe.MapTransitions.HullFor(targetMap));
                 Find.Selector.Select(pawn, playSound: false, forceDesignatorDeselect: true);
             }
             universe.PublishPlayerMapActivity(targetMap, PlayerContactKind.Docking, pawn);

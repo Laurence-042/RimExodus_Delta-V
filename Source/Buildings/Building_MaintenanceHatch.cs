@@ -35,7 +35,13 @@ namespace DeltaV
         public override Map GetOtherMap() => IsRoof ? Owner.map
             : Current.Game.GetComponent<UniverseManager>().ShipLayers.EnsureForArrival(Owner);
         public override IntVec3 GetDestinationLocation() => Position;
-        public override void OnEntered(Pawn pawn) { Notify_ThingAdded(pawn); pawn.PostSwapMap(); }
+        public override void OnEntered(Pawn pawn)
+        {
+            Notify_ThingAdded(pawn);
+            pawn.PostSwapMap();
+            // 玩家正在看这艘船时，换层后跟随人员的新层（上下双向）。
+            Current.Game?.GetComponent<UniverseManager>()?.MapTransitions.FocusCrossedLayer(pawn);
+        }
 
         internal void CancelLoading()
         {

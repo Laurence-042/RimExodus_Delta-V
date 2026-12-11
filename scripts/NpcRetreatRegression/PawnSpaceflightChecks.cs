@@ -449,7 +449,9 @@ internal static partial class Program
             Set(universe, "objectById", null);
             var view = CollisionView(frame);
             Check(CollisionValid(view), "mapped personnel fixture has a live Pawn and persistent collision proxy");
-            object[] ray = { null, new Vector2(-2, 0), Vector2.right, 4f, null, 0f,
+            // A real ray evaluation always carries its decision query; the personnel branch reads PassBody.
+            var query = new SpaceCollision.RayQuery(frame);
+            object[] ray = { query, new Vector2(-2, 0), Vector2.right, 4f, null, 0f,
                 null, null, null, null, null, false, null, null, false };
             Check((bool)Call(view, "TryRay", ray), "mapped personnel ray enters the production target adapter");
             object contact = ray[10];
@@ -563,7 +565,7 @@ internal static partial class Program
             Check(hits > 330 && hits < 470, "actual personnel HitTest produces both hits and pass-throughs near forty percent");
         }
         finally { Rand.PopState(); }
-        Check(CollisionCalls(AccessTools.Method(typeof(SpaceCollision), "TryFindFirstContact"))
+        Check(CollisionCalls(AccessTools.Method(typeof(SpaceCollision), "FindFirstContact"))
                 .Any(method => method.DeclaringType == typeof(SpaceImpactEffects) && method.Name == "HitTest")
             && CollisionCalls(AccessTools.Method(typeof(SpaceCollision).GetNestedType("TargetView", BindingFlags.NonPublic), "ApplyResolvedDamage"))
                 .Any(method => method.Name == nameof(Thing.TakeDamage)),

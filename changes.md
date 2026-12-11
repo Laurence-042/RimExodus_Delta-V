@@ -159,6 +159,11 @@ Mechanoid sortie adaptation: light and medium classes are enabled by default; he
 - 导弹架炮口前移半格。舰载导弹只追踪和命中敌对目标，离架或掉头穿过母舰时均可安全通过。命中敌舰后的爆炸仍可能波及附近友军。
   Moved the missile launch point half a cell forward. Ship-launched missiles track and hit only hostiles, so they clear the launcher and can turn back through their own ship safely. Explosions on enemy ships can still damage nearby allies.
 
+本次实测反馈：「当前似乎人员出舱可以自动切换屋顶显示模式，但是人员登舰却没有」。
+
+- 显示层与船壳模式改由同一策略决定：聚焦舱外人员或独立飞行的小艇时固定显示其飞行图并开启「查看船壳」；从殖民者栏跳到某个人时，按他所在图决定模式（舱内看舱内，舰顶及舱外看船壳），人员经过维护舱口换层时也跟随其新层；人员登顶、登舰到无顶区域，以及跳帮艇硬对接（含撞击侵入）和基架船对接完成时，显示实际落点所在层——舰顶图开启船壳，舱内主图关闭。点击另一艘船的外壳或使用星图聚焦不改变模式；玩家手动切层或切模式仍即时生效，直到下一次这类事件（待游戏内验收）。
+  Display layer and hull view now follow one policy: focusing spacewalking personnel or a free-flying shuttle always shows its flight map with View ship hulls on. Jumping to a pawn from the colonist bar uses the pawn's own map (interior view inside, hull view on the roof or in space), and crossing the maintenance hatch follows the pawn's new layer. When personnel step onto the roof, board through an uncovered area, or a shuttle completes hard docking (including ramming intrusion) or a foundation ship docks, the layer actually landed on is shown - the roof map with the hull view on, or the interior map with it off. Clicking another ship's rendered hull or focusing from the globe keeps the player's mode, and manual layer or mode switches still take effect immediately until the next such event.
+
 #### 自发常规机制打磨 / General refinements
 
 - 侧栏操控区改为可组合控件：人员不再显示炮手重派和战斗命令，shuttle/EVA 保留硬对接操控；基架船、shuttle、EVA 与舱外人员共用同一套火控模式与武器组面板。

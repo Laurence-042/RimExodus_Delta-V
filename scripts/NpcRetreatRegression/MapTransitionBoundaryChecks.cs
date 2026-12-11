@@ -60,6 +60,41 @@ internal static partial class Program
                 && !CollisionCalls(applyDocking).Any(call => call.Name == nameof(UniverseManager.SetFocusedWithCamera)),
             "business handoffs retain selection intent but no longer own camera snapshots");
 
+        MethodInfo applyView = AccessTools.Method(coordinator, "ApplyView");
+        MethodInfo focusCrossed = AccessTools.Method(coordinator, "FocusCrossedLayer");
+        MethodInfo focusNow = AccessTools.Method(coordinator, "FocusNow");
+        MethodInfo applySwitch = AccessTools.Method(coordinator, "CompleteExternalSwitch");
+        MethodInfo setHullView = AccessTools.Method(typeof(UniverseManager), "SetHullView");
+        MethodInfo hullFor = AccessTools.Method(coordinator, "HullFor");
+        MethodInfo setCurrentMap = AccessTools.PropertySetter(typeof(Game), nameof(Game.CurrentMap));
+        bool CallsShowLayer(MethodBase method) => CollisionCalls(method)
+            .Any(call => call.Name == "ShowLayer" && call.DeclaringType == coordinator);
+        Check(applyView != null && focusCrossed != null && hullFor != null && setHullView != null
+                && CollisionCalls(applyView).Contains(setHullView)
+                && CollisionCalls(applyView).Contains(setCurrentMap)
+                && coordinator.GetMethods(Private).Where(method => method != applyView)
+                    .All(method => !CollisionCalls(method).Contains(setHullView)
+                        && !CollisionCalls(method).Contains(setCurrentMap))
+                && CollisionCalls(focusNow).Contains(applyView)
+                && CollisionCalls(applySwitch).Contains(applyView) && CollisionCalls(applySwitch).Contains(hullFor)
+                && CallsShowLayer(focusCrossed) && CollisionCalls(focusCrossed).Contains(hullFor),
+            "one rule and one writer serve focusing, layer requests, arrivals and external switches");
+        Check(CallsShowLayer(AccessTools.Method(transitions, "TransferPersonnelIntoHost"))
+                && CallsShowLayer(AccessTools.Method(transitions, "ApplyDockingFocusHandoff")),
+            "personnel landings and docking completions pass their arrival layer to the same entry");
+        Check(CallsShowLayer(AccessTools.Method(typeof(Patch_CameraJumpPawnFocus), "Prefix"))
+                && CollisionCalls(AccessTools.Method(typeof(Building_MaintenanceHatch), "OnEntered")).Contains(focusCrossed)
+                && CollisionCalls(AccessTools.Method(typeof(UniverseManager), "ActivateLoadedFocus")).Contains(applyView),
+            "pawn jumps, hatch crossings and load restore reuse the same policy");
+        Check(AccessTools.Method(coordinator, "RequestLayer") == null
+                && AccessTools.Method(coordinator, "FocusArrival") == null
+                && AccessTools.Method(coordinator, "FocusPawn") == null
+                && AccessTools.Method(coordinator, "RoofContentChanged") == null
+                && AccessTools.Method(coordinator, "DisplayedLayerReleased") == null
+                && AccessTools.Method(launchHandoff, "AfterLayerRelease") == null
+                && AccessTools.Method(typeof(PawnSpaceflightService), "SourceLayerReleased") == null,
+            "per-event focus wrappers and the released-layer bookkeeping stay removed");
+
         Type nativeFrames = typeof(UniverseManager).Assembly.GetType("DeltaV.NativeMapShellRenderer");
         MethodInfo configureFrames = AccessTools.Method(nativeFrames, "Configure");
         MethodInfo collectFrames = AccessTools.Method(nativeFrames, "CollectViews");

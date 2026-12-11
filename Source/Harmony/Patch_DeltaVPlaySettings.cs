@@ -31,15 +31,19 @@ namespace DeltaV
         }
     }
 
-    [HarmonyPatch(typeof(CameraJumper), nameof(CameraJumper.TryJumpAndSelect))]
-    internal static class Patch_ExplicitHullSelection
+    // 原版“跳到某个 Pawn”的入口（殖民者栏双击、警报、任务）按人员所在图决定显示层与模式：
+    // 舱内主图看舱内，任何非主图层（舰顶及将来的其余层）看船壳，舱外飞行图同样看船壳。
+    // 分组帧等直接切 CurrentMap 的路径由 CompleteExternalSwitch 按目标层处理。
+    [HarmonyPatch(typeof(CameraJumper), nameof(CameraJumper.TryJump),
+        typeof(GlobalTargetInfo), typeof(CameraJumper.MovementMode))]
+    internal static class Patch_CameraJumpPawnFocus
     {
         private static void Prefix(GlobalTargetInfo target)
         {
             var universe = Current.Game?.GetComponent<UniverseManager>();
-            if (target.Thing is Pawn pawn && pawn.Spawned && pawn.Map == Find.CurrentMap
-                && universe?.ShowingHullOnInterior(pawn.Map) == true)
-                universe.SetHullView(false);
+            if (target.Thing is Pawn pawn && pawn.Spawned && pawn.Map != null && universe != null)
+                universe.MapTransitions.ShowLayer(pawn.Map,
+                    universe.MapTransitions.HullFor(pawn.Map), immediate: true);
         }
     }
 
@@ -76,7 +80,7 @@ namespace DeltaV
                 bool hull = universe.ShowShipHulls;
                 row.ToggleableIcon(ref hull, TexButton.Reveal, "DeltaV_ShowShipHulls".Translate(),
                     SoundDefOf.Mouseover_ButtonToggle);
-                if (hull != universe.ShowShipHulls) universe.MapTransitions.RequestLayer(owner, hull);
+                if (hull != universe.ShowShipHulls) universe.MapTransitions.ShowLayer(owner, hull);
             }
         }
     }

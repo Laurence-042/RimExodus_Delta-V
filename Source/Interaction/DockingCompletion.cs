@@ -49,9 +49,6 @@ namespace DeltaV
             DeltaVLog.Message(DeltaVLogModule.Core,
                 $"docking finish: '{label}' {GetType().Name}, source={UniverseManager.MapTag(sourceMap)}, currentMap={UniverseManager.MapTag(Find.CurrentMap)}");
             if (sourceMap == null) return;
-            if (targetMap != null && !targetMap.Disposed)
-            {
-            }
             if (sourceMap.Disposed || !Find.Maps.Contains(sourceMap))
             {
                 DeltaVLog.Message(DeltaVLogModule.Core,

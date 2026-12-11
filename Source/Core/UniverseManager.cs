@@ -341,6 +341,13 @@ namespace DeltaV
 
         internal bool ShowingHullOnInterior(Map map) => ShowShipHulls && map != null
             && SpaceObjectOnMap(map) is MapSpaceObject owner && owner.map == map && !owner.DrawsAboveHostMap;
+
+        /// <summary>
+        /// 指定船的船壳层是否正在显示：主图叠加船壳，或正在显示其任一非主图层。
+        /// 供钻击特效等读取同一显示策略结果，不自行推导。
+        /// </summary>
+        internal bool ShowingHullOf(MapSpaceObject host) => ShowShipHulls
+            || host != null && host.ContainsLayer(Find.CurrentMap) && Find.CurrentMap != host.map;
         [NonSerialized] private OrbitalWorkService worksites;
         public OrbitalWorkService Worksites => worksites ?? (worksites = new OrbitalWorkService(this));
 
@@ -1007,7 +1014,7 @@ namespace DeltaV
         private void ActivateLoadedFocus()
         {
             if (Find.CurrentMap is { } current && SpaceObjectOnMap(current) is MapSpaceObject focused
-                && focused.RoofMap == current) ShowShipHulls = true;
+                && focused.RoofMap == current) MapTransitions.ApplyView(current, true);
             foreach (MapSpaceObject owner in objects.OfType<MapSpaceObject>())
                 if (owner.Layers.Count > 1) ShipLayers.Watch(owner);
             Controls.ActivateFocusedVessel(Find.CurrentMap);

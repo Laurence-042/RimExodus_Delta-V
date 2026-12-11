@@ -64,26 +64,21 @@ namespace DeltaV
         internal readonly struct LaunchFocusHandoff
         {
             private readonly Map source;
-            private readonly Map displayed;
+            // 容器主图：舰顶在起飞过程中被回收时，仍能识别“玩家还在看这艘船”。
+            private readonly Map main;
             private readonly DriveSubject selected;
             internal bool Valid => source != null && selected.key > 0;
 
-            // Only an automatic empty-layer fallback updates the expected display.
-            // A later player map switch still invalidates the normal Apply check.
-            internal LaunchFocusHandoff AfterLayerRelease(Map released, Map fallback)
-                => source == released && displayed == released && selected.kind == DriveSubjectKind.Personnel
-                    ? new LaunchFocusHandoff(fallback, selected) : this;
-
-            private LaunchFocusHandoff(Map map, DriveSubject identity)
+            private LaunchFocusHandoff(Map map, Map main, DriveSubject identity)
             {
                 source = map;
-                displayed = Find.CurrentMap;
+                this.main = main;
                 selected = identity;
             }
 
             internal static LaunchFocusHandoff Capture(UniverseManager universe, Map map, DriveSubject identity)
-                => map != null && universe.Displays(Find.CurrentMap, map) && universe.FrameOf(map) != null
-                    ? new LaunchFocusHandoff(map, identity) : default;
+                => map != null && universe.Displays(Find.CurrentMap, universe.MainMap(map)) && universe.FrameOf(map) != null
+                    ? new LaunchFocusHandoff(map, universe.MainMap(map), identity) : default;
 
             internal static LaunchFocusHandoff CaptureStructure(UniverseManager universe, Map source)
             {
@@ -104,14 +99,13 @@ namespace DeltaV
 
             internal void Apply(UniverseManager universe, SpaceObject destination, DriveSubject identity)
             {
-                if (!Valid || Find.CurrentMap != displayed || destination?.map == null
+                // 玩家已主动切离这艘船（含其舰顶层）就不再抢焦；只是自动回退到主图仍然跟随。
+                if (!Valid || destination?.map == null || !universe.Displays(Find.CurrentMap, main)
                     || selected.kind == DriveSubjectKind.Personnel && selected != identity) return;
                 if (source == destination.map && identity == selected) return;
                 ShipStatusPanel.SelectStructure(destination.map, identity);
                 if (source == destination.map) return;
-                if (source != displayed && destination is MapSpaceObject owner)
-                    universe.MapTransitions.RequestLayer(owner, true);
-                else universe.SetFocused(destination);
+                universe.SetFocused(destination);
             }
         }
 

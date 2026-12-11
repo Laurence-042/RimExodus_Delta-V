@@ -576,7 +576,7 @@ internal static partial class Program
             {
                 universe.SetFocused(viewed);
                 boundary.Run();
-                universe.MapTransitions.RequestLayer(viewed, true);
+                universe.MapTransitions.ShowLayer(viewed, true);
                 boundary.Run();
                 universe.ShellFrame.Build(universe, viewed, viewed.map);
                 Check(universe.ShowShipHulls && Find.CurrentMap == viewed.map && viewed.RoofMap == null
@@ -584,13 +584,13 @@ internal static partial class Program
                     && Find.Maps.Count == mapCount,
                     "viewing an empty hull allocates no roof map");
             }
-            universe.MapTransitions.RequestLayer(host, false);
+            universe.MapTransitions.ShowLayer(host, false);
             boundary.Run();
             Check(!universe.ShowShipHulls && game.playSettings.showRoofOverlay == initial,
                 "switching back to interiors preserves the vanilla roof overlay");
         }
         game.playSettings.showRoofOverlay = overlay;
-        universe.MapTransitions.RequestLayer(host, true);
+        universe.MapTransitions.ShowLayer(host, true);
         boundary.Run();
         ShipStatusPanel.SelectShip(ship);
         var pilot = (PlayerShipController)Call(universe.Pilot, "ControllerFor", PilotTarget.Of(ship));
@@ -870,5 +870,202 @@ internal static partial class Program
                 "dropping a single roof cell moves its occupant to the matching interior cell");
         }
         finally { hooks.UnpatchAll(hooks.Id); }
+    }
+
+    // 独立小艇的飞行容器在夹具里只补角色标记；真实容器由成员结构索引推导同一属性。
+    sealed class ShuttleFlightFrame : MapSpaceObject
+    {
+        internal ShuttleFlightFrame(int id, Map map) : base(id, map, new SpacePose(Vector3.forward, 0f)) { }
+        protected override bool HasIndependentShuttle => true;
+    }
+
+    static MapSpaceObject PersonnelFlightFrame(UniverseManager universe, int id, Map map)
+    {
+        var pawn = (Pawn)Raw(typeof(Pawn));
+        pawn.def = TestBuildingDef("focusPersonnel" + id);
+        pawn.def.race = new RaceProperties { intelligence = Intelligence.Humanlike };
+        pawn.kindDef = new PawnKindDef { race = pawn.def };
+        pawn.def.race.lifeStageAges = new List<LifeStageAge> { new LifeStageAge { def = new LifeStageDef() } };
+        pawn.ageTracker = new Pawn_AgeTracker(pawn);
+        Set(pawn.ageTracker, "cachedLifeStageIndex", 0);
+        pawn.thingIDNumber = id;
+        pawn.Name = new NameSingle("FocusPawn");
+        pawn.health = new Pawn_HealthTracker(pawn);
+        var holder = new CompPawnFleetCommand { parent = pawn };
+        Set(typeof(ThingWithComps), pawn, "comps", new List<ThingComp> { holder });
+        Set(typeof(Thing), pawn, "factionInt", Faction.OfPlayer);
+        Set(typeof(Thing), pawn, "positionInt", map.Center);
+        Set(typeof(Thing), pawn, "mapIndexOrState", (sbyte)Find.Maps.IndexOf(map));
+        var frame = new MapSpaceObject(id, map, new SpacePose(Vector3.forward, 0f));
+        frame.SetPersonnel(pawn, new PawnSpaceflightSnapshot());
+        universe.RegisterObject(frame);
+        return frame;
+    }
+
+    // 显示层与船壳视图的唯一策略：舱外单位看外壳，落点层决定登舰后的视图，普通船沿用玩家选择。
+    static void CheckFocusViewPolicy(UniverseManager universe)
+    {
+        var hooks = new Harmony("DeltaV.Tests.FocusViewPolicy");
+        var game = Current.Game;
+        var previousFocus = game.currentMapIndex;
+        var previousRenderer = Find.World.renderer;
+        try
+        {
+            hooks.Patch(AccessTools.PropertySetter(typeof(Game), nameof(Game.CurrentMap)),
+                prefix: new HarmonyMethod(typeof(Program), nameof(RoofLaunchSetCurrentMap)));
+            Find.World.renderer = (WorldRenderer)Raw(typeof(WorldRenderer));
+            var boundary = MapRuntime.Current.FrameTransitions;
+            var host = FleetMap(universe, 89400);
+            var roof = TestMap(89401);
+            // 一艘船顶必须仍有载荷才会保留：给主图同格铺实际屋顶并放一名舰顶乘员。
+            var roofCell = new IntVec3(1, 0, 1);
+            SetFixtureFoundation(host.map, roofCell, FixtureFoundation("focusPolicyFoundation"), host.objectId);
+            host.map.roofGrid = new RoofGrid(host.map);
+            var roofDefs = (RoofDef[])AccessTools.Field(typeof(RoofGrid), "roofGrid")
+                .GetValue(host.map.roofGrid);
+            roofDefs[host.map.cellIndices.CellToIndex(roofCell)] = new RoofDef { defName = "focusPolicyRoof" };
+            ShipStructureChanges.Notify(host.map);
+            var roofOccupant = RoofFixturePawn(roof, roofCell, 89408);
+            roof.listerThings.AllThings.Add(roofOccupant);
+            host.SetRoofMap(roof);
+            var bare = FleetMap(universe, 89402);
+            var viewer = FleetMap(universe, 89403);
+            var person = PersonnelFlightFrame(universe, 89404, TestMap(89405));
+            var shuttle = new ShuttleFlightFrame(89406, TestMap(89407));
+            universe.RegisterObject(shuttle);
+
+            void View(Map map) { Current.Game.CurrentMap = map; boundary.Run(); }
+            void Focus(SpaceObject target) { universe.SetFocused(target); boundary.Run(); }
+            void Arrive(Map arrival)
+            {
+                universe.QueueMapTransition(() => universe.MapTransitions.ShowLayer(arrival,
+                    universe.MapTransitions.HullFor(arrival)));
+                boundary.Run();
+            }
+            void FocusPawn(Pawn pawn) => universe.MapTransitions.ShowLayer(pawn.Map,
+                universe.MapTransitions.HullFor(pawn.Map), immediate: true);
+
+            universe.SetHullView(false);
+            View(viewer.map);
+            Focus(person);
+            Check(Find.CurrentMap == person.map && universe.ShowShipHulls,
+                "focusing spacewalking personnel always shows the hull view");
+
+            universe.SetHullView(false);
+            View(viewer.map);
+            Focus(shuttle);
+            Check(Find.CurrentMap == shuttle.map && universe.ShowShipHulls,
+                "focusing a free-flying shuttle always shows the hull view");
+
+            // 殖民者栏：人员所在图决定模式，舱顶为船壳层，主图为舱内。
+            Set(typeof(Thing), roofOccupant, "factionInt", Faction.OfPlayer);
+            var interiorPawn = RoofFixturePawn(host.map, roofCell, 89409);
+            Set(typeof(Thing), interiorPawn, "factionInt", Faction.OfPlayer);
+            universe.SetHullView(false);
+            View(host.map);
+            FocusPawn(roofOccupant);
+            Check(Find.CurrentMap == roof && universe.ShowShipHulls,
+                "jumping to a pawn on the roof shows the roof layer in hull view");
+            universe.SetHullView(true);
+            View(roof);
+            FocusPawn(interiorPawn);
+            Check(Find.CurrentMap == host.map && !universe.ShowShipHulls,
+                "jumping to a pawn on the ship interior shows that map without the hull view");
+            universe.SetHullView(false);
+            View(viewer.map);
+            FocusPawn(person.PersonnelPawn);
+            Check(Find.CurrentMap == person.map && universe.ShowShipHulls,
+                "jumping to a spacewalking pawn shows its flight map in hull view");
+
+            // 维护舱口：玩家正在看这艘船时，上下换层都跟随人员的新层。
+            universe.SetHullView(false);
+            View(host.map);
+            universe.MapTransitions.FocusCrossedLayer(roofOccupant);
+            boundary.Run();
+            Check(Find.CurrentMap == roof && universe.ShowShipHulls,
+                "crossing the hatch to the roof follows the pawn's new layer");
+            universe.SetHullView(true);
+            View(roof);
+            universe.MapTransitions.FocusCrossedLayer(interiorPawn);
+            boundary.Run();
+            Check(Find.CurrentMap == host.map && !universe.ShowShipHulls,
+                "crossing the hatch back inside follows the pawn's new layer");
+            universe.SetHullView(false);
+            View(viewer.map);
+            universe.MapTransitions.FocusCrossedLayer(roofOccupant);
+            boundary.Run();
+            Check(Find.CurrentMap == viewer.map && !universe.ShowShipHulls,
+                "a hatch crossing on another ship does not steal the camera");
+
+            universe.SetHullView(false);
+            View(viewer.map);
+            universe.MapTransitions.CompleteExternalSwitch(
+                new MapTransitionCoordinator.ExternalSwitchState { source = viewer.map }, person.map);
+            Check(Find.CurrentMap == person.map && universe.ShowShipHulls,
+                "an external switch to a spacewalk map restores the hull view");
+            universe.SetHullView(true);
+            View(person.map);
+            universe.MapTransitions.CompleteExternalSwitch(
+                new MapTransitionCoordinator.ExternalSwitchState { source = person.map }, host.map);
+            Check(Find.CurrentMap == host.map && !universe.ShowShipHulls,
+                "an external switch to a ship interior map shows the interior view");
+
+            // 殖民者栏双击走 CameraJumper.TryJump；前缀按人员所在图切换显示。
+            var jumpPrefix = AccessTools.Method(typeof(Patch_CameraJumpPawnFocus), "Prefix");
+            universe.SetHullView(true);
+            View(host.map);
+            jumpPrefix.Invoke(null, new object[] { new GlobalTargetInfo(interiorPawn) });
+            Check(Find.CurrentMap == host.map && !universe.ShowShipHulls,
+                "the camera jump prefix switches an interior colonist to the interior view");
+            universe.SetHullView(false);
+            View(host.map);
+            jumpPrefix.Invoke(null, new object[] { new GlobalTargetInfo(roofOccupant) });
+            Check(Find.CurrentMap == roof && universe.ShowShipHulls,
+                "the camera jump prefix switches a roof colonist to the roof layer");
+
+            universe.SetHullView(false);
+            View(roof);
+            Arrive(roof);
+            Check(Find.CurrentMap == roof && universe.ShowShipHulls,
+                "a roof-deck arrival shows the roof layer in hull view");
+            universe.SetHullView(true);
+            Arrive(host.map);
+            Check(Find.CurrentMap == host.map && !universe.ShowShipHulls,
+                "an interior arrival returns to the ship map without the hull view");
+
+            universe.SetHullView(true);
+            View(roof);
+            universe.QueueMapTransition(() => universe.ShipTransitions.ApplyDockingFocusHandoff(universe,
+                new ShipFlightTransitionService.DockingFocusHandoff(host, default)));
+            boundary.Run();
+            Check(Find.CurrentMap == host.map && !universe.ShowShipHulls,
+                "a completed docking focuses the host interior layer");
+
+            universe.SetHullView(true);
+            View(viewer.map);
+            Focus(bare);
+            Check(Find.CurrentMap == bare.map && universe.ShowShipHulls,
+                "focusing an ordinary ship keeps the player's current hull view");
+
+            // 将来多层：任何非主图层都按船壳层显示，人员聚焦不依赖“舰顶”名字。
+            var upperDeck = TestMap(89410);
+            host.AddLayer(upperDeck);
+            universe.SetHullView(false);
+            View(host.map);
+            Arrive(upperDeck);
+            Check(Find.CurrentMap == upperDeck && universe.ShowShipHulls,
+                "any non-primary ship layer displays in hull view without roof-specific logic");
+            universe.SetHullView(false);
+            View(viewer.map);
+            FocusPawn(roofOccupant);
+            Check(Find.CurrentMap == roof && universe.ShowShipHulls,
+                "pawn focus still resolves the roof after a second layer exists");
+        }
+        finally
+        {
+            hooks.UnpatchAll(hooks.Id);
+            game.currentMapIndex = previousFocus;
+            Find.World.renderer = previousRenderer;
+        }
     }
 }

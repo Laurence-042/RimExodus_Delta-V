@@ -201,7 +201,7 @@ namespace DeltaV
                 if (owner.RoofMap != roof || universe.ObjectById(owner.objectId) != owner) return;
                 if (!HasContents(roof)) ReleaseEmpty(owner);
                 else if (universe.ShowShipHulls && Current.Game.CurrentMap == owner.map)
-                    universe.MapTransitions.RequestLayer(owner, true);
+                    universe.MapTransitions.ShowLayer(roof, universe.MapTransitions.HullFor(roof));
             });
         }
 
@@ -217,9 +217,8 @@ namespace DeltaV
             if (Current.Game.CurrentMap == roof)
             {
                 if (!universe.MapTransitions.IsActive) { QueueContentsReview(owner); return; }
-                Current.Game.CurrentMap = owner.map;
+                universe.MapTransitions.ShowLayer(owner.map, universe.ShowShipHulls);
                 if (Current.Game.CurrentMap == roof) return;
-                universe.Personnel.SourceLayerReleased(roof, Current.Game.CurrentMap);
             }
             Forget(owner);
             if (!roof.Disposed) universe.MapStates.DestroyPocketMap(roof);

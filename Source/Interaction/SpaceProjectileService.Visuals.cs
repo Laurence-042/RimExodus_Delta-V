@@ -98,7 +98,7 @@ namespace DeltaV
         {
             Map focus = Current.Game.CurrentMap;
             if (focus == null || !WorldRendererUtility.DrawingMap) return;
-            bool onRoof = universe.ShowShipHulls || focus == host.RoofMap;
+            bool onRoof = universe.ShowingHullOf(host);
             Map shown = onRoof ? host.RoofMap : host.map;
             if (cell.ShouldSpawnMotesAt(shown, drawOffscreen: false))
                 DrawDrillStrike(shown, cell, facing, onRoof, light);

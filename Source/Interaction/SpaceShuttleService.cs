@@ -471,8 +471,7 @@ namespace DeltaV
                 if (placement.rotation != facing) return;
                 IntVec3 landingRoot = desiredCenter - placement.local;
                 var handoff = Find.CurrentMap == sourceMap
-                    ? new ShipFlightTransitionService.DockingFocusHandoff(defender,
-                        shuttle.Identity, hasSelection: true)
+                    ? new ShipFlightTransitionService.DockingFocusHandoff(defender, shuttle.Identity)
                     : default(ShipFlightTransitionService.DockingFocusHandoff);
                 SpaceImpactEffects.BreachBoardingCorridor(targetMap, breach, hull);
                 if (!universe.ShipTransitions.CompleteTransferIntoHost(universe, shuttle,

@@ -20,6 +20,7 @@ internal static partial class Program
         ["ship-layer-retirement"] = () => CheckShipMapLayerRetirement(CreateMapWorld()),
         ["maintenance-hatch"] = () => CheckMaintenanceHatch(CreateMapWorld()),
         ["roof-launch-focus"] = () => CheckRoofLaunchFocus(CreateMapWorld()),
+        ["focus-view-policy"] = () => CheckFocusViewPolicy(CreateMapWorld()),
         ["control-ownership"] = () => CheckControlOwnership(CreateMapWorld()),
         ["launch-control-rebinding"] = () => CheckLaunchControlRebinding(CreateMapWorld()),
         ["manual-fire"] = () => CheckManualFleetFire(CreateMapWorld()),
